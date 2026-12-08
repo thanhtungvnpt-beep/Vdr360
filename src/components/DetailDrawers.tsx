@@ -1,16 +1,33 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Bell,
+  Bookmark,
   CheckCircle2,
   Database,
+  ExternalLink,
+  Printer,
   RefreshCw,
   Search,
   Shield,
   UserCheck,
   X,
 } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
+import { WEEKLY_HEALTH_TREND } from '../data/demoData';
 import { EditorialImage, SeverityStamp, StatusLabel } from './EditorialPrimitives';
 import {
   DEPT_LABELS_I18N,
@@ -18,16 +35,37 @@ import {
   trArticle,
   trArticleCategory,
   trIssue,
+  trIssueStatus,
   trNotification,
 } from '../i18n/translations';
 import { PageId } from '../types/platform';
 
 export const ArticleModal: React.FC = () => {
-  const { activeArticle, setActiveArticle, setActivePage, setSelectedVendorFilter, language } =
-    usePlatform();
+  const {
+    activeArticle,
+    setActiveArticle,
+    articles,
+    vendors,
+    issues,
+    setActivePage,
+    setSelectedVendorFilter,
+    setInspectVendorId,
+    language,
+  } = usePlatform();
+  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
+
   if (!activeArticle) return null;
   const isKo = language === 'ko';
   const art = trArticle(activeArticle, language);
+  const currentIdx = articles.findIndex((a) => a.id === activeArticle.id);
+  const prevArt = currentIdx > 0 ? articles[currentIdx - 1] : null;
+  const nextArt = currentIdx >= 0 && currentIdx < articles.length - 1 ? articles[currentIdx + 1] : null;
+  const linkedVendor = vendors.find((v) => v.id === art.vendorId);
+  const vendorOpenIssues = issues
+    .filter((i) => i.vendorId === art.vendorId && i.status !== 'Đã giải quyết')
+    .slice(0, 3)
+    .map((i) => trIssue(i, language));
+  const isBookmarked = bookmarkedIds.includes(art.id);
 
   const openDepartment = () => {
     setSelectedVendorFilter(art.vendorId);
@@ -35,95 +73,246 @@ export const ArticleModal: React.FC = () => {
     setActiveArticle(null);
   };
 
+  const openVendorDossier = () => {
+    setInspectVendorId(art.vendorId);
+    setActiveArticle(null);
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-3 sm:p-5"
       onClick={() => setActiveArticle(null)}
     >
       <div
-        className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
+        className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-semibold tracking-wider uppercase">
+        {/* Newspaper Modal Top Masthead Bar */}
+        <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between gap-3 sticky top-0 z-10">
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-wider uppercase truncate">
             <span>VENDOR DAILY</span>
             <span className="text-[#94A3B8]">·</span>
             <span>{DEPT_LABELS_I18N[language][art.department]}</span>
             <span className="text-[#94A3B8]">·</span>
             <span>{art.vendorId}</span>
+            <span className="text-[#94A3B8] hidden sm:inline">·</span>
+            <span className="text-[#FDE68A] hidden sm:inline font-mono-data">DEMO DATA</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveArticle(null)}
-            className="p-1 text-[#CBD5E1] hover:text-white cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setBookmarkedIds((prev) =>
+                  prev.includes(art.id) ? prev.filter((id) => id !== art.id) : [...prev, art.id]
+                )
+              }
+              className={`px-2 py-1 text-[11px] font-semibold border inline-flex items-center gap-1 cursor-pointer ${
+                isBookmarked
+                  ? 'bg-[#FDE68A] text-[#14181F] border-[#FDE68A]'
+                  : 'border-[#334155] text-[#CBD5E1] hover:text-white'
+              }`}
+            >
+              <Bookmark className="w-3 h-3" />
+              <span className="hidden sm:inline">{isBookmarked ? (isKo ? '저장됨' : 'Đã lưu') : isKo ? '스크랩' : 'Lưu tin'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-2 py-1 text-[11px] font-semibold border border-[#334155] text-[#CBD5E1] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Printer className="w-3 h-3" />
+              <span className="hidden sm:inline">{isKo ? '인쇄' : 'In'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveArticle(null)}
+              className="p-1 text-[#CBD5E1] hover:text-white cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="p-6">
-          <div className="flex items-center gap-3 text-xs font-semibold text-[#475569] mb-2">
-            <span className="px-2 py-0.5 bg-[#14181F] text-white uppercase tracking-wider">
-              {trArticleCategory(art.category, language)}
-            </span>
-            <span>{art.date}</span>
-            <span>·</span>
-            <span>{art.author}</span>
-          </div>
-
-          <h2 className="editorial-headline text-2xl md:text-3xl font-extrabold text-[#14181F] leading-tight">
-            {art.headline}
-          </h2>
-          <p className="mt-2 text-base font-medium text-[#334155] border-b border-[#D4CCB8] pb-4">
-            {art.summary}
-          </p>
-
-          {art.imageUrl && (
-            <div className="my-4">
-              <EditorialImage
-                src={art.imageUrl}
-                alt={art.headline}
-                caption={
-                  isKo
-                    ? `${art.vendorId} 현장 설비 현황 — 테스트 데모 데이터 (DEMO DATA)`
-                    : `Ảnh hiện trường tại ${art.vendorId} — Dữ liệu minh họa (DEMO DATA)`
-                }
-                className="w-full h-60 object-cover"
-              />
+        {/* Two-Column Broadsheet Body (70% Dispatch / 30% Operational Margin Rail) */}
+        <div className="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-8 lg:pr-6 lg:border-r lg:border-[#D4CCB8]">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold text-[#475569] mb-2">
+              <span className="px-2 py-0.5 bg-[#14181F] text-white uppercase tracking-wider text-[10px]">
+                {trArticleCategory(art.category, language)}
+              </span>
+              <span className="font-mono-data">{art.date}</span>
+              <span>·</span>
+              <span>{art.author}</span>
             </div>
-          )}
 
-          <div className="space-y-3 text-[15px] leading-relaxed text-[#1E293B] font-serif-editorial">
-            {art.fullText.map((para, idx) => (
-              <p
-                key={idx}
-                className={
-                  idx === 0
-                    ? 'first-letter:text-4xl first-letter:font-bold first-letter:float-left first-letter:mr-2.5 first-letter:leading-none'
-                    : ''
-                }
-              >
-                {para}
-              </p>
-            ))}
+            <h2 className="editorial-headline text-2xl md:text-3xl font-extrabold text-[#14181F] leading-tight">
+              {art.headline}
+            </h2>
+            <p className="mt-2.5 text-base font-medium text-[#334155] border-b border-[#D4CCB8] pb-4">
+              {art.summary}
+            </p>
+
+            {art.imageUrl && (
+              <div className="my-4">
+                <EditorialImage
+                  src={art.imageUrl}
+                  alt={art.headline}
+                  caption={
+                    isKo
+                      ? `그림 — ${art.vendorId} 현장 자동화 설비 현황 (DEMO DATA)`
+                      : `Hình — Hiện trường dây chuyền tự động hóa tại ${art.vendorId} (DEMO DATA)`
+                  }
+                  className="w-full h-64 object-cover"
+                />
+              </div>
+            )}
+
+            <div className="space-y-3.5 text-[15px] leading-relaxed text-[#1E293B] font-serif-editorial">
+              {art.fullText.map((para, idx) => (
+                <p
+                  key={idx}
+                  className={
+                    idx === 0
+                      ? 'first-letter:text-4xl first-letter:font-bold first-letter:float-left first-letter:mr-2.5 first-letter:leading-none'
+                      : ''
+                  }
+                >
+                  {para}
+                </p>
+              ))}
+            </div>
+
+            {/* Editorial Pull-Quote Callout (top/bottom hairline divider, no thick left bar) */}
+            <blockquote className="my-5 py-3 border-t border-b border-[#14181F] font-serif-editorial italic text-base text-[#14181F]">
+              {isKo
+                ? `"${art.vendorId} 공장의 가동 지표를 실시간으로 교차 검증하여 일일 병목 구간을 선제 해소하는 것이 그룹 납기 준수의 핵심입니다."`
+                : `"Đối soát dữ liệu thiết bị, nhân lực và chất lượng theo thời gian thực tại ${art.vendorId} là chìa khóa bảo vệ tiến độ giao hàng toàn Group."`}
+            </blockquote>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-[#D4CCB8] flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-[#64748B]">
-              {isKo ? '연결 섹션:' : 'Liên kết chuyên mục:'}{' '}
-              {NAV_LABELS_I18N[language][art.linkedPage]} ({art.vendorId})
-            </span>
+          {/* Right Operational Margin Rail */}
+          <aside className="lg:col-span-4 space-y-4 text-xs">
+            {linkedVendor && (
+              <div className="bg-white border border-[#D4CCB8] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-2">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                      {isKo ? '관련 벤더 지표' : 'CHỈ SỐ VENDOR LIÊN QUAN'}
+                    </div>
+                    <div className="font-serif-editorial text-base font-bold text-[#14181F]">
+                      {linkedVendor.id}
+                    </div>
+                  </div>
+                  <StatusLabel status={linkedVendor.status} />
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-center">
+                  <div className="bg-[#FAF7F0] border border-[#E5DEC9] p-2">
+                    <div className="text-[10px] uppercase text-[#64748B]">Health</div>
+                    <div className="text-base font-black font-mono-data">{linkedVendor.healthScore}%</div>
+                  </div>
+                  <div className="bg-[#FAF7F0] border border-[#E5DEC9] p-2">
+                    <div className="text-[10px] uppercase text-[#64748B]">OEE</div>
+                    <div className="text-base font-black font-mono-data">{linkedVendor.oee}%</div>
+                  </div>
+                  <div className="bg-[#FAF7F0] border border-[#E5DEC9] p-2">
+                    <div className="text-[10px] uppercase text-[#64748B]">
+                      {isKo ? '불량률' : 'Defect Rate'}
+                    </div>
+                    <div className="text-base font-black font-mono-data">{linkedVendor.defectRate}%</div>
+                  </div>
+                  <div className="bg-[#FAF7F0] border border-[#E5DEC9] p-2">
+                    <div className="text-[10px] uppercase text-[#64748B]">
+                      {isKo ? '인력' : 'Nhân lực'}
+                    </div>
+                    <div className="text-base font-black font-mono-data">
+                      {Math.round((linkedVendor.manpowerActual / linkedVendor.manpowerPlanned) * 100)}%
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={openVendorDossier}
+                  className="w-full py-1.5 bg-[#F2EDE1] border border-[#D4CCB8] hover:border-[#0B192C] font-semibold text-[#14181F] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  {isKo ? `${linkedVendor.id} 360° 프로필 열기` : `Mở hồ sơ 360° ${linkedVendor.id}`}
+                </button>
+              </div>
+            )}
+
+            <div className="bg-white border border-[#D4CCB8] p-3.5 space-y-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] border-b border-[#E5DEC9] pb-1.5">
+                {isKo ? `연계 미해결 이슈 (${vendorOpenIssues.length})` : `Vấn đề đang mở (${vendorOpenIssues.length})`}
+              </div>
+              {vendorOpenIssues.length === 0 ? (
+                <div className="text-[#64748B]">
+                  {isKo ? '연계된 미해결 이슈가 없습니다.' : 'Không có vấn đề tồn đọng.'}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {vendorOpenIssues.map((iss) => (
+                    <button
+                      key={iss.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVendorFilter(art.vendorId);
+                        setActivePage('control-tower');
+                        setActiveArticle(null);
+                      }}
+                      className="w-full text-left p-2 bg-[#FAF7F0] border border-[#E5DEC9] hover:border-[#0B192C] cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-1 mb-0.5">
+                        <span className="font-mono-data font-bold text-[#0B192C]">{iss.id}</span>
+                        <SeverityStamp severity={iss.severity} />
+                      </div>
+                      <div className="font-semibold text-[#14181F] line-clamp-2">{iss.title}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={openDepartment}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#1E3A5F] cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#1E3A5F] cursor-pointer"
             >
               {isKo
-                ? `${NAV_LABELS_I18N[language][art.linkedPage]} 페이지 열기`
+                ? `${NAV_LABELS_I18N[language][art.linkedPage]} 전문 페이지 열기`
                 : `Mở chuyên trang ${NAV_LABELS_I18N[language][art.linkedPage]}`}
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
-          </div>
+          </aside>
+        </div>
+
+        {/* Bottom Prev / Next Dispatch Bar */}
+        <div className="px-6 py-3 bg-[#F2EDE1] border-t border-[#D4CCB8] flex items-center justify-between gap-3 text-xs">
+          <button
+            type="button"
+            disabled={!prevArt}
+            onClick={() => prevArt && setActiveArticle(prevArt)}
+            className={`inline-flex items-center gap-1.5 font-semibold ${
+              prevArt ? 'text-[#0B192C] hover:underline cursor-pointer' : 'text-[#94A3B8] cursor-not-allowed'
+            }`}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            {isKo ? '이전 기사' : 'Tin trước'}
+          </button>
+          <span className="font-mono-data text-[11px] text-[#64748B]">
+            {currentIdx + 1} / {articles.length}
+          </span>
+          <button
+            type="button"
+            disabled={!nextArt}
+            onClick={() => nextArt && setActiveArticle(nextArt)}
+            className={`inline-flex items-center gap-1.5 font-semibold ${
+              nextArt ? 'text-[#0B192C] hover:underline cursor-pointer' : 'text-[#94A3B8] cursor-not-allowed'
+            }`}
+          >
+            {isKo ? '다음 기사' : 'Tin tiếp theo'}
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
     </div>
@@ -137,21 +326,27 @@ export const VendorDossierDrawer: React.FC = () => {
     vendors,
     issues,
     lines,
+    equipment,
+    ncrs,
     newModels,
     setActivePage,
     setSelectedVendorFilter,
     language,
   } = usePlatform();
 
+  const [tab, setTab] = useState<'overview' | 'lines' | 'eqm-qa' | 'issues'>('overview');
+
   if (!inspectVendorId) return null;
   const vendor = vendors.find((v) => v.id === inspectVendorId);
   if (!vendor) return null;
   const isKo = language === 'ko';
 
-  const vendorIssues = issues.filter(
-    (i) => i.vendorId === vendor.id && i.status !== 'Đã giải quyết'
-  );
+  const vendorIssues = issues
+    .filter((i) => i.vendorId === vendor.id && i.status !== 'Đã giải quyết')
+    .map((i) => trIssue(i, language));
   const vendorLines = lines.filter((l) => l.vendorId === vendor.id);
+  const vendorEqm = equipment.filter((e) => e.vendorId === vendor.id);
+  const vendorNcrs = ncrs.filter((n) => n.vendorId === vendor.id);
   const vendorProjects = newModels.filter((p) => p.vendorId === vendor.id);
 
   const jumpToDept = (page: PageId) => {
@@ -160,32 +355,90 @@ export const VendorDossierDrawer: React.FC = () => {
     setInspectVendorId(null);
   };
 
+  // Derive 5-week vendor trend relative to current vendor health & OEE
+  const offset = vendor.healthScore - 86;
+  const vendorTrend = WEEKLY_HEALTH_TREND.map((w) => ({
+    week: isKo && w.week === 'Tuần này' ? '금주' : w.week,
+    health: Math.max(55, Math.min(99, w.health + offset)),
+    oee: Math.max(55, Math.min(99, w.oee + (vendor.oee - 86))),
+  }));
+
+  const deptScores = [
+    { dept: isKo ? '생산' : 'SX', score: vendor.oee },
+    { dept: isKo ? '설비' : 'TB', score: Math.round((vendor.runningEquipment / vendor.totalEquipment) * 100) },
+    { dept: isKo ? '품질' : 'CL', score: Math.max(50, Math.round(100 - vendor.defectRate * 14)) },
+    { dept: isKo ? '인력' : 'NL', score: Math.round((vendor.manpowerActual / vendor.manpowerPlanned) * 100) },
+    { dept: isKo ? '자재' : 'VT', score: vendor.materialReadiness },
+    { dept: isKo ? '신모델' : 'NM', score: vendor.newModelProgress },
+  ];
+
+  const tabs: { id: typeof tab; label: string }[] = [
+    { id: 'overview', label: isKo ? '360° 요약' : 'Tổng quan 360°' },
+    { id: 'lines', label: isKo ? `라인 (${vendorLines.length})` : `Dây chuyền (${vendorLines.length})` },
+    { id: 'eqm-qa', label: isKo ? `설비·품질 (${vendorEqm.length})` : `Thiết bị & QA (${vendorEqm.length})` },
+    { id: 'issues', label: isKo ? `이슈·신모델 (${vendorIssues.length})` : `Vấn đề & Model (${vendorIssues.length})` },
+  ];
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 flex justify-end"
+      className="fixed inset-0 z-50 bg-black/55 flex justify-end"
       onClick={() => setInspectVendorId(null)}
     >
       <aside
-        className="bg-[#FAF7F0] w-full max-w-xl h-full overflow-y-auto border-l-2 border-[#14181F] shadow-2xl flex flex-col"
+        className="bg-[#FAF7F0] w-full max-w-2xl h-full overflow-y-auto border-l-2 border-[#14181F] shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-[#0B192C] text-white px-5 py-4 flex items-center justify-between">
+        <div className="bg-[#0B192C] text-white px-5 py-4 flex items-center justify-between sticky top-0 z-10">
           <div>
             <div className="text-[11px] uppercase tracking-widest text-[#94A3B8]">
               {isKo ? 'Vendor 360° 종합 프로필 · DEMO DATA' : 'Vendor 360° Executive Dossier · DEMO DATA'}
             </div>
             <h2 className="font-serif-editorial text-xl font-bold mt-0.5">{vendor.name}</h2>
           </div>
-          <button
-            type="button"
-            onClick={() => setInspectVendorId(null)}
-            className="p-1.5 text-[#CBD5E1] hover:text-white cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-3">
+            {/* Quick switch between all 7 vendors inside Dossier */}
+            <select
+              aria-label="Switch Vendor"
+              value={vendor.id}
+              onChange={(e) => setInspectVendorId(e.target.value as typeof vendor.id)}
+              className="bg-[#1E293B] border border-[#334155] text-white text-xs font-semibold px-2 py-1 cursor-pointer"
+            >
+              {vendors.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.id}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setInspectVendorId(null)}
+              className="p-1.5 text-[#CBD5E1] hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Sub-Navigation Strip inside Drawer */}
+        <div className="bg-[#F2EDE1] border-b border-[#D4CCB8] px-5 flex items-center gap-1 overflow-x-auto">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`px-3 py-2 text-xs font-bold whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+                tab === t.id
+                  ? 'border-[#0B192C] text-[#0B192C] bg-white/70'
+                  : 'border-transparent text-[#475569] hover:text-[#14181F]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
         <div className="p-5 space-y-5 flex-1">
+          {/* Permanent Identity & Score Strip */}
           <div className="bg-white border border-[#D4CCB8] p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs text-[#475569]">
@@ -209,164 +462,333 @@ export const VendorDossierDrawer: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              onClick={() => jumpToDept('production')}
-              className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
-            >
-              <div className="text-[11px] uppercase text-[#475569]">
-                {isKo ? '생산 (OEE)' : 'Sản xuất (OEE)'}
-              </div>
-              <div className="text-xl font-bold font-mono-data mt-0.5">{vendor.oee}%</div>
-              <div className="text-[11px] text-[#64748B]">
-                {vendor.activeLines}/{vendor.linesCount} {isKo ? '라인 가동' : 'Lines chạy'}
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => jumpToDept('eqm')}
-              className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
-            >
-              <div className="text-[11px] uppercase text-[#475569]">
-                {isKo ? '설비 가동' : 'Thiết bị'}
-              </div>
-              <div className="text-xl font-bold font-mono-data mt-0.5">
-                {Math.round((vendor.runningEquipment / vendor.totalEquipment) * 100)}%
-              </div>
-              <div className="text-[11px] text-[#64748B]">
-                {vendor.breakdownEquipment} {isKo ? '고장' : 'hỏng'} · {vendor.maintenanceEquipment} PM
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => jumpToDept('quality')}
-              className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
-            >
-              <div className="text-[11px] uppercase text-[#475569]">
-                {isKo ? '품질 불량률' : 'Chất lượng'}
-              </div>
-              <div className="text-xl font-bold font-mono-data mt-0.5">{vendor.defectRate}%</div>
-              <div className="text-[11px] text-[#64748B]">{vendor.ppm} PPM</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => jumpToDept('manpower')}
-              className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
-            >
-              <div className="text-[11px] uppercase text-[#475569]">
-                {isKo ? '인력 현황' : 'Nhân lực'}
-              </div>
-              <div className="text-xl font-bold font-mono-data mt-0.5">
-                {Math.round((vendor.manpowerActual / vendor.manpowerPlanned) * 100)}%
-              </div>
-              <div className="text-[11px] text-[#64748B]">
-                {vendor.manpowerActual}/{vendor.manpowerPlanned} {isKo ? '명' : 'người'}
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => jumpToDept('material')}
-              className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
-            >
-              <div className="text-[11px] uppercase text-[#475569]">
-                {isKo ? '자재 준비' : 'Vật tư'}
-              </div>
-              <div className="text-xl font-bold font-mono-data mt-0.5">
-                {vendor.materialReadiness}%
-              </div>
-              <div className="text-[11px] text-[#64748B]">{isKo ? '창고 가용률' : 'Sẵn sàng kho'}</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => jumpToDept('new-model')}
-              className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
-            >
-              <div className="text-[11px] uppercase text-[#475569]">
-                {isKo ? '신모델' : 'Model mới'}
-              </div>
-              <div className="text-xl font-bold font-mono-data mt-0.5">
-                {vendor.newModelProgress}%
-              </div>
-              <div className="text-[11px] text-[#64748B]">
-                {vendorProjects.length} {isKo ? '프로젝트' : 'dự án'}
-              </div>
-            </button>
-          </div>
-
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#14181F] border-b border-[#D4CCB8] pb-1.5 mb-2">
-              {isKo ? `생산 라인 현황 (${vendorLines.length})` : `Dây chuyền sản xuất (${vendorLines.length})`}
-            </h3>
-            <div className="space-y-1.5">
-              {vendorLines.map((line) => (
-                <div
-                  key={line.id}
-                  className="bg-white border border-[#D4CCB8] px-3 py-2 flex items-center justify-between text-xs"
+          {tab === 'overview' && (
+            <>
+              <div className="grid grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => jumpToDept('production')}
+                  className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
                 >
-                  <div>
-                    <span className="font-mono-data font-bold">{line.lineCode}</span>
-                    <span className="text-[#64748B] mx-2">·</span>
-                    <span>{line.modelName}</span>
+                  <div className="text-[11px] uppercase text-[#475569]">
+                    {isKo ? '생산 (OEE)' : 'Sản xuất (OEE)'}
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono-data font-semibold">OEE {line.oee}%</span>
-                    <span
-                      className={`px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                        line.status === 'Running'
-                          ? 'bg-[#DCFCE7] text-[#15803D]'
-                          : line.status === 'Stopped'
-                            ? 'bg-[#FEE2E2] text-[#B91C1C]'
-                            : 'bg-[#FEF3C7] text-[#B45309]'
-                      }`}
-                    >
-                      {line.status}
-                    </span>
+                  <div className="text-xl font-bold font-mono-data mt-0.5">{vendor.oee}%</div>
+                  <div className="text-[11px] text-[#64748B]">
+                    {vendor.activeLines}/{vendor.linesCount} {isKo ? '라인 가동' : 'Lines chạy'}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToDept('eqm')}
+                  className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
+                >
+                  <div className="text-[11px] uppercase text-[#475569]">
+                    {isKo ? '설비 가동' : 'Thiết bị'}
+                  </div>
+                  <div className="text-xl font-bold font-mono-data mt-0.5">
+                    {Math.round((vendor.runningEquipment / vendor.totalEquipment) * 100)}%
+                  </div>
+                  <div className="text-[11px] text-[#64748B]">
+                    {vendor.breakdownEquipment} {isKo ? '고장' : 'hỏng'} · {vendor.maintenanceEquipment} PM
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToDept('quality')}
+                  className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
+                >
+                  <div className="text-[11px] uppercase text-[#475569]">
+                    {isKo ? '품질 불량률' : 'Chất lượng'}
+                  </div>
+                  <div className="text-xl font-bold font-mono-data mt-0.5">{vendor.defectRate}%</div>
+                  <div className="text-[11px] text-[#64748B]">{vendor.ppm} PPM</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToDept('manpower')}
+                  className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
+                >
+                  <div className="text-[11px] uppercase text-[#475569]">
+                    {isKo ? '인력 현황' : 'Nhân lực'}
+                  </div>
+                  <div className="text-xl font-bold font-mono-data mt-0.5">
+                    {Math.round((vendor.manpowerActual / vendor.manpowerPlanned) * 100)}%
+                  </div>
+                  <div className="text-[11px] text-[#64748B]">
+                    {vendor.manpowerActual}/{vendor.manpowerPlanned} {isKo ? '명' : 'người'}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToDept('material')}
+                  className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
+                >
+                  <div className="text-[11px] uppercase text-[#475569]">
+                    {isKo ? '자재 준비' : 'Vật tư'}
+                  </div>
+                  <div className="text-xl font-bold font-mono-data mt-0.5">
+                    {vendor.materialReadiness}%
+                  </div>
+                  <div className="text-[11px] text-[#64748B]">{isKo ? '창고 가용률' : 'Sẵn sàng kho'}</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToDept('new-model')}
+                  className="bg-white border border-[#D4CCB8] p-3 text-left hover:border-[#0B192C] cursor-pointer"
+                >
+                  <div className="text-[11px] uppercase text-[#475569]">
+                    {isKo ? '신모델' : 'Model mới'}
+                  </div>
+                  <div className="text-xl font-bold font-mono-data mt-0.5">
+                    {vendor.newModelProgress}%
+                  </div>
+                  <div className="text-[11px] text-[#64748B]">
+                    {vendorProjects.length} {isKo ? '프로젝트' : 'dự án'}
+                  </div>
+                </button>
+              </div>
+
+              {/* Dual Charts inside Dossier */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-white border border-[#D4CCB8] p-3">
+                  <div className="text-[11px] font-bold uppercase text-[#475569] mb-2">
+                    {isKo ? '5주 건강도 & OEE 추이 (%)' : 'Xu hướng Health & OEE 5 tuần (%)'}
+                  </div>
+                  <div className="h-36">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={vendorTrend} margin={{ top: 5, right: 8, left: -24, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
+                        <XAxis dataKey="week" tick={{ fontSize: 10 }} />
+                        <YAxis domain={[50, 100]} tick={{ fontSize: 10 }} />
+                        <Tooltip />
+                        <Line type="monotone" dataKey="health" name="Health %" stroke="#15803D" strokeWidth={2} />
+                        <Line type="monotone" dataKey="oee" name="OEE %" stroke="#0B192C" strokeWidth={2} strokeDasharray="3 3" />
+                      </LineChart>
+                    </ResponsiveContainer>
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
 
-          <div>
-            <div className="flex items-center justify-between border-b border-[#D4CCB8] pb-1.5 mb-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#14181F]">
-                {isKo ? `미해결 이슈 (${vendorIssues.length})` : `Vấn đề đang mở (${vendorIssues.length})`}
-              </h3>
-              <button
-                type="button"
-                onClick={() => jumpToDept('control-tower')}
-                className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
-              >
-                {isKo ? '관제탑 열기 →' : 'Mở Control Tower →'}
-              </button>
-            </div>
-            {vendorIssues.length === 0 ? (
-              <div className="text-xs text-[#475569] bg-white border border-[#D4CCB8] p-3">
-                {isKo ? '미해결 이슈가 없습니다.' : 'Không có vấn đề tồn đọng.'}
+                <div className="bg-white border border-[#D4CCB8] p-3">
+                  <div className="text-[11px] font-bold uppercase text-[#475569] mb-2">
+                    {isKo ? '6개 부문 역량 밸런스 (%)' : 'Cân bằng 6 chỉ số vận hành (%)'}
+                  </div>
+                  <div className="h-36">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={deptScores} margin={{ top: 5, right: 8, left: -24, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
+                        <XAxis dataKey="dept" tick={{ fontSize: 10 }} />
+                        <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
+                        <Tooltip />
+                        <Bar dataKey="score" name="%">
+                          {deptScores.map((d) => (
+                            <Cell
+                              key={d.dept}
+                              fill={d.score < 75 ? '#DC2626' : d.score < 85 ? '#D97706' : '#16A34A'}
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
               </div>
-            ) : (
+            </>
+          )}
+
+          {tab === 'lines' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-b border-[#D4CCB8] pb-1.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#14181F]">
+                  {isKo ? `생산 라인 상세 (${vendorLines.length})` : `Chi tiết Dây chuyền (${vendorLines.length})`}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => jumpToDept('production')}
+                  className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
+                >
+                  {isKo ? '생산 페이지로 이동 →' : 'Mở trang Production →'}
+                </button>
+              </div>
               <div className="space-y-2">
-                {vendorIssues.map((rawIss) => {
-                  const iss = trIssue(rawIss, language);
-                  return (
-                    <div key={iss.id} className="bg-white border border-[#D4CCB8] p-3 text-xs">
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="font-mono-data font-bold">
-                          {iss.id} · {DEPT_LABELS_I18N[language][iss.department]}
-                        </span>
-                        <SeverityStamp severity={iss.severity} />
+                {vendorLines.map((line) => (
+                  <div key={line.id} className="bg-white border border-[#D4CCB8] p-3 text-xs space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-mono-data font-bold text-[#0B192C]">{line.lineCode}</span>
+                        <span className="text-[#64748B] mx-2">·</span>
+                        <span className="font-semibold">{line.modelName}</span>
                       </div>
-                      <div className="font-semibold text-[#14181F]">{iss.title}</div>
-                      <div className="text-[#475569] mt-1">
-                        {isKo ? '담당:' : 'Phụ trách:'} {iss.owner} · {isKo ? '기한:' : 'Hạn:'} {iss.deadline}
+                      <span
+                        className={`px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                          line.status === 'Running'
+                            ? 'bg-[#DCFCE7] text-[#15803D]'
+                            : line.status === 'Stopped'
+                              ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                              : 'bg-[#FEF3C7] text-[#B45309]'
+                        }`}
+                      >
+                        {line.status}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between text-[11px] text-[#475569] font-mono-data">
+                      <span>
+                        {isKo ? '실적/계획:' : 'Sản lượng:'} {line.actualQty.toLocaleString()} /{' '}
+                        {line.plannedQty.toLocaleString()}
+                      </span>
+                      <span>
+                        OEE: <strong>{line.oee}%</strong> · Downtime: {line.downtimeMinutes}
+                        {isKo ? '분' : 'p'} · {line.shiftLeader}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'eqm-qa' && (
+            <div className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between border-b border-[#D4CCB8] pb-1.5 mb-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#14181F]">
+                    {isKo ? `핵심 설비 현황 (${vendorEqm.length})` : `Thiết bị trọng yếu (${vendorEqm.length})`}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => jumpToDept('eqm')}
+                    className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
+                  >
+                    {isKo ? '설비 관리 열기 →' : 'Mở EQM →'}
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {vendorEqm.map((eq) => (
+                    <div key={eq.id} className="bg-white border border-[#D4CCB8] p-2.5 flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-mono-data font-bold text-[#0B192C]">{eq.machineCode}</span>
+                        <span className="text-[#64748B] mx-2">·</span>
+                        <span>{eq.name}</span>
+                      </div>
+                      <div className="font-mono-data text-[11px]">
+                        Avail <strong>{eq.availabilityPct}%</strong> · PM {eq.nextPmDate}
                       </div>
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-            )}
-          </div>
+
+              <div>
+                <div className="flex items-center justify-between border-b border-[#D4CCB8] pb-1.5 mb-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#14181F]">
+                    {isKo ? `NCR 품질 이슈 (${vendorNcrs.length})` : `Phiếu NCR Chất lượng (${vendorNcrs.length})`}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => jumpToDept('quality')}
+                    className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
+                  >
+                    {isKo ? '품질 관리 열기 →' : 'Mở Quality →'}
+                  </button>
+                </div>
+                {vendorNcrs.length === 0 ? (
+                  <div className="bg-white border border-[#D4CCB8] p-3 text-xs text-[#64748B]">
+                    {isKo ? '등록된 NCR이 없습니다.' : 'Không có phiếu NCR nào.'}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {vendorNcrs.map((n) => (
+                      <div key={n.id} className="bg-white border border-[#D4CCB8] p-2.5 text-xs flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-mono-data font-bold">{n.id}</span> · {n.defectType} ({n.defectQty})
+                        </div>
+                        <SeverityStamp severity={n.severity} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'issues' && (
+            <div className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between border-b border-[#D4CCB8] pb-1.5 mb-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#14181F]">
+                    {isKo ? `미해결 이슈 (${vendorIssues.length})` : `Vấn đề đang mở (${vendorIssues.length})`}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => jumpToDept('control-tower')}
+                    className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
+                  >
+                    {isKo ? '관제탑 열기 →' : 'Mở Control Tower →'}
+                  </button>
+                </div>
+                {vendorIssues.length === 0 ? (
+                  <div className="text-xs text-[#475569] bg-white border border-[#D4CCB8] p-3">
+                    {isKo ? '미해결 이슈가 없습니다.' : 'Không có vấn đề tồn đọng.'}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {vendorIssues.map((iss) => (
+                      <div key={iss.id} className="bg-white border border-[#D4CCB8] p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="font-mono-data font-bold">
+                            {iss.id} · {DEPT_LABELS_I18N[language][iss.department]} ·{' '}
+                            {trIssueStatus(iss.status, language)}
+                          </span>
+                          <SeverityStamp severity={iss.severity} />
+                        </div>
+                        <div className="font-semibold text-[#14181F]">{iss.title}</div>
+                        <div className="text-[#475569] mt-1">
+                          {isKo ? '담당:' : 'Phụ trách:'} {iss.owner} · {isKo ? '기한:' : 'Hạn:'}{' '}
+                          {iss.deadline}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between border-b border-[#D4CCB8] pb-1.5 mb-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#14181F]">
+                    {isKo ? `신모델 프로젝트 (${vendorProjects.length})` : `Dự án Model mới (${vendorProjects.length})`}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => jumpToDept('new-model')}
+                    className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
+                  >
+                    {isKo ? '신모델 관리 열기 →' : 'Mở New Model →'}
+                  </button>
+                </div>
+                {vendorProjects.length === 0 ? (
+                  <div className="text-xs text-[#475569] bg-white border border-[#D4CCB8] p-3">
+                    {isKo ? '진행 중인 신모델 프로젝트가 없습니다.' : 'Không có dự án Model mới đang chạy.'}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {vendorProjects.map((nm) => (
+                      <div key={nm.id} className="bg-white border border-[#D4CCB8] p-3 text-xs flex items-center justify-between">
+                        <div>
+                          <div className="font-bold text-[#0B192C]">
+                            {nm.projectCode} — {nm.projectName}
+                          </div>
+                          <div className="text-[#64748B]">
+                            {nm.lineCode} · {nm.blockName} · Deadline: {nm.deadline}
+                          </div>
+                        </div>
+                        <span className="font-mono-data font-bold text-[#14181F]">{nm.overallStatus}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </aside>
     </div>
@@ -541,13 +963,18 @@ export const GlobalSearchModal: React.FC<{ open: boolean; onClose: () => void }>
         </div>
         <div className="max-h-96 overflow-y-auto divide-y divide-[#E5DEC9]">
           {!query.trim() ? (
-            <div className="p-5 text-xs text-[#64748B]">
-              {isKo ? '추천 검색어:' : 'Gợi ý tìm kiếm:'}{' '}
-              <strong className="text-[#14181F]">KTECH</strong>,{' '}
-              <strong className="text-[#14181F]">CNC ON3</strong>,{' '}
-              <strong className="text-[#14181F]">NCR-408</strong>,{' '}
-              <strong className="text-[#14181F]">DAAL</strong>,{' '}
-              <strong className="text-[#14181F]">I-003</strong>
+            <div className="p-5 text-xs text-[#64748B] flex flex-wrap items-center gap-2">
+              <span>{isKo ? '추천 검색어:' : 'Gợi ý tìm kiếm:'}</span>
+              {['KTECH', 'CNC ON3', 'NCR-408', 'DAAL', 'I-003'].map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setQuery(chip)}
+                  className="px-2 py-0.5 bg-white border border-[#D4CCB8] hover:border-[#0B192C] font-bold text-[#14181F] cursor-pointer"
+                >
+                  {chip}
+                </button>
+              ))}
             </div>
           ) : results.length === 0 ? (
             <div className="p-5 text-xs text-[#64748B]">

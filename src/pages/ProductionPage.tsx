@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronRight, X } from 'lucide-react';
+import { ChevronRight, Wrench, X } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -50,9 +50,11 @@ export const ProductionPage: React.FC = () => {
   ];
 
   const [subTab, setSubTab] = useState('overview');
-  const [drillLine, setDrillLine] = useState<ProductionLine | null>(null);
+  const [drillLineId, setDrillLineId] = useState<string | null>(null);
   const [editQty, setEditQty] = useState<number>(0);
   const [editStatus, setEditStatus] = useState<ProductionLine['status']>('Running');
+
+  const drillLine = drillLineId ? lines.find((l) => l.id === drillLineId) || null : null;
 
   const filteredVendors =
     selectedVendorFilter === 'ALL'
@@ -86,7 +88,7 @@ export const ProductionPage: React.FC = () => {
   }));
 
   const openLineDrill = (line: ProductionLine) => {
-    setDrillLine(line);
+    setDrillLineId(line.id);
     setEditQty(line.actualQty);
     setEditStatus(line.status);
   };
@@ -307,6 +309,105 @@ export const ProductionPage: React.FC = () => {
         </div>
       )}
 
+      {/* OEE 3-FACTOR DECOMPOSITION TABLE */}
+      {subTab === 'oee' && (
+        <div className="bg-white border border-[#D4CCB8]">
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8]">
+            <h3 className="font-serif-editorial text-base font-bold">
+              {isKo
+                ? 'OEE 3요소 분해 분석 (Availability × Performance × Quality)'
+                : 'Phân rã 3 thành phần OEE (Availability × Performance × Quality)'}
+            </h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                  <th className="py-2 px-3 text-right">Availability</th>
+                  <th className="py-2 px-3 text-right">Performance</th>
+                  <th className="py-2 px-3 text-right">Quality</th>
+                  <th className="py-2 px-3 text-right">OEE</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '주요 손실 요인' : 'Yếu tố tổn thất chính'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5DEC9]">
+                {filteredVendors.map((v) => {
+                  const avail = Math.round((v.runningEquipment / v.totalEquipment) * 100);
+                  const qual = Number((100 - v.defectRate).toFixed(1));
+                  const perf = Math.min(99, Math.round((v.oee / ((avail / 100) * (qual / 100))) || v.oee));
+                  return (
+                    <tr key={v.id} className="hover:bg-[#FAF7F0]">
+                      <td className="py-2.5 px-3 font-bold">{v.id}</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{avail}%</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{perf}%</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{qual}%</td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono-data font-bold ${
+                          v.oee < 75 ? 'text-[#B91C1C]' : v.oee < 85 ? 'text-[#B45309]' : 'text-[#15803D]'
+                        }`}
+                      >
+                        {v.oee}%
+                      </td>
+                      <td className="py-2.5 px-3 text-[#475569]">
+                        {v.oee < 75
+                          ? isKo
+                            ? '설비 고장 정지 및 셋업 손실'
+                            : 'Dừng máy & chậm chuyển đổi Line'
+                          : v.oee < 85
+                            ? isKo
+                              ? '인력 부족으로 속도 저하'
+                              : 'Thiếu nhân lực vận hành ca'
+                            : isKo
+                              ? '안정적 표준 사이클 유지'
+                              : 'Chu kỳ ổn định đạt chuẩn'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TEST RUN LOT SPOTLIGHT CARDS */}
+      {subTab === 'test-run' && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {filteredLines
+            .filter((l) => l.status === 'Test / Setup')
+            .map((l) => {
+              const yieldPct = l.plannedQty ? Math.round((l.actualQty / l.plannedQty) * 100) : 0;
+              return (
+                <div
+                  key={l.id}
+                  onClick={() => openLineDrill(l)}
+                  className="bg-white border border-[#D4CCB8] hover:border-[#0B192C] p-4 space-y-2 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-mono-data font-bold text-[#0B192C]">
+                      {l.lineCode} · {l.vendorId}
+                    </span>
+                    <span className="px-2 py-0.5 bg-[#FEF3C7] text-[#B45309] text-[10px] font-bold uppercase">
+                      {trLineStatus(l.status)}
+                    </span>
+                  </div>
+                  <div className="font-serif-editorial text-base font-bold text-[#14181F]">
+                    {l.modelName}
+                  </div>
+                  <div className="text-xs text-[#475569] font-mono-data">
+                    {isKo ? '트라이얼 수량:' : 'Sản lượng Test:'} {l.actualQty.toLocaleString()} /{' '}
+                    {l.plannedQty.toLocaleString()} ({yieldPct}%)
+                  </div>
+                  <div className="h-2 bg-[#E2E8F0]">
+                    <div className="h-full bg-[#D97706]" style={{ width: `${Math.min(100, yieldPct)}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+      )}
+
       {/* PLAN VS ACTUAL & OEE CHARTS */}
       {(subTab === 'plan' || subTab === 'actual' || subTab === 'oee') && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -354,8 +455,8 @@ export const ProductionPage: React.FC = () => {
             <div>
               <h3 className="font-serif-editorial text-base font-bold">
                 {isKo
-                  ? '24개 생산 라인 상세 (라인 클릭 시 일일 생산 일지 및 실적 수정)'
-                  : 'Chi tiết 24 Dây chuyền (Nhấp từng Line để xem Nhật ký ngày & cập nhật sản lượng)'}
+                  ? '24개 생산 라인 상세 (라인 클릭 시 일일 생산 차트 및 실적 수정)'
+                  : 'Chi tiết 24 Dây chuyền (Nhấp từng Line để xem Biểu đồ ngày & cập nhật sản lượng)'}
               </h3>
             </div>
           </div>
@@ -451,25 +552,69 @@ export const ProductionPage: React.FC = () => {
         </div>
       )}
 
-      {/* LINE DRILL-DOWN MODAL */}
+      {/* DEEP LINE DRILL-DOWN MODAL */}
       {drillLine && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
-          onClick={() => setDrillLine(null)}
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setDrillLineId(null)}
         >
           <div
-            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-lg w-full shadow-2xl"
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between sticky top-0 z-10">
               <span className="text-sm font-bold font-mono-data">
                 {drillLine.lineCode} ({drillLine.vendorId}) — {drillLine.modelName}
               </span>
-              <button type="button" onClick={() => setDrillLine(null)} className="cursor-pointer">
+              <button type="button" onClick={() => setDrillLineId(null)} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-5 space-y-4 text-xs">
+              {/* Shift & Leader Telemetry Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-white border border-[#D4CCB8] p-3">
+                <div>
+                  <div className="text-[10px] uppercase text-[#64748B]">{isKo ? '라인 반장' : 'Trưởng chuyền'}</div>
+                  <div className="font-bold text-[#14181F] mt-0.5">{drillLine.shiftLeader}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-[#64748B]">OEE</div>
+                  <div className="font-mono-data font-black text-base text-[#15803D]">{drillLine.oee}%</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-[#64748B]">{isKo ? '주간/야간 조 실적' : 'Ca Ngày / Ca Đêm'}</div>
+                  <div className="font-mono-data font-bold mt-0.5">
+                    {Math.round(drillLine.actualQty * 0.56).toLocaleString()} /{' '}
+                    {Math.round(drillLine.actualQty * 0.44).toLocaleString()}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-[#64748B]">{isKo ? '비가동 시간' : 'Downtime'}</div>
+                  <div className="font-mono-data font-bold text-[#B91C1C] mt-0.5">
+                    {drillLine.downtimeMinutes} {isKo ? '분' : 'phút'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Daily Chart inside Modal */}
+              <div className="bg-white border border-[#D4CCB8] p-3">
+                <div className="font-bold uppercase text-[#475569] mb-2">
+                  {isKo ? '일일 계획 대비 실적 차트' : 'Biểu đồ Kế hoạch vs Thực tế theo ngày'}
+                </div>
+                <div className="h-36">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={drillLine.dailyLogs} margin={{ top: 5, right: 8, left: -16, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
+                      <XAxis dataKey="date" tick={{ fontSize: 10 }} />
+                      <YAxis tick={{ fontSize: 10 }} />
+                      <Tooltip />
+                      <Bar dataKey="planned" name={isKo ? '계획' : 'Kế hoạch'} fill="#94A3B8" />
+                      <Bar dataKey="actual" name={isKo ? '실적' : 'Thực tế'} fill="#0B192C" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
               <div className="bg-white border border-[#D4CCB8] p-3">
                 <div className="font-bold uppercase text-[#475569] mb-2">
                   {isKo ? '일일 생산 일지' : 'Nhật ký sản lượng theo ngày'}
@@ -500,8 +645,22 @@ export const ProductionPage: React.FC = () => {
 
               {currentUser.canEdit && (
                 <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
-                  <div className="font-bold uppercase text-[#475569]">
-                    {isKo ? '생산량 및 라인 상태 업데이트' : 'Cập nhật sản lượng & trạng thái Line'}
+                  <div className="flex items-center justify-between">
+                    <div className="font-bold uppercase text-[#475569]">
+                      {isKo ? '생산량 및 라인 상태 업데이트' : 'Cập nhật sản lượng & trạng thái Line'}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedVendorFilter(drillLine.vendorId);
+                        setDrillLineId(null);
+                        setActivePage('eqm');
+                      }}
+                      className="text-[11px] font-semibold text-[#0B192C] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Wrench className="w-3 h-3" />
+                      {isKo ? `${drillLine.vendorId} 설비 확인` : `Kiểm tra máy ${drillLine.vendorId}`}
+                    </button>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -533,7 +692,7 @@ export const ProductionPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         updateLineOutput(drillLine.id, editQty, editStatus);
-                        setDrillLine(null);
+                        setDrillLineId(null);
                       }}
                       className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
                     >

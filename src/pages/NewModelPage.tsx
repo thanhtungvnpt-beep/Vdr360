@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronRight, X } from 'lucide-react';
+import { CheckCircle2, ChevronRight, X } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
 import { IMAGE_ASSETS } from '../data/demoData';
@@ -27,7 +27,7 @@ export const NewModelPage: React.FC = () => {
   ];
 
   const [subTab, setSubTab] = useState('overview');
-  const [selectedProject, setSelectedProject] = useState<NewModelProject | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
 
   const filteredProjects =
     selectedVendorFilter === 'ALL'
@@ -65,8 +65,8 @@ export const NewModelPage: React.FC = () => {
   ];
 
   // Keep selectedProject synced with live context updates
-  const liveSelected = selectedProject
-    ? newModels.find((p) => p.id === selectedProject.id) || null
+  const liveSelected = selectedProjectId
+    ? newModels.find((p) => p.id === selectedProjectId) || null
     : null;
 
   const trOverallStatus = (s: NewModelProject['overallStatus']) => {
@@ -225,7 +225,7 @@ export const NewModelPage: React.FC = () => {
                   <button
                     key={proj.id}
                     type="button"
-                    onClick={() => setSelectedProject(proj)}
+                    onClick={() => setSelectedProjectId(proj.id)}
                     className="w-full grid grid-cols-12 items-center gap-2 py-2 px-1 text-left hover:bg-[#FAF7F0] border-b border-[#F2EDE1] cursor-pointer"
                   >
                     <div className="col-span-3 pr-1">
@@ -287,6 +287,87 @@ export const NewModelPage: React.FC = () => {
         </div>
       )}
 
+      {/* DEDICATED 4-QUADRANT PREPARATION MATRIX */}
+      {subTab === 'preparation' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+          {filteredProjects.map((p) => (
+            <div
+              key={p.id}
+              onClick={() => setSelectedProjectId(p.id)}
+              className="bg-white border border-[#D4CCB8] hover:border-[#0B192C] p-3.5 space-y-2 text-xs cursor-pointer"
+            >
+              <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-1.5">
+                <span className="font-bold text-[#0B192C]">{p.projectCode}</span>
+                <span className="font-mono-data text-[11px] text-[#64748B]">{p.vendorId}</span>
+              </div>
+              <div className="font-medium text-[#14181F] truncate">{p.projectName}</div>
+              {[
+                { name: 'Machine', val: p.prepSummary.machinePct },
+                { name: 'JIG', val: p.prepSummary.jigPct },
+                { name: 'MRO', val: p.prepSummary.mroPct },
+                { name: 'SET / PBA', val: p.prepSummary.setPbaPct },
+              ].map((bar) => (
+                <div key={bar.name}>
+                  <div className="flex justify-between text-[11px] font-mono-data">
+                    <span>{bar.name}</span>
+                    <strong>{bar.val}%</strong>
+                  </div>
+                  <div className="h-1.5 bg-[#E2E8F0] mt-0.5">
+                    <div
+                      className="h-full"
+                      style={{
+                        width: `${bar.val}%`,
+                        backgroundColor: bar.val < 70 ? '#DC2626' : bar.val < 90 ? '#D97706' : '#16A34A',
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* DEDICATED ASSEMBLY & DEADLINE RISK CARDS */}
+      {(subTab === 'assembly' || subTab === 'deadline') && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {filteredProjects
+            .filter((p) => (subTab === 'deadline' ? p.overallStatus !== 'On Schedule' : true))
+            .map((p) => (
+              <div
+                key={p.id}
+                onClick={() => setSelectedProjectId(p.id)}
+                className="bg-white border border-[#D4CCB8] hover:border-[#0B192C] p-4 flex items-center justify-between gap-4 cursor-pointer text-xs"
+              >
+                <div className="space-y-1">
+                  <div className="font-mono-data font-bold text-[#0B192C]">
+                    {p.projectCode} · {p.vendorId} · {p.lineCode}
+                  </div>
+                  <div className="font-serif-editorial text-base font-bold text-[#14181F]">
+                    {p.projectName}
+                  </div>
+                  <div className="text-[#475569]">
+                    Line Assembly: <strong>{p.stages[4]?.progressPct ?? 0}%</strong> · Test Run:{' '}
+                    <strong>{p.stages[5]?.progressPct ?? 0}%</strong>
+                  </div>
+                </div>
+                <div className="text-right space-y-1">
+                  <div className="font-mono-data font-bold text-[#B91C1C]">Deadline: {p.deadline}</div>
+                  <span
+                    className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase ${
+                      p.overallStatus === 'On Schedule'
+                        ? 'bg-[#DCFCE7] text-[#15803D]'
+                        : 'bg-[#FEE2E2] text-[#B91C1C]'
+                    }`}
+                  >
+                    {trOverallStatus(p.overallStatus)}
+                  </span>
+                </div>
+              </div>
+            ))}
+        </div>
+      )}
+
       {/* PORTFOLIO & STAGE MATRIX TABLE */}
       <div className="bg-white border border-[#D4CCB8]">
         <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
@@ -315,7 +396,7 @@ export const NewModelPage: React.FC = () => {
               {filteredProjects.map((p) => (
                 <tr
                   key={p.id}
-                  onClick={() => setSelectedProject(p)}
+                  onClick={() => setSelectedProjectId(p.id)}
                   className="hover:bg-[#FAF7F0] cursor-pointer"
                 >
                   <td className="py-2.5 px-3">
@@ -351,94 +432,139 @@ export const NewModelPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 6-STAGE LINE DRILL-DOWN MODAL */}
+      {/* DEEP 6-STAGE LINE DRILL-DOWN MODAL WITH VISUAL PIPELINE */}
       {liveSelected && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
-          onClick={() => setSelectedProject(null)}
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setSelectedProjectId(null)}
         >
           <div
-            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#0B192C] text-white px-5 py-3.5 flex items-center justify-between">
+            <div className="bg-[#0B192C] text-white px-5 py-3.5 flex items-center justify-between sticky top-0 z-10">
               <div>
                 <div className="text-[11px] uppercase tracking-wider text-[#94A3B8]">
-                  {liveSelected.vendorId} · {liveSelected.lineCode} · {liveSelected.blockName}
+                  {liveSelected.vendorId} · {liveSelected.lineCode} · {liveSelected.blockName} · Deadline:{' '}
+                  {liveSelected.deadline}
                 </div>
                 <h3 className="font-serif-editorial text-lg font-bold">
                   {liveSelected.projectCode} — {liveSelected.projectName}
                 </h3>
               </div>
-              <button type="button" onClick={() => setSelectedProject(null)} className="cursor-pointer">
+              <button type="button" onClick={() => setSelectedProjectId(null)} className="cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-5">
-              <table className="w-full text-xs bg-white border border-[#D4CCB8]">
-                <thead>
-                  <tr className="bg-[#F2EDE1] border-b border-[#D4CCB8] text-[#475569] uppercase text-[11px]">
-                    <th className="py-2 px-3 text-left">{isKo ? '단계 (6 Stages)' : 'Giai đoạn (6 Stages)'}</th>
-                    <th className="py-2 px-3 text-left">{isKo ? '계획일' : 'Kế hoạch'}</th>
-                    <th className="py-2 px-3 text-left">{isKo ? '완료 실적' : 'Thực tế'}</th>
-                    <th className="py-2 px-3 text-left">{isKo ? '담당자' : 'Phụ trách'}</th>
-                    <th className="py-2 px-3 text-right">{isKo ? '진척률 %' : 'Tiến độ %'}</th>
-                    <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E5DEC9]">
-                  {liveSelected.stages.map((st, idx) => (
-                    <tr key={st.stage}>
-                      <td className="py-2.5 px-3 font-semibold text-[#14181F]">{st.stage}</td>
-                      <td className="py-2.5 px-3 font-mono-data">{st.plannedDeadline}</td>
-                      <td className="py-2.5 px-3 font-mono-data text-[#475569]">{st.actualCompletion}</td>
-                      <td className="py-2.5 px-3">{st.responsiblePerson}</td>
-                      <td className="py-2.5 px-3 text-right">
-                        <input
-                          aria-label={`Progress for ${st.stage}`}
-                          type="number"
-                          min={0}
-                          max={100}
-                          disabled={!currentUser.canEdit}
-                          value={st.progressPct}
-                          onChange={(e) => {
-                            const val = Math.max(0, Math.min(100, Number(e.target.value)));
-                            updateNewModelStage(
-                              liveSelected.id,
-                              idx,
-                              val,
-                              val === 100 ? 'Completed' : st.status
-                            );
+            <div className="p-5 space-y-4">
+              {/* 6-Stage Visual Pipeline Bar */}
+              <div className="bg-white border border-[#D4CCB8] p-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-2">
+                  {isKo ? '신모델 6단계 준비 파이프라인' : 'Chuỗi 6 giai đoạn chuẩn bị dây chuyền'}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[11px]">
+                  {liveSelected.stages.map((st) => (
+                    <div key={st.stage} className="border border-[#E5DEC9] bg-[#FAF7F0] p-2">
+                      <div className="font-semibold text-[#14181F] truncate">{st.stage}</div>
+                      <div className="font-mono-data font-black text-sm mt-0.5">{st.progressPct}%</div>
+                      <div className="h-1.5 bg-[#E2E8F0] mt-1">
+                        <div
+                          className="h-full"
+                          style={{
+                            width: `${st.progressPct}%`,
+                            backgroundColor:
+                              st.status === 'Completed'
+                                ? '#15803D'
+                                : st.status === 'At Risk' || st.status === 'Delayed'
+                                  ? '#DC2626'
+                                  : '#0B192C',
                           }}
-                          className="w-16 border border-[#D4CCB8] px-1.5 py-0.5 text-right font-mono-data font-bold"
                         />
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <select
-                          aria-label={`Status for ${st.stage}`}
-                          disabled={!currentUser.canEdit}
-                          value={st.status}
-                          onChange={(e) =>
-                            updateNewModelStage(
-                              liveSelected.id,
-                              idx,
-                              st.progressPct,
-                              e.target.value as typeof st.status
-                            )
-                          }
-                          className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer"
-                        >
-                          <option value="Completed">{isKo ? '완료 (Completed)' : 'Completed'}</option>
-                          <option value="On Track">{isKo ? '정상 (On Track)' : 'On Track'}</option>
-                          <option value="Delayed">{isKo ? '지연 (Delayed)' : 'Delayed'}</option>
-                          <option value="At Risk">{isKo ? '위험 (At Risk)' : 'At Risk'}</option>
-                        </select>
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs bg-white border border-[#D4CCB8]">
+                  <thead>
+                    <tr className="bg-[#F2EDE1] border-b border-[#D4CCB8] text-[#475569] uppercase text-[11px]">
+                      <th className="py-2 px-3 text-left">{isKo ? '단계 (6 Stages)' : 'Giai đoạn (6 Stages)'}</th>
+                      <th className="py-2 px-3 text-left">{isKo ? '계획일' : 'Kế hoạch'}</th>
+                      <th className="py-2 px-3 text-left">{isKo ? '완료 실적' : 'Thực tế'}</th>
+                      <th className="py-2 px-3 text-left">{isKo ? '담당자' : 'Phụ trách'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '진척률 %' : 'Tiến độ %'}</th>
+                      <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '빠른 승인' : 'Xác nhận'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5DEC9]">
+                    {liveSelected.stages.map((st, idx) => (
+                      <tr key={st.stage}>
+                        <td className="py-2.5 px-3 font-semibold text-[#14181F]">{st.stage}</td>
+                        <td className="py-2.5 px-3 font-mono-data">{st.plannedDeadline}</td>
+                        <td className="py-2.5 px-3 font-mono-data text-[#475569]">{st.actualCompletion}</td>
+                        <td className="py-2.5 px-3">{st.responsiblePerson}</td>
+                        <td className="py-2.5 px-3 text-right">
+                          <input
+                            aria-label={`Progress for ${st.stage}`}
+                            type="number"
+                            min={0}
+                            max={100}
+                            disabled={!currentUser.canEdit}
+                            value={st.progressPct}
+                            onChange={(e) => {
+                              const val = Math.max(0, Math.min(100, Number(e.target.value)));
+                              updateNewModelStage(
+                                liveSelected.id,
+                                idx,
+                                val,
+                                val === 100 ? 'Completed' : st.status
+                              );
+                            }}
+                            className="w-16 border border-[#D4CCB8] px-1.5 py-0.5 text-right font-mono-data font-bold"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <select
+                            aria-label={`Status for ${st.stage}`}
+                            disabled={!currentUser.canEdit}
+                            value={st.status}
+                            onChange={(e) =>
+                              updateNewModelStage(
+                                liveSelected.id,
+                                idx,
+                                st.progressPct,
+                                e.target.value as typeof st.status
+                              )
+                            }
+                            className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer"
+                          >
+                            <option value="Completed">{isKo ? '완료 (Completed)' : 'Completed'}</option>
+                            <option value="On Track">{isKo ? '정상 (On Track)' : 'On Track'}</option>
+                            <option value="Delayed">{isKo ? '지연 (Delayed)' : 'Delayed'}</option>
+                            <option value="At Risk">{isKo ? '위험 (At Risk)' : 'At Risk'}</option>
+                          </select>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          {currentUser.canEdit && st.progressPct < 100 && (
+                            <button
+                              type="button"
+                              onClick={() => updateNewModelStage(liveSelected.id, idx, 100, 'Completed')}
+                              className="px-2 py-0.5 bg-[#15803D] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              100%
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>

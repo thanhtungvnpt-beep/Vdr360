@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Edit3,
   MessageSquare,
   Paperclip,
   Plus,
@@ -49,6 +50,12 @@ export const IssueCenterPage: React.FC = () => {
   const [deptFilter, setDeptFilter] = useState<DepartmentId | 'ALL'>('ALL');
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
+  const [attachmentName, setAttachmentName] = useState('');
+  const [editingAction, setEditingAction] = useState(false);
+  const [draftOwner, setDraftOwner] = useState('');
+  const [draftDeadline, setDraftDeadline] = useState('');
+  const [draftRootCause, setDraftRootCause] = useState('');
+  const [draftAction, setDraftAction] = useState('');
   const [showNewModal, setShowNewModal] = useState(false);
 
   const [newVendor, setNewVendor] = useState<VendorId>('KTECH');
@@ -82,6 +89,36 @@ export const IssueCenterPage: React.FC = () => {
   const rawActiveIssue = selectedIssueId ? issues.find((i) => i.id === selectedIssueId) || null : null;
   const activeIssue: IssueRecord | null = rawActiveIssue ? trIssue(rawActiveIssue, language) : null;
 
+  const openIssueDrawer = (iss: IssueRecord) => {
+    setSelectedIssueId(iss.id);
+    setEditingAction(false);
+    setDraftOwner(iss.owner);
+    setDraftDeadline(iss.deadline);
+    setDraftRootCause(iss.rootCause);
+    setDraftAction(iss.action);
+  };
+
+  const handleSaveDrawerEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeIssue) return;
+    updateIssue(activeIssue.id, {
+      owner: draftOwner.trim() || activeIssue.owner,
+      deadline: draftDeadline.trim() || activeIssue.deadline,
+      rootCause: draftRootCause.trim() || activeIssue.rootCause,
+      action: draftAction.trim() || activeIssue.action,
+    });
+    setEditingAction(false);
+  };
+
+  const handleAddAttachment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeIssue || !rawActiveIssue || !attachmentName.trim()) return;
+    updateIssue(activeIssue.id, {
+      attachments: [...rawActiveIssue.attachments, attachmentName.trim()],
+    });
+    setAttachmentName('');
+  };
+
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
@@ -102,6 +139,13 @@ export const IssueCenterPage: React.FC = () => {
     setNewCause('');
     setNewAction('');
     setShowNewModal(false);
+  };
+
+  const resolutionStageIndex = (status: IssueRecord['status']) => {
+    if (status === 'Kế hoạch') return 0;
+    if (status === 'Đang xử lý') return 1;
+    if (status === 'Quá hạn') return 1;
+    return 3;
   };
 
   return (
@@ -251,7 +295,7 @@ export const IssueCenterPage: React.FC = () => {
               {filteredIssues.map((iss) => (
                 <tr
                   key={iss.id}
-                  onClick={() => setSelectedIssueId(iss.id)}
+                  onClick={() => openIssueDrawer(iss)}
                   className="hover:bg-[#FAF7F0] cursor-pointer"
                 >
                   <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">
@@ -321,17 +365,17 @@ export const IssueCenterPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ISSUE DETAIL DRAWER */}
+      {/* DEEP ISSUE DETAIL CASE FILE DRAWER */}
       {activeIssue && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex justify-end"
+          className="fixed inset-0 z-50 bg-black/55 flex justify-end"
           onClick={() => setSelectedIssueId(null)}
         >
           <aside
-            className="bg-[#FAF7F0] w-full max-w-xl h-full overflow-y-auto border-l-2 border-[#14181F] shadow-2xl flex flex-col"
+            className="bg-[#FAF7F0] w-full max-w-2xl h-full overflow-y-auto border-l-2 border-[#14181F] shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#0B192C] text-white px-5 py-4 flex items-center justify-between">
+            <div className="bg-[#0B192C] text-white px-5 py-4 flex items-center justify-between sticky top-0 z-10">
               <div>
                 <div className="text-[11px] font-mono-data uppercase text-[#94A3B8]">
                   {activeIssue.id} · {activeIssue.vendorId} ·{' '}
@@ -351,20 +395,138 @@ export const IssueCenterPage: React.FC = () => {
             </div>
 
             <div className="p-5 space-y-4 text-xs flex-1">
-              <div className="bg-white border border-[#D4CCB8] p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <SeverityStamp severity={activeIssue.severity} />
-                  <span className="font-mono-data font-bold">
-                    Owner: {activeIssue.owner} · Deadline: {activeIssue.deadline}
-                  </span>
+              {/* 4-Step Resolution Pipeline */}
+              <div className="bg-white border border-[#D4CCB8] p-3">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-2">
+                  {isKo ? '조치 처리 단계 (Workflow)' : 'Tiến trình xử lý sự cố'}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    isKo ? '01. 계획/접수' : '01. Tiếp nhận',
+                    isKo ? '02. 원인 조사' : '02. Điều tra gốc',
+                    isKo ? '03. 조치 실행' : '03. Thực thi Action',
+                    isKo ? '04. 완료 승인' : '04. Xác nhận đóng',
+                  ].map((stepLabel, idx) => {
+                    const currentStep = resolutionStageIndex(activeIssue.status);
+                    const done = idx <= currentStep;
+                    return (
+                      <div
+                        key={stepLabel}
+                        className={`px-2 py-1.5 text-center font-semibold border ${
+                          done
+                            ? idx === 3
+                              ? 'bg-[#DCFCE7] border-[#15803D] text-[#15803D]'
+                              : 'bg-[#0B192C] border-[#0B192C] text-white'
+                            : 'bg-[#FAF7F0] border-[#D4CCB8] text-[#64748B]'
+                        }`}
+                      >
+                        {stepLabel}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Root Cause & Action Case Card with Inline Edit */}
+              <div className="bg-white border border-[#D4CCB8] p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <SeverityStamp severity={activeIssue.severity} />
+                    <span className="font-mono-data font-bold text-[#0B192C]">
+                      {trIssueStatus(activeIssue.status, language)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-data font-bold">
+                      {isKo ? '담당:' : 'Owner:'} {activeIssue.owner} · {isKo ? '기한:' : 'Deadline:'}{' '}
+                      {activeIssue.deadline}
+                    </span>
+                    {currentUser.canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingAction((v) => !v)}
+                        className="px-2 py-1 border border-[#D4CCB8] bg-[#FAF7F0] hover:border-[#0B192C] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        {isKo ? '편집' : 'Chỉnh sửa'}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <p className="text-sm text-[#14181F] leading-relaxed">{activeIssue.description}</p>
-                <div className="pt-2 border-t border-[#E5DEC9]">
-                  <strong>{isKo ? '근본 원인:' : 'Nguyên nhân gốc:'}</strong> {activeIssue.rootCause}
-                </div>
-                <div>
-                  <strong>{isKo ? '시정 조치:' : 'Hành động khắc phục:'}</strong> {activeIssue.action}
-                </div>
+
+                {editingAction ? (
+                  <form onSubmit={handleSaveDrawerEdit} className="pt-3 border-t border-[#E5DEC9] space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block font-bold mb-1">{isKo ? '담당자' : 'Phụ trách'}</label>
+                        <input
+                          type="text"
+                          value={draftOwner}
+                          onChange={(e) => setDraftOwner(e.target.value)}
+                          className="w-full border border-[#D4CCB8] px-2 py-1 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold mb-1">{isKo ? '마감일' : 'Deadline'}</label>
+                        <input
+                          type="text"
+                          value={draftDeadline}
+                          onChange={(e) => setDraftDeadline(e.target.value)}
+                          className="w-full border border-[#D4CCB8] px-2 py-1 bg-white font-mono-data"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">{isKo ? '근본 원인 (Root Cause)' : 'Nguyên nhân gốc'}</label>
+                      <input
+                        type="text"
+                        value={draftRootCause}
+                        onChange={(e) => setDraftRootCause(e.target.value)}
+                        className="w-full border border-[#D4CCB8] px-2 py-1 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">{isKo ? '시정 조치 계획' : 'Hành động khắc phục'}</label>
+                      <input
+                        type="text"
+                        value={draftAction}
+                        onChange={(e) => setDraftAction(e.target.value)}
+                        className="w-full border border-[#D4CCB8] px-2 py-1 bg-white"
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingAction(false)}
+                        className="px-3 py-1 border border-[#D4CCB8] bg-[#FAF7F0] font-semibold cursor-pointer"
+                      >
+                        {isKo ? '취소' : 'Hủy'}
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3 py-1 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                      >
+                        {isKo ? '저장' : 'Lưu cập nhật'}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-3 pt-3 border-t border-[#E5DEC9]">
+                    <div className="bg-[#FAF7F0] border border-[#E5DEC9] p-2.5">
+                      <div className="text-[10px] font-bold uppercase text-[#64748B] mb-1">
+                        {isKo ? '근본 원인 분석 (Root Cause)' : 'Phân tích nguyên nhân gốc'}
+                      </div>
+                      <div className="text-[#14181F]">{activeIssue.rootCause}</div>
+                    </div>
+                    <div className="bg-[#FAF7F0] border border-[#E5DEC9] p-2.5">
+                      <div className="text-[10px] font-bold uppercase text-[#64748B] mb-1">
+                        {isKo ? '시정 조치 방안 (Action Plan)' : 'Phương án hành động'}
+                      </div>
+                      <div className="text-[#14181F]">{activeIssue.action}</div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {currentUser.canEdit && (
@@ -410,11 +572,12 @@ export const IssueCenterPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="bg-white border border-[#D4CCB8] p-3">
-                <div className="flex items-center gap-1.5 font-bold uppercase text-[#475569] mb-2">
+              {/* Evidence & Attachments Manager */}
+              <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                <div className="flex items-center gap-1.5 font-bold uppercase text-[#475569]">
                   <Paperclip className="w-3.5 h-3.5" />
                   <span>
-                    {isKo ? '첨부 파일' : 'Tài liệu đính kèm'} ({activeIssue.attachments.length})
+                    {isKo ? '증빙 및 첨부 문서' : 'Tài liệu & Bằng chứng đính kèm'} ({activeIssue.attachments.length})
                   </span>
                 </div>
                 {activeIssue.attachments.length === 0 ? (
@@ -422,11 +585,29 @@ export const IssueCenterPage: React.FC = () => {
                 ) : (
                   <ul className="space-y-1 font-mono-data text-[#0B192C]">
                     {activeIssue.attachments.map((att, idx) => (
-                      <li key={idx} className="underline">
-                        {att}
+                      <li key={idx} className="bg-[#FAF7F0] border border-[#E5DEC9] px-2.5 py-1 flex items-center justify-between">
+                        <span>{att}</span>
+                        <span className="text-[10px] text-[#15803D] font-bold">VERIFIED</span>
                       </li>
                     ))}
                   </ul>
+                )}
+                {currentUser.canEdit && (
+                  <form onSubmit={handleAddAttachment} className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={attachmentName}
+                      onChange={(e) => setAttachmentName(e.target.value)}
+                      placeholder={isKo ? '증빙 파일명 추가 (예: 8D_Report.pdf)' : 'Thêm tên tệp minh chứng (VD: BienBan_KiemTra.pdf)'}
+                      className="flex-1 border border-[#D4CCB8] px-2 py-1 text-xs bg-white"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2.5 py-1 bg-[#F2EDE1] border border-[#D4CCB8] hover:border-[#0B192C] font-semibold cursor-pointer"
+                    >
+                      {isKo ? '+ 첨부' : '+ Đính kèm'}
+                    </button>
+                  </form>
                 )}
               </div>
 
@@ -434,7 +615,7 @@ export const IssueCenterPage: React.FC = () => {
                 <div className="font-bold uppercase text-[#475569] mb-2">
                   {isKo ? '조치 이력 (Action History)' : 'Lịch sử hành động (Action History)'}
                 </div>
-                <div className="space-y-2">
+                <div className="space-y-2 max-h-44 overflow-y-auto">
                   {activeIssue.history.map((h, i) => (
                     <div key={i} className="border-b border-[#F2EDE1] pb-1.5 last:border-0">
                       <div className="font-mono-data text-[10px] text-[#64748B]">

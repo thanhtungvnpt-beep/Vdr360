@@ -131,12 +131,14 @@ interface PlatformContextValue extends PersistedState {
   escalateIssue: (issueId: string) => void;
   addMaintenanceEvent: (ev: Omit<MaintenanceEvent, 'id'>) => void;
   updateMaintenanceEvent: (id: string, patch: Partial<MaintenanceEvent>) => void;
+  updateEquipment: (id: string, patch: Partial<EquipmentItem>) => void;
   updateMroPart: (id: string, patch: Partial<MroSparePart>) => void;
   addTransfer: (tr: Omit<EquipmentTransfer, 'id'>) => void;
   addNcr: (ncr: Omit<NcrRecord, 'id'>) => void;
   updateNcr: (id: string, patch: Partial<NcrRecord>) => void;
   deleteNcr: (id: string) => boolean;
   updateCapa: (id: string, patch: Partial<CapaRecord>) => void;
+  updateIsoRecord: (id: string, patch: Partial<IsoComplianceRecord>) => void;
   updateLineOutput: (lineId: string, actualQty: number, status: ProductionLine['status']) => void;
   updateManpowerDept: (vendorId: VendorId, actual: number) => void;
   updateMaterial: (id: string, patch: Partial<MaterialRecord>) => void;
@@ -335,6 +337,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+  const updateEquipment: PlatformContextValue['updateEquipment'] = (id, patch) => {
+    setState((prev) => ({
+      ...prev,
+      equipment: prev.equipment.map((eq) => (eq.id === id ? { ...eq, ...patch } : eq)),
+      auditLogs: appendLog(prev, `Cập nhật thiết bị ${id}`, patch.status || patch.pmStatus || 'EQM'),
+    }));
+  };
+
   const updateMroPart: PlatformContextValue['updateMroPart'] = (id, patch) => {
     setState((prev) => ({
       ...prev,
@@ -387,6 +397,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       capas: prev.capas.map((c) => (c.id === id ? { ...c, ...patch } : c)),
       auditLogs: appendLog(prev, `Cập nhật ${id}`, patch.status || 'CAPA'),
+    }));
+  };
+
+  const updateIsoRecord: PlatformContextValue['updateIsoRecord'] = (id, patch) => {
+    setState((prev) => ({
+      ...prev,
+      isoRecords: prev.isoRecords.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+      auditLogs: appendLog(prev, `Cập nhật Audit/ISO ${id}`, patch.auditStatus || patch.documentStatus || 'Quality'),
     }));
   };
 
@@ -549,12 +567,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         escalateIssue,
         addMaintenanceEvent,
         updateMaintenanceEvent,
+        updateEquipment,
         updateMroPart,
         addTransfer,
         addNcr,
         updateNcr,
         deleteNcr,
         updateCapa,
+        updateIsoRecord,
         updateLineOutput,
         updateManpowerDept,
         updateMaterial,

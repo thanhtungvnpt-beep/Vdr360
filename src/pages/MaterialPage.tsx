@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { PackageCheck, Plus, Truck, X } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -17,7 +17,7 @@ import {
   EditorialImage,
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
-import { VendorId } from '../types/platform';
+import { MaterialRecord, VendorId } from '../types/platform';
 
 export const MaterialPage: React.FC = () => {
   const {
@@ -44,6 +44,11 @@ export const MaterialPage: React.FC = () => {
   ];
 
   const [subTab, setSubTab] = useState('overview');
+  const [selectedMatId, setSelectedMatId] = useState<string | null>(null);
+  const [editAvail, setEditAvail] = useState(0);
+  const [editPoStatus, setEditPoStatus] = useState<MaterialRecord['purchaseStatus']>('Sufficient');
+  const [editDelivery, setEditDelivery] = useState('');
+
   const [showAddMat, setShowAddMat] = useState(false);
   const [matCode, setMatCode] = useState('');
   const [matName, setMatName] = useState('');
@@ -51,6 +56,15 @@ export const MaterialPage: React.FC = () => {
   const [matDemand, setMatDemand] = useState(10000);
   const [matAvail, setMatAvail] = useState(7000);
   const [matSupplier, setMatSupplier] = useState('VinaSemicon');
+
+  const selectedMat = selectedMatId ? materials.find((m) => m.id === selectedMatId) || null : null;
+
+  const openMatModal = (m: MaterialRecord) => {
+    setSelectedMatId(m.id);
+    setEditAvail(m.availableQty);
+    setEditPoStatus(m.purchaseStatus);
+    setEditDelivery(m.deliveryDate);
+  };
 
   const filteredMaterials =
     selectedVendorFilter === 'ALL'
@@ -87,6 +101,13 @@ export const MaterialPage: React.FC = () => {
     setMatName('');
     setShowAddMat(false);
   };
+
+  const displayedRows = filteredMaterials.filter((m) => {
+    if (subTab === 'shortage') return m.shortageQty > 0;
+    if (subTab === 'purchasing') return m.purchaseStatus !== 'Sufficient';
+    if (subTab === 'delivery') return m.purchaseStatus === 'Delayed' || m.purchaseStatus === 'PO Approved';
+    return true;
+  });
 
   return (
     <div className="space-y-5">
@@ -198,13 +219,13 @@ export const MaterialPage: React.FC = () => {
         </div>
       )}
 
-      {/* MATERIAL LEDGER TABLE */}
+      {/* MATERIAL LEDGER TABLE (Row click -> Supply Chain Detail Modal) */}
       <div className="bg-white border border-[#D4CCB8]">
         <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
           <h3 className="font-serif-editorial text-base font-bold">
             {isKo
-              ? '자재 소요량, 재고 및 납품 일정 관리 대장'
-              : 'Bảng theo dõi Nhu cầu, Tồn kho & Tiến độ Giao hàng Vật tư'}
+              ? '자재 소요량, 재고 및 납품 관리 대장 (행 클릭 시 공급망 추적 모달 열림)'
+              : 'Bảng theo dõi Nhu cầu, Tồn kho & Tiến độ Giao hàng (Nhấp từng dòng để mở Chi tiết lô hàng)'}
           </h3>
         </div>
         <div className="overflow-x-auto">
@@ -223,60 +244,199 @@ export const MaterialPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5DEC9]">
-              {filteredMaterials
-                .filter((m) => (subTab === 'shortage' ? m.shortageQty > 0 : true))
-                .map((m) => (
-                  <tr key={m.id} className="hover:bg-[#FAF7F0]">
-                    <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">
-                      {m.materialCode}
-                    </td>
-                    <td className="py-2.5 px-3 font-medium">{m.materialName}</td>
-                    <td className="py-2.5 px-3 font-bold">{m.vendorId}</td>
-                    <td className="py-2.5 px-3 text-right font-mono-data">
-                      {m.demandQty.toLocaleString()} {m.unit}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono-data">
-                      {m.availableQty.toLocaleString()}
-                    </td>
-                    <td
-                      className={`py-2.5 px-3 text-right font-mono-data font-bold ${
-                        m.shortageQty > 0 ? 'text-[#B91C1C]' : 'text-[#15803D]'
+              {displayedRows.map((m) => (
+                <tr
+                  key={m.id}
+                  onClick={() => openMatModal(m)}
+                  className="hover:bg-[#FAF7F0] cursor-pointer"
+                >
+                  <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">
+                    {m.materialCode}
+                  </td>
+                  <td className="py-2.5 px-3 font-medium">{m.materialName}</td>
+                  <td className="py-2.5 px-3 font-bold">{m.vendorId}</td>
+                  <td className="py-2.5 px-3 text-right font-mono-data">
+                    {m.demandQty.toLocaleString()} {m.unit}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono-data">
+                    {m.availableQty.toLocaleString()}
+                  </td>
+                  <td
+                    className={`py-2.5 px-3 text-right font-mono-data font-bold ${
+                      m.shortageQty > 0 ? 'text-[#B91C1C]' : 'text-[#15803D]'
+                    }`}
+                  >
+                    {m.shortageQty.toLocaleString()}
+                  </td>
+                  <td className="py-2.5 px-3 text-[#475569]">{m.supplier}</td>
+                  <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
+                    <select
+                      aria-label={`PO status for ${m.materialCode}`}
+                      disabled={!currentUser.canEdit}
+                      value={m.purchaseStatus}
+                      onChange={(e) =>
+                        updateMaterial(m.id, {
+                          purchaseStatus: e.target.value as typeof m.purchaseStatus,
+                        })
+                      }
+                      className={`border border-[#D4CCB8] px-2 py-0.5 text-xs font-semibold cursor-pointer ${
+                        m.purchaseStatus === 'Delayed'
+                          ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                          : m.purchaseStatus === 'Sufficient'
+                            ? 'bg-[#DCFCE7] text-[#15803D]'
+                            : 'bg-[#FAF7F0]'
                       }`}
                     >
-                      {m.shortageQty.toLocaleString()}
-                    </td>
-                    <td className="py-2.5 px-3 text-[#475569]">{m.supplier}</td>
-                    <td className="py-2.5 px-3">
-                      <select
-                        aria-label={`PO status for ${m.materialCode}`}
-                        disabled={!currentUser.canEdit}
-                        value={m.purchaseStatus}
-                        onChange={(e) =>
-                          updateMaterial(m.id, {
-                            purchaseStatus: e.target.value as typeof m.purchaseStatus,
-                          })
-                        }
-                        className={`border border-[#D4CCB8] px-2 py-0.5 text-xs font-semibold cursor-pointer ${
-                          m.purchaseStatus === 'Delayed'
-                            ? 'bg-[#FEE2E2] text-[#B91C1C]'
-                            : m.purchaseStatus === 'Sufficient'
-                              ? 'bg-[#DCFCE7] text-[#15803D]'
-                              : 'bg-[#FAF7F0]'
-                        }`}
-                      >
-                        <option value="Sufficient">{isKo ? '충분 (Sufficient)' : 'Sufficient'}</option>
-                        <option value="PO Pending">{isKo ? 'PO 대기 (PO Pending)' : 'PO Pending'}</option>
-                        <option value="PO Approved">{isKo ? 'PO 승인 (PO Approved)' : 'PO Approved'}</option>
-                        <option value="Delayed">{isKo ? '지연 (Delayed)' : 'Delayed'}</option>
-                      </select>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono-data">{m.deliveryDate}</td>
-                  </tr>
-                ))}
+                      <option value="Sufficient">{isKo ? '충분 (Sufficient)' : 'Sufficient'}</option>
+                      <option value="PO Pending">{isKo ? 'PO 대기 (PO Pending)' : 'PO Pending'}</option>
+                      <option value="PO Approved">{isKo ? 'PO 승인 (PO Approved)' : 'PO Approved'}</option>
+                      <option value="Delayed">{isKo ? '지연 (Delayed)' : 'Delayed'}</option>
+                    </select>
+                  </td>
+                  <td className="py-2.5 px-3 font-mono-data">{m.deliveryDate}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* DEEP MATERIAL LOT & SUPPLY CHAIN MODAL */}
+      {selectedMat && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setSelectedMatId(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateMaterial(selectedMat.id, {
+                availableQty: editAvail,
+                purchaseStatus: editPoStatus,
+                deliveryDate: editDelivery,
+              });
+              setSelectedMatId(null);
+            }}
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-lg w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-bold font-mono-data">
+                <Truck className="w-4 h-4" />
+                <span>
+                  {selectedMat.materialCode} · {selectedMat.vendorId}
+                </span>
+              </div>
+              <button type="button" onClick={() => setSelectedMatId(null)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="font-serif-editorial text-base font-bold text-[#14181F]">
+                {selectedMat.materialName}
+              </div>
+
+              <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-[#475569]">{isKo ? '소요 충족률:' : 'Tỷ lệ đáp ứng nhu cầu:'}</span>
+                  <strong className="font-mono-data">
+                    {Math.min(100, Math.round((editAvail / Math.max(1, selectedMat.demandQty)) * 100))}% (
+                    {editAvail.toLocaleString()} / {selectedMat.demandQty.toLocaleString()} {selectedMat.unit})
+                  </strong>
+                </div>
+                <div className="h-2.5 bg-[#E2E8F0]">
+                  <div
+                    className="h-full"
+                    style={{
+                      width: `${Math.min(100, Math.round((editAvail / Math.max(1, selectedMat.demandQty)) * 100))}%`,
+                      backgroundColor: editAvail < selectedMat.demandQty ? '#DC2626' : '#15803D',
+                    }}
+                  />
+                </div>
+                <div className="text-[11px] text-[#64748B]">
+                  {isKo ? '공급사:' : 'Nhà cung cấp:'} <strong>{selectedMat.supplier}</strong> ·{' '}
+                  {isKo ? '예상 잔여 일수:' : 'Tồn kho dự kiến:'}{' '}
+                  <strong className="font-mono-data">
+                    {Math.max(1, Math.round((editAvail / Math.max(1, selectedMat.demandQty)) * 7))}{' '}
+                    {isKo ? '일' : 'ngày'}
+                  </strong>
+                </div>
+              </div>
+
+              {currentUser.canEdit && (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block font-bold mb-1">{isKo ? '가용 재고' : 'Tồn kho'}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editAvail}
+                      onChange={(e) => setEditAvail(Number(e.target.value))}
+                      className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-mono-data"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">{isKo ? 'PO 상태' : 'Trạng thái PO'}</label>
+                    <select
+                      value={editPoStatus}
+                      onChange={(e) => setEditPoStatus(e.target.value as MaterialRecord['purchaseStatus'])}
+                      className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
+                    >
+                      <option value="Sufficient">Sufficient</option>
+                      <option value="PO Pending">PO Pending</option>
+                      <option value="PO Approved">PO Approved</option>
+                      <option value="Delayed">Delayed</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1">{isKo ? '입고 예정일' : 'Ngày giao'}</label>
+                    <input
+                      type="text"
+                      value={editDelivery}
+                      onChange={(e) => setEditDelivery(e.target.value)}
+                      className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-mono-data"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                {currentUser.canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextQty = selectedMat.demandQty;
+                      setEditAvail(nextQty);
+                      setEditPoStatus('Sufficient');
+                    }}
+                    className="px-3 py-1.5 bg-[#15803D] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <PackageCheck className="w-3.5 h-3.5" />
+                    {isKo ? '전량 입고 처리' : 'Nhận đủ lô hàng'}
+                  </button>
+                )}
+                <div className="flex gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMatId(null)}
+                    className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
+                  >
+                    {isKo ? '닫기' : 'Đóng'}
+                  </button>
+                  {currentUser.canEdit && (
+                    <button
+                      type="submit"
+                      className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                    >
+                      {isKo ? '저장' : 'Lưu cập nhật'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
 
       {showAddMat && (
         <div

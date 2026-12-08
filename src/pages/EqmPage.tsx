@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronRight,
   Plus,
@@ -35,6 +36,7 @@ export const EqmPage: React.FC = () => {
     setSelectedVendorFilter,
     addMaintenanceEvent,
     updateMaintenanceEvent,
+    updateEquipment,
     updateMroPart,
     addTransfer,
     setActivePage,
@@ -64,13 +66,32 @@ export const EqmPage: React.FC = () => {
   ];
 
   const [subTab, setSubTab] = useState('overview');
-  const [selectedMachine, setSelectedMachine] = useState<EquipmentItem | null>(null);
-  const [selectedEvent, setSelectedEvent] = useState<MaintenanceEvent | null>(null);
+  const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [showNewCmModal, setShowNewCmModal] = useState(false);
   const [newCmDesc, setNewCmDesc] = useState('');
   const [newCmCause, setNewCmCause] = useState('');
   const [newCmTech, setNewCmTech] = useState('Nguyễn Văn Thắng');
   const [newCmMachineId, setNewCmMachineId] = useState(equipment[0]?.id || '');
+
+  // Event drawer edit state
+  const [editCause, setEditCause] = useState('');
+  const [editTech, setEditTech] = useState('');
+  const [editStatus, setEditStatus] = useState<MaintenanceEvent['repairStatus']>('In Progress');
+
+  const selectedMachine = selectedMachineId
+    ? equipment.find((e) => e.id === selectedMachineId) || null
+    : null;
+  const selectedEvent = selectedEventId
+    ? maintenanceEvents.find((ev) => ev.id === selectedEventId) || null
+    : null;
+
+  const openEventModal = (ev: MaintenanceEvent) => {
+    setSelectedEventId(ev.id);
+    setEditCause(ev.rootCause);
+    setEditTech(ev.technician);
+    setEditStatus(ev.repairStatus);
+  };
 
   const filteredVendors =
     selectedVendorFilter === 'ALL'
@@ -122,6 +143,7 @@ export const EqmPage: React.FC = () => {
     if (!isKo) return s;
     if (s === 'Running') return '가동 중';
     if (s === 'Breakdown') return '고장 정지';
+    if (s === 'Setup') return '셋업 중';
     return '보전 중';
   };
 
@@ -139,6 +161,17 @@ export const EqmPage: React.FC = () => {
     if (s === 'Upcoming') return '예정됨';
     return '완료';
   };
+
+  // Machine-specific 5-week availability chart inside Machine Detail Modal
+  const machineTrend = selectedMachine
+    ? [
+        { wk: 'W-4', avail: Math.max(60, Math.round(selectedMachine.availabilityPct - 3)), util: Math.max(55, Math.round(selectedMachine.utilizationPct - 4)) },
+        { wk: 'W-3', avail: Math.max(60, Math.round(selectedMachine.availabilityPct - 2)), util: Math.max(55, Math.round(selectedMachine.utilizationPct - 2)) },
+        { wk: 'W-2', avail: Math.max(60, Math.round(selectedMachine.availabilityPct - 1)), util: Math.max(55, Math.round(selectedMachine.utilizationPct - 1)) },
+        { wk: 'W-1', avail: Math.min(100, Math.round(selectedMachine.availabilityPct + 1)), util: Math.round(selectedMachine.utilizationPct) },
+        { wk: isKo ? '금주' : 'Nay', avail: selectedMachine.availabilityPct, util: selectedMachine.utilizationPct },
+      ]
+    : [];
 
   return (
     <div className="space-y-5">
@@ -399,19 +432,86 @@ export const EqmPage: React.FC = () => {
         </div>
       )}
 
+      {/* DEDICATED SETUP PROGRESS SCREEN */}
+      {subTab === 'setup' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-[#D4CCB8] p-4">
+            <h3 className="font-serif-editorial text-base font-bold text-[#14181F] mb-3">
+              {isKo
+                ? '신규 라인·모델 설비 셋업 마일스톤 (Setup Buy-off Tracker)'
+                : 'Tiến độ Lắp đặt & Hiệu chuẩn Thiết bị Line mới (Setup Buy-off Tracker)'}
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {filteredEquipment.map((eq) => {
+                const basePct = eq.status === 'Running' ? 100 : eq.status === 'Setup' ? 68 : eq.status === 'Maintenance' ? 84 : 52;
+                const steps = [
+                  { label: isKo ? '1. 기초/반입' : '1. Định vị', pct: 100 },
+                  { label: isKo ? '2. 전원/공압' : '2. Điện/Khí', pct: basePct >= 65 ? 100 : 80 },
+                  { label: isKo ? '3. 정밀 교정' : '3. Hiệu chuẩn', pct: basePct },
+                  { label: isKo ? '4. Dry Run' : '4. Chạy thử', pct: basePct === 100 ? 100 : Math.max(20, basePct - 20) },
+                  { label: '5. QA Buy-off', pct: eq.status === 'Running' ? 100 : 0 },
+                ];
+                return (
+                  <div
+                    key={eq.id}
+                    onClick={() => setSelectedMachineId(eq.id)}
+                    className="border border-[#D4CCB8] bg-[#FAF7F0] hover:border-[#0B192C] p-3.5 space-y-2.5 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-mono-data font-bold text-[#0B192C] text-xs">
+                          {eq.machineCode}
+                        </span>
+                        <span className="text-xs text-[#64748B] mx-1.5">·</span>
+                        <span className="text-xs font-semibold text-[#14181F]">{eq.vendorId}</span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          eq.status === 'Running'
+                            ? 'bg-[#DCFCE7] text-[#15803D]'
+                            : 'bg-[#FEF3C7] text-[#B45309]'
+                        }`}
+                      >
+                        {trEqStatus(eq.status)}
+                      </span>
+                    </div>
+                    <div className="text-xs font-medium text-[#334155]">
+                      {eq.name} ({eq.lineCode})
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5 text-[10px]">
+                      {steps.map((st) => (
+                        <div key={st.label} className="bg-white border border-[#E5DEC9] p-1.5">
+                          <div className="truncate text-[#475569]">{st.label}</div>
+                          <div className="font-mono-data font-bold mt-0.5">{st.pct}%</div>
+                          <div className="h-1 bg-[#E2E8F0] mt-1">
+                            <div
+                              className="h-full"
+                              style={{
+                                width: `${st.pct}%`,
+                                backgroundColor: st.pct === 100 ? '#15803D' : '#D97706',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* REGISTRY DRILL-DOWN */}
-      {(subTab === 'registry' || subTab === 'setup') && (
+      {subTab === 'registry' && (
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
-                {subTab === 'setup'
-                  ? isKo
-                    ? '신규 라인·모델용 설비 셋업 진행 현황'
-                    : 'Tiến độ Setup thiết bị cho Line & Model mới'
-                  : isKo
-                    ? '핵심 설비 대장 (설비 클릭 시 보전 이력 상세 조회)'
-                    : 'Danh mục Thiết bị trọng yếu (Nhấp từng máy để xem Lịch sử bảo trì)'}
+                {isKo
+                  ? '핵심 설비 대장 (설비 클릭 시 텔레메트리 및 보전 이력 상세 조회)'
+                  : 'Danh mục Thiết bị trọng yếu (Nhấp từng máy để xem Hồ sơ & Lịch sử bảo trì)'}
               </h3>
               <p className="text-xs text-[#475569]">
                 {isKo
@@ -438,7 +538,7 @@ export const EqmPage: React.FC = () => {
                 {filteredEquipment.map((eq) => (
                   <tr
                     key={eq.id}
-                    onClick={() => setSelectedMachine(eq)}
+                    onClick={() => setSelectedMachineId(eq.id)}
                     className="hover:bg-[#FAF7F0] cursor-pointer"
                   >
                     <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">{eq.machineCode}</td>
@@ -525,7 +625,7 @@ export const EqmPage: React.FC = () => {
                   .map((ev) => (
                     <tr
                       key={ev.id}
-                      onClick={() => setSelectedEvent(ev)}
+                      onClick={() => openEventModal(ev)}
                       className="hover:bg-[#FAF7F0] cursor-pointer"
                     >
                       <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">{ev.id}</td>
@@ -708,52 +808,140 @@ export const EqmPage: React.FC = () => {
         </div>
       )}
 
-      {/* DRILL-DOWN MODAL: MACHINE -> MAINTENANCE HISTORY */}
+      {/* DEEP MACHINE DOSSIER & TELEMETRY MODAL */}
       {selectedMachine && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
-          onClick={() => setSelectedMachine(null)}
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setSelectedMachineId(null)}
         >
           <div
-            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-xl w-full shadow-2xl"
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+            <div className="bg-[#0B192C] text-white px-5 py-3.5 flex items-center justify-between sticky top-0 z-10">
               <div className="flex items-center gap-2 text-sm font-bold">
                 <Wrench className="w-4 h-4" />
                 <span>
-                  {isKo ? '설비 상세 이력' : 'Hồ sơ thiết bị'}: {selectedMachine.machineCode} (
+                  {isKo ? '설비 정밀 프로필' : 'Hồ sơ Thiết bị Chuyên sâu'}: {selectedMachine.machineCode} (
                   {selectedMachine.vendorId})
                 </span>
               </div>
-              <button type="button" onClick={() => setSelectedMachine(null)} className="cursor-pointer">
+              <button type="button" onClick={() => setSelectedMachineId(null)} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-5 space-y-4 text-xs">
-              <div className="bg-white border border-[#D4CCB8] p-3 grid grid-cols-2 gap-2">
+              <div className="bg-white border border-[#D4CCB8] p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <span className="text-[#64748B]">{isKo ? '설비명' : 'Tên máy'}:</span>{' '}
+                  <span className="text-[#64748B] block text-[10px] uppercase">{isKo ? '설비명' : 'Tên máy'}</span>
                   <strong>{selectedMachine.name}</strong>
                 </div>
                 <div>
-                  <span className="text-[#64748B]">{isKo ? '라인' : 'Line'}:</span>{' '}
-                  <strong className="font-mono-data">{selectedMachine.lineCode}</strong>
+                  <span className="text-[#64748B] block text-[10px] uppercase">{isKo ? '라인 / 분류' : 'Line / Phân loại'}</span>
+                  <strong className="font-mono-data">{selectedMachine.lineCode}</strong> · {selectedMachine.category}
                 </div>
                 <div>
-                  <span className="text-[#64748B]">{isKo ? '시리얼' : 'Serial'}:</span>{' '}
+                  <span className="text-[#64748B] block text-[10px] uppercase">{isKo ? '시리얼 번호' : 'Serial'}</span>
                   <strong className="font-mono-data">{selectedMachine.serialNumber}</strong>
                 </div>
                 <div>
-                  <span className="text-[#64748B]">{isKo ? '가용/가동률' : 'Availability / Util'}:</span>{' '}
-                  <strong className="font-mono-data">
+                  <span className="text-[#64748B] block text-[10px] uppercase">Availability / Util</span>
+                  <strong className="font-mono-data text-[#15803D]">
                     {selectedMachine.availabilityPct}% / {selectedMachine.utilizationPct}%
                   </strong>
                 </div>
+                <div>
+                  <span className="text-[#64748B] block text-[10px] uppercase">{isKo ? '최근 PM / 차기 PM' : 'PM gần nhất / Kế tiếp'}</span>
+                  <strong className="font-mono-data">
+                    {selectedMachine.lastPmDate} → {selectedMachine.nextPmDate}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[#64748B] block text-[10px] uppercase">{isKo ? 'PM 상태' : 'Tình trạng PM'}</span>
+                  <strong className={selectedMachine.pmStatus === 'Overdue' ? 'text-[#B91C1C]' : 'text-[#15803D]'}>
+                    {trPmStatus(selectedMachine.pmStatus)}
+                  </strong>
+                </div>
               </div>
+
+              {/* 5-Week Availability Telemetry Chart inside Modal */}
+              <div className="bg-white border border-[#D4CCB8] p-3.5">
+                <div className="text-[11px] font-bold uppercase text-[#475569] mb-2">
+                  {isKo ? '설비 5주 가용률 · 가동률 추이 (%)' : 'Biểu đồ Availability & Utilization 5 tuần (%)'}
+                </div>
+                <div className="h-36">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={machineTrend} margin={{ top: 5, right: 10, left: -24, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
+                      <XAxis dataKey="wk" tick={{ fontSize: 10 }} />
+                      <YAxis domain={[50, 100]} tick={{ fontSize: 10 }} />
+                      <Tooltip />
+                      <Line type="monotone" dataKey="avail" name="Availability %" stroke="#15803D" strokeWidth={2} />
+                      <Line type="monotone" dataKey="util" name="Utilization %" stroke="#0B192C" strokeWidth={2} strokeDasharray="3 3" />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Interactive Controls inside Modal */}
+              {currentUser.canEdit && (
+                <div className="bg-white border border-[#D4CCB8] p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-[#475569]">{isKo ? '상태 전환:' : 'Chuyển trạng thái:'}</span>
+                    <select
+                      aria-label="Machine Status"
+                      value={selectedMachine.status}
+                      onChange={(e) =>
+                        updateEquipment(selectedMachine.id, {
+                          status: e.target.value as EquipmentItem['status'],
+                        })
+                      }
+                      className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1 font-semibold cursor-pointer"
+                    >
+                      <option value="Running">{isKo ? '가동 중 (Running)' : 'Running'}</option>
+                      <option value="Maintenance">{isKo ? '보전 중 (Maintenance)' : 'Maintenance'}</option>
+                      <option value="Setup">{isKo ? '셋업 중 (Setup)' : 'Setup'}</option>
+                      <option value="Breakdown">{isKo ? '고장 (Breakdown)' : 'Breakdown'}</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {selectedMachine.pmStatus !== 'Completed' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateEquipment(selectedMachine.id, {
+                            pmStatus: 'Completed',
+                            lastPmDate: '2026-12-08',
+                            status: 'Running',
+                          })
+                        }
+                        className="px-2.5 py-1 bg-[#15803D] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {isKo ? 'PM 완료 처리' : 'Hoàn tất PM'}
+                      </button>
+                    )}
+                    {currentUser.canCreate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewCmMachineId(selectedMachine.id);
+                          setSelectedMachineId(null);
+                          setShowNewCmModal(true);
+                        }}
+                        className="px-2.5 py-1 bg-[#B91C1C] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        {isKo ? 'CM 고장 접수' : 'Báo hỏng CM'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <h4 className="font-bold uppercase tracking-wider text-[#475569] mb-2">
-                  {isKo ? '보전 및 수리 이력' : 'Lịch sử bảo trì & sửa chữa'}
+                  {isKo ? '보전 및 수리 이력 (클릭 시 이벤트 상세 편집)' : 'Lịch sử bảo trì & sửa chữa (Nhấp để cập nhật sự kiện)'}
                 </h4>
                 <div className="space-y-2">
                   {maintenanceEvents
@@ -762,7 +950,7 @@ export const EqmPage: React.FC = () => {
                       <button
                         key={ev.id}
                         type="button"
-                        onClick={() => setSelectedEvent(ev)}
+                        onClick={() => openEventModal(ev)}
                         className="w-full bg-white border border-[#D4CCB8] hover:border-[#0B192C] p-3 text-left cursor-pointer"
                       >
                         <div className="flex items-center justify-between font-bold">
@@ -790,45 +978,135 @@ export const EqmPage: React.FC = () => {
         </div>
       )}
 
-      {/* EVENT DETAIL MODAL */}
+      {/* DEEP EVENT DETAIL & REPAIR EDITOR MODAL */}
       {selectedEvent && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
-          onClick={() => setSelectedEvent(null)}
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setSelectedEventId(null)}
         >
           <div
-            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-lg w-full shadow-2xl"
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-xl w-full shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
               <span className="text-sm font-bold font-mono-data">
-                {isKo ? '작업 상세' : 'Chi tiết sự kiện'} {selectedEvent.id} · {selectedEvent.machineCode}
+                {isKo ? '보전 작업 상세' : 'Chi tiết sự kiện'} {selectedEvent.id} · {selectedEvent.machineCode}
               </span>
-              <button type="button" onClick={() => setSelectedEvent(null)} className="cursor-pointer">
+              <button type="button" onClick={() => setSelectedEventId(null)} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-3 text-xs">
-              <div className="bg-white border border-[#D4CCB8] p-3 space-y-1.5">
+            <div className="p-5 space-y-4 text-xs">
+              <div className="bg-white border border-[#D4CCB8] p-3.5 space-y-1.5">
                 <div>
-                  <strong>{isKo ? '벤더' : 'Vendor'}:</strong> {selectedEvent.vendorId}
+                  <strong>{isKo ? '벤더:' : 'Vendor:'}</strong> {selectedEvent.vendorId} ({selectedEvent.type})
                 </div>
                 <div>
-                  <strong>{isKo ? '내용' : 'Mô tả'}:</strong> {selectedEvent.description}
+                  <strong>{isKo ? '내용:' : 'Mô tả:'}</strong> {selectedEvent.description}
                 </div>
                 <div>
-                  <strong>{isKo ? '근본 원인' : 'Nguyên nhân gốc'}:</strong> {selectedEvent.rootCause}
-                </div>
-                <div>
-                  <strong>{isKo ? '담당 엔지니어' : 'Kỹ thuật viên'}:</strong> {selectedEvent.technician}
-                </div>
-                <div>
-                  <strong>{isKo ? '소요 시간' : 'Thời gian'}:</strong> {selectedEvent.startTime} →{' '}
+                  <strong>{isKo ? '소요 시간:' : 'Thời gian:'}</strong> {selectedEvent.startTime} →{' '}
                   {selectedEvent.endTime} ({selectedEvent.downtimeHours} {isKo ? '시간' : 'giờ'})
                 </div>
-                <div>
-                  <strong>{isKo ? '현재 상태' : 'Trạng thái hiện tại'}:</strong>{' '}
-                  {trRepairStatus(selectedEvent.repairStatus)}
+              </div>
+
+              {currentUser.canEdit ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    updateMaintenanceEvent(selectedEvent.id, {
+                      rootCause: editCause,
+                      technician: editTech,
+                      repairStatus: editStatus,
+                      endTime:
+                        editStatus === 'Completed'
+                          ? '2026-12-08 ' + new Date().toTimeString().slice(0, 5)
+                          : selectedEvent.endTime,
+                    });
+                    setSelectedEventId(null);
+                  }}
+                  className="bg-white border border-[#D4CCB8] p-3.5 space-y-2.5"
+                >
+                  <div className="font-bold uppercase text-[#475569]">
+                    {isKo ? '조치 결과 및 근본 원인 업데이트' : 'Cập nhật Nguyên nhân gốc & Trạng thái sửa chữa'}
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">{isKo ? '근본 원인' : 'Nguyên nhân gốc'}</label>
+                    <input
+                      type="text"
+                      value={editCause}
+                      onChange={(e) => setEditCause(e.target.value)}
+                      className="w-full border border-[#D4CCB8] px-2.5 py-1.5 bg-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-semibold mb-1">{isKo ? '담당 엔지니어' : 'Kỹ thuật viên'}</label>
+                      <input
+                        type="text"
+                        value={editTech}
+                        onChange={(e) => setEditTech(e.target.value)}
+                        className="w-full border border-[#D4CCB8] px-2.5 py-1.5 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">{isKo ? '수리 상태' : 'Trạng thái'}</label>
+                      <select
+                        value={editStatus}
+                        onChange={(e) =>
+                          setEditStatus(e.target.value as MaintenanceEvent['repairStatus'])
+                        }
+                        className="w-full border border-[#D4CCB8] px-2.5 py-1.5 bg-white"
+                      >
+                        <option value="In Progress">{trRepairStatus('In Progress')}</option>
+                        <option value="Waiting Spare Parts">{trRepairStatus('Waiting Spare Parts')}</option>
+                        <option value="Scheduled">{trRepairStatus('Scheduled')}</option>
+                        <option value="Completed">{trRepairStatus('Completed')}</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEventId(null)}
+                      className="px-3 py-1 border border-[#D4CCB8] bg-[#FAF7F0] font-semibold cursor-pointer"
+                    >
+                      {isKo ? '닫기' : 'Đóng'}
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-3.5 py-1 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                    >
+                      {isKo ? '저장' : 'Lưu cập nhật'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="bg-white border border-[#D4CCB8] p-3.5 space-y-1">
+                  <div><strong>{isKo ? '근본 원인:' : 'Nguyên nhân gốc:'}</strong> {selectedEvent.rootCause}</div>
+                  <div><strong>{isKo ? '담당:' : 'KTV:'}</strong> {selectedEvent.technician}</div>
+                  <div><strong>{isKo ? '상태:' : 'Trạng thái:'}</strong> {trRepairStatus(selectedEvent.repairStatus)}</div>
+                </div>
+              )}
+
+              {/* Linked MRO parts for this vendor */}
+              <div className="bg-white border border-[#D4CCB8] p-3">
+                <div className="font-bold uppercase text-[#475569] mb-1.5">
+                  {isKo ? `${selectedEvent.vendorId} MRO 예비품 현황` : `Phụ tùng MRO liên quan tại ${selectedEvent.vendorId}`}
+                </div>
+                <div className="space-y-1">
+                  {mroParts
+                    .filter((p) => p.vendorId === selectedEvent.vendorId)
+                    .map((p) => (
+                      <div key={p.id} className="flex items-center justify-between border-t border-[#E5DEC9] pt-1">
+                        <span className="font-mono-data font-semibold">
+                          {p.partCode} — {p.partName}
+                        </span>
+                        <span className={p.shortageQty > 0 ? 'text-[#B91C1C] font-bold' : 'text-[#15803D]'}>
+                          {p.availableQty}/{p.requiredQty} ({p.purchaseStatus})
+                        </span>
+                      </div>
+                    ))}
                 </div>
               </div>
             </div>

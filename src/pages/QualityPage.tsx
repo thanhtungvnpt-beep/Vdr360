@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  ChevronRight,
+  ClipboardCheck,
   Plus,
   Trash2,
   X,
@@ -27,7 +29,7 @@ import {
   KpiEditorialBox,
   SeverityStamp,
 } from '../components/EditorialPrimitives';
-import { SeverityLevel, VendorId } from '../types/platform';
+import { CapaRecord, IsoComplianceRecord, NcrRecord, SeverityLevel, VendorId } from '../types/platform';
 
 export const QualityPage: React.FC = () => {
   const {
@@ -40,6 +42,7 @@ export const QualityPage: React.FC = () => {
     updateNcr,
     deleteNcr,
     updateCapa,
+    updateIsoRecord,
     setActivePage,
     currentUser,
     language,
@@ -66,6 +69,34 @@ export const QualityPage: React.FC = () => {
   const [ncrSeverity, setNcrSeverity] = useState<SeverityLevel>('Trung bình');
   const [ncrCause, setNcrCause] = useState('');
   const [ncrAction, setNcrAction] = useState('');
+
+  // Deep NCR 8D Modal & CAPA Modal
+  const [selectedNcrId, setSelectedNcrId] = useState<string | null>(null);
+  const [ncrEditCause, setNcrEditCause] = useState('');
+  const [ncrEditAction, setNcrEditAction] = useState('');
+  const [ncrEditStatus, setNcrEditStatus] = useState<NcrRecord['status']>('Open');
+
+  const [selectedCapaId, setSelectedCapaId] = useState<string | null>(null);
+  const [capaEditAction, setCapaEditAction] = useState('');
+  const [capaEditPct, setCapaEditPct] = useState(0);
+  const [capaEditStatus, setCapaEditStatus] = useState<CapaRecord['status']>('In Progress');
+
+  const selectedNcr = selectedNcrId ? ncrs.find((n) => n.id === selectedNcrId) || null : null;
+  const selectedCapa = selectedCapaId ? capas.find((c) => c.id === selectedCapaId) || null : null;
+
+  const openNcrModal = (n: NcrRecord) => {
+    setSelectedNcrId(n.id);
+    setNcrEditCause(n.rootCause);
+    setNcrEditAction(n.correctiveAction);
+    setNcrEditStatus(n.status);
+  };
+
+  const openCapaModal = (c: CapaRecord) => {
+    setSelectedCapaId(c.id);
+    setCapaEditAction(c.preventiveAction);
+    setCapaEditPct(c.completionPct);
+    setCapaEditStatus(c.status);
+  };
 
   const filteredVendors =
     selectedVendorFilter === 'ALL'
@@ -370,12 +401,14 @@ export const QualityPage: React.FC = () => {
         </div>
       )}
 
-      {/* NCR MANAGEMENT */}
+      {/* NCR MANAGEMENT (Row click -> 8D Modal) */}
       {subTab === 'ncr' && (
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
             <h3 className="font-serif-editorial text-base font-bold">
-              {isKo ? 'D. 부적합 보고서 관리 (NCR Management)' : 'D. Quản lý Báo cáo Sự không phù hợp (NCR Management)'}
+              {isKo
+                ? 'D. 부적합 보고서 관리 (행 클릭 시 8D 정밀 조사 모달 열림)'
+                : 'D. Quản lý Báo cáo Sự không phù hợp (Nhấp từng dòng để mở Hồ sơ điều tra 8D)'}
             </h3>
           </div>
           <div className="overflow-x-auto">
@@ -390,13 +423,17 @@ export const QualityPage: React.FC = () => {
                   <th className="py-2 px-3 text-left">{isKo ? '시정 조치' : 'Hành động khắc phục'}</th>
                   <th className="py-2 px-3 text-left">{isKo ? '담당자 / 기한' : 'Owner / Hạn'}</th>
                   <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
-                  <th className="py-2 px-3 text-right">{isKo ? '삭제' : 'Xóa'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '상세/삭제' : 'Chi tiết'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
                 {filteredNcrs.map((n) => (
-                  <tr key={n.id} className="hover:bg-[#FAF7F0]">
-                    <td className="py-2.5 px-3 font-mono-data font-bold">{n.id}</td>
+                  <tr
+                    key={n.id}
+                    onClick={() => openNcrModal(n)}
+                    className="hover:bg-[#FAF7F0] cursor-pointer"
+                  >
+                    <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">{n.id}</td>
                     <td className="py-2.5 px-3">
                       <strong>{n.vendorId}</strong> · {n.lineCode}
                     </td>
@@ -413,7 +450,7 @@ export const QualityPage: React.FC = () => {
                       <div>{n.owner}</div>
                       <div className="text-[#64748B]">{n.deadline}</div>
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
                       <select
                         aria-label={`Status for ${n.id}`}
                         disabled={!currentUser.canEdit}
@@ -429,17 +466,23 @@ export const QualityPage: React.FC = () => {
                         <option value="Closed">{isKo ? '종결 (Closed)' : 'Closed'}</option>
                       </select>
                     </td>
-                    <td className="py-2.5 px-3 text-right">
-                      {currentUser.canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => deleteNcr(n.id)}
-                          className="text-[#B91C1C] hover:text-[#7F1D1D] p-1 cursor-pointer"
-                          title={isKo ? 'NCR 삭제' : 'Xóa NCR'}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                    <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="inline-flex items-center gap-1">
+                        {currentUser.canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => deleteNcr(n.id)}
+                            className="text-[#B91C1C] hover:text-[#7F1D1D] p-1 cursor-pointer"
+                            title={isKo ? 'NCR 삭제' : 'Xóa NCR'}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <ChevronRight
+                          onClick={() => openNcrModal(n)}
+                          className="w-4 h-4 text-[#475569] cursor-pointer"
+                        />
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -449,19 +492,23 @@ export const QualityPage: React.FC = () => {
         </div>
       )}
 
-      {/* CAPA TAB */}
+      {/* CAPA TAB (Clickable to open CAPA Deep Modal) */}
       {subTab === 'capa' && (
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8]">
             <h3 className="font-serif-editorial text-base font-bold">
               {isKo
-                ? 'E. 시정 및 예방 조치 추적 (CAPA Management)'
-                : 'E. Theo dõi Hành động Khắc phục & Phòng ngừa (CAPA Management)'}
+                ? 'E. 시정 및 예방 조치 추적 (카드 클릭 시 진척률·방안 수정)'
+                : 'E. Theo dõi Hành động Khắc phục & Phòng ngừa (Nhấp từng mục để cập nhật chi tiết)'}
             </h3>
           </div>
           <div className="divide-y divide-[#E5DEC9]">
             {filteredCapas.map((c) => (
-              <div key={c.id} className="p-4 flex flex-wrap items-center justify-between gap-4">
+              <div
+                key={c.id}
+                onClick={() => openCapaModal(c)}
+                className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-[#FAF7F0] cursor-pointer"
+              >
                 <div className="space-y-1 max-w-2xl">
                   <div className="flex items-center gap-2 text-xs font-mono-data">
                     <span className="font-bold text-[#0B192C]">{c.id}</span>
@@ -478,7 +525,7 @@ export const QualityPage: React.FC = () => {
                     {isKo ? '담당' : 'Owner'}: {c.owner} · {isKo ? '기한' : 'Hạn'}: {c.dueDate}
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
                   <div className="w-32">
                     <div className="flex justify-between text-[11px] font-mono-data mb-1">
                       <span>{isKo ? '진행률' : 'Tiến độ'}</span>
@@ -516,14 +563,14 @@ export const QualityPage: React.FC = () => {
         </div>
       )}
 
-      {/* ISO & AUDIT TAB */}
-      {(subTab === 'iso' || subTab === 'audit') && (
+      {/* ISO TAB */}
+      {subTab === 'iso' && (
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8]">
             <h3 className="font-serif-editorial text-base font-bold">
               {isKo
-                ? 'F. ISO 표준 준수 및 내부 감사 현황 (ISO & Audit Compliance)'
-                : 'F. Tuân thủ Tiêu chuẩn ISO & Lịch Đánh giá Nội bộ (ISO & Audit Compliance)'}
+                ? 'F. ISO 표준 인증 및 유효기간 관리'
+                : 'F. Quản lý Hồ sơ & Hiệu lực Chứng nhận ISO'}
             </h3>
           </div>
           <div className="overflow-x-auto">
@@ -566,6 +613,273 @@ export const QualityPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* DEDICATED AUDIT FINDINGS & VERIFICATION SCREEN */}
+      {subTab === 'audit' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {filteredIso.map((row) => (
+              <div key={row.id} className="bg-white border border-[#D4CCB8] p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-2">
+                  <div className="flex items-center gap-1.5 font-bold text-[#0B192C]">
+                    <ClipboardCheck className="w-4 h-4" />
+                    <span>
+                      {row.vendorId} · {row.standard}
+                    </span>
+                  </div>
+                  <span className="font-mono-data text-[11px] text-[#64748B]">Exp: {row.expiryDate}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="text-[10px] uppercase text-[#64748B]">{isKo ? '지적 사항 수' : 'Số điểm NC'}</div>
+                    <div
+                      className={`text-lg font-black font-mono-data ${
+                        row.nonComplianceCount > 0 ? 'text-[#B91C1C]' : 'text-[#15803D]'
+                      }`}
+                    >
+                      {row.nonComplianceCount}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase text-[#64748B]">{isKo ? '감사 판정' : 'Kết quả Audit'}</div>
+                    <select
+                      aria-label={`Audit status ${row.id}`}
+                      disabled={!currentUser.canEdit}
+                      value={row.auditStatus}
+                      onChange={(e) =>
+                        updateIsoRecord(row.id, {
+                          auditStatus: e.target.value as IsoComplianceRecord['auditStatus'],
+                        })
+                      }
+                      className="mt-0.5 w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1 font-semibold cursor-pointer"
+                    >
+                      <option value="Passed">Passed</option>
+                      <option value="Minor NC">Minor NC</option>
+                      <option value="Scheduled">Scheduled</option>
+                    </select>
+                  </div>
+                </div>
+                {currentUser.canEdit && row.nonComplianceCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateIsoRecord(row.id, {
+                        auditStatus: 'Passed',
+                        documentStatus: 'Valid',
+                        nonComplianceCount: 0,
+                      })
+                    }
+                    className="w-full py-1.5 bg-[#15803D] text-white font-semibold hover:bg-[#166534] cursor-pointer"
+                  >
+                    {isKo ? '시정조치 확인 및 Passed 처리' : 'Xác nhận khắc phục & Đạt Audit'}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* DEEP NCR 8D INVESTIGATION MODAL */}
+      {selectedNcr && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setSelectedNcrId(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateNcr(selectedNcr.id, {
+                rootCause: ncrEditCause,
+                correctiveAction: ncrEditAction,
+                status: ncrEditStatus,
+              });
+              setSelectedNcrId(null);
+            }}
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-xl w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+              <span className="text-sm font-bold font-mono-data">
+                {isKo ? 'NCR 8D 정밀 조사 보고서' : 'Hồ sơ điều tra 8D'} · {selectedNcr.id} ({selectedNcr.vendorId})
+              </span>
+              <button type="button" onClick={() => setSelectedNcrId(null)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="bg-white border border-[#D4CCB8] p-3 grid grid-cols-3 gap-2">
+                <div>
+                  <div className="text-[10px] uppercase text-[#64748B]">{isKo ? '불량 유형' : 'Loại lỗi'}</div>
+                  <div className="font-bold text-[#14181F]">{selectedNcr.defectType}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-[#64748B]">{isKo ? '라인 / 불량 수' : 'Line / Số lỗi'}</div>
+                  <div className="font-mono-data font-bold text-[#B91C1C]">
+                    {selectedNcr.lineCode} · {selectedNcr.defectQty} pcs
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-[#64748B]">{isKo ? '심각도 / 기한' : 'Mức độ / Hạn'}</div>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <SeverityStamp severity={selectedNcr.severity} />
+                    <span className="font-mono-data">{selectedNcr.deadline}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold mb-1">{isKo ? '5-Why 근본 원인' : 'Nguyên nhân gốc (5-Why)'}</label>
+                <textarea
+                  rows={2}
+                  disabled={!currentUser.canEdit}
+                  value={ncrEditCause}
+                  onChange={(e) => setNcrEditCause(e.target.value)}
+                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{isKo ? '봉쇄 및 시정 조치' : 'Khoanh vùng & Hành động khắc phục'}</label>
+                <textarea
+                  rows={2}
+                  disabled={!currentUser.canEdit}
+                  value={ncrEditAction}
+                  onChange={(e) => setNcrEditAction(e.target.value)}
+                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2 items-end">
+                <div>
+                  <label className="block font-bold mb-1">{isKo ? '검증 상태' : 'Trạng thái xử lý'}</label>
+                  <select
+                    disabled={!currentUser.canEdit}
+                    value={ncrEditStatus}
+                    onChange={(e) => setNcrEditStatus(e.target.value as NcrRecord['status'])}
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                  >
+                    <option value="Open">{isKo ? '접수 (Open)' : 'Open'}</option>
+                    <option value="Investigating">{isKo ? '조사 중 (Investigating)' : 'Investigating'}</option>
+                    <option value="Verified">{isKo ? '검증 완료 (Verified)' : 'Verified'}</option>
+                    <option value="Closed">{isKo ? '종결 (Closed)' : 'Closed'}</option>
+                  </select>
+                </div>
+                <div className="text-right font-mono-data text-[#64748B]">
+                  Owner: <strong>{selectedNcr.owner}</strong>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedNcrId(null)}
+                  className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
+                >
+                  {isKo ? '닫기' : 'Đóng'}
+                </button>
+                {currentUser.canEdit && (
+                  <button
+                    type="submit"
+                    className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                  >
+                    {isKo ? '8D 저장' : 'Lưu hồ sơ 8D'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* DEEP CAPA DETAIL MODAL */}
+      {selectedCapa && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setSelectedCapaId(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateCapa(selectedCapa.id, {
+                preventiveAction: capaEditAction,
+                completionPct: capaEditStatus === 'Completed' ? 100 : capaEditPct,
+                status: capaEditStatus,
+              });
+              setSelectedCapaId(null);
+            }}
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-lg w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+              <span className="text-sm font-bold font-mono-data">
+                {selectedCapa.id} · {selectedCapa.vendorId} ({selectedCapa.ncrId})
+              </span>
+              <button type="button" onClick={() => setSelectedCapaId(null)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="font-serif-editorial text-base font-bold text-[#14181F]">
+                {selectedCapa.title}
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{isKo ? '예방 조치 계획' : 'Hành động phòng ngừa'}</label>
+                <textarea
+                  rows={2}
+                  disabled={!currentUser.canEdit}
+                  value={capaEditAction}
+                  onChange={(e) => setCapaEditAction(e.target.value)}
+                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">{isKo ? '진행률 (%)' : 'Tiến độ hoàn thành (%)'}</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={!currentUser.canEdit}
+                    value={capaEditPct}
+                    onChange={(e) => setCapaEditPct(Math.max(0, Math.min(100, Number(e.target.value))))}
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">{isKo ? '상태' : 'Trạng thái'}</label>
+                  <select
+                    disabled={!currentUser.canEdit}
+                    value={capaEditStatus}
+                    onChange={(e) => setCapaEditStatus(e.target.value as CapaRecord['status'])}
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                  >
+                    <option value="In Progress">{isKo ? '진행 중 (In Progress)' : 'In Progress'}</option>
+                    <option value="Verification">{isKo ? '검증 중 (Verification)' : 'Verification'}</option>
+                    <option value="Completed">{isKo ? '완료 (Completed)' : 'Completed'}</option>
+                    <option value="Overdue">{isKo ? '기한 초과 (Overdue)' : 'Overdue'}</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCapaId(null)}
+                  className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
+                >
+                  {isKo ? '취소' : 'Hủy'}
+                </button>
+                {currentUser.canEdit && (
+                  <button
+                    type="submit"
+                    className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                  >
+                    {isKo ? 'CAPA 저장' : 'Lưu cập nhật CAPA'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </form>
         </div>
       )}
 
