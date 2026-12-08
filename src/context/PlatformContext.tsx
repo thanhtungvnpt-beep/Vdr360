@@ -29,6 +29,7 @@ import {
   EquipmentTransfer,
   IsoComplianceRecord,
   IssueRecord,
+  Language,
   MaintenanceEvent,
   ManpowerDeptBreakdown,
   MaterialRecord,
@@ -46,6 +47,7 @@ import {
 } from '../types/platform';
 
 const STORAGE_KEY = 'vendor360_demo_state_v3';
+const LANG_STORAGE_KEY = 'vendor360_lang_v1';
 
 interface PersistedState {
   vendors: Vendor[];
@@ -104,6 +106,8 @@ function loadInitialState(): PersistedState {
 }
 
 interface PlatformContextValue extends PersistedState {
+  language: Language;
+  setLanguage: (lang: Language) => void;
   activePage: PageId;
   setActivePage: (page: PageId) => void;
   selectedVendorFilter: VendorId | 'ALL';
@@ -147,11 +151,27 @@ const PlatformContext = createContext<PlatformContextValue | null>(null);
 
 export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [language, setLanguageState] = useState<Language>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved === 'ko' || saved === 'vi') return saved;
+    }
+    return 'vi';
+  });
   const [activePage, setActivePage] = useState<PageId>('vendor-daily');
   const [selectedVendorFilter, setSelectedVendorFilter] = useState<VendorId | 'ALL'>('ALL');
   const [dateRange, setDateRange] = useState<DateRangePreset>('today');
   const [activeArticle, setActiveArticle] = useState<NewsArticle | null>(null);
   const [inspectVendorId, setInspectVendorId] = useState<VendorId | null>(null);
+
+  const setLanguage = (lang: Language) => {
+    setLanguageState(lang);
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => {
     try {
@@ -505,6 +525,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     <PlatformContext.Provider
       value={{
         ...state,
+        language,
+        setLanguage,
         activePage,
         setActivePage,
         selectedVendorFilter,

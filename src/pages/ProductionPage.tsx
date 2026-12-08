@@ -15,23 +15,13 @@ import {
 } from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
 import { IMAGE_ASSETS, WEEKLY_HEALTH_TREND } from '../data/demoData';
+import { trIssue } from '../i18n/translations';
 import {
   DepartmentHeader,
   EditorialImage,
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
 import { ProductionLine } from '../types/platform';
-
-const PROD_TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'plan', label: 'Production Plan' },
-  { id: 'actual', label: 'Actual Output' },
-  { id: 'lines', label: 'Line Performance' },
-  { id: 'oee', label: 'OEE' },
-  { id: 'test-run', label: 'Test Run' },
-  { id: 'issues', label: 'Production Issues' },
-  { id: 'reports', label: 'Reports' },
-];
 
 export const ProductionPage: React.FC = () => {
   const {
@@ -43,7 +33,21 @@ export const ProductionPage: React.FC = () => {
     updateLineOutput,
     setActivePage,
     currentUser,
+    language,
   } = usePlatform();
+
+  const isKo = language === 'ko';
+
+  const PROD_TABS = [
+    { id: 'overview', label: isKo ? '개요 (Overview)' : 'Overview' },
+    { id: 'plan', label: isKo ? '생산 계획' : 'Production Plan' },
+    { id: 'actual', label: isKo ? '실제 실적' : 'Actual Output' },
+    { id: 'lines', label: isKo ? '라인 효율' : 'Line Performance' },
+    { id: 'oee', label: 'OEE' },
+    { id: 'test-run', label: isKo ? '테스트 런' : 'Test Run' },
+    { id: 'issues', label: isKo ? '생산 이슈' : 'Production Issues' },
+    { id: 'reports', label: isKo ? '보고서' : 'Reports' },
+  ];
 
   const [subTab, setSubTab] = useState('overview');
   const [drillLine, setDrillLine] = useState<ProductionLine | null>(null);
@@ -76,6 +80,11 @@ export const ProductionPage: React.FC = () => {
     actual: Math.round(v.actualOutput / 1000),
   }));
 
+  const weeklyTrend = WEEKLY_HEALTH_TREND.map((w) => ({
+    ...w,
+    week: isKo && w.week === 'Tuần này' ? '금주' : w.week,
+  }));
+
   const openLineDrill = (line: ProductionLine) => {
     setDrillLine(line);
     setEditQty(line.actualQty);
@@ -88,12 +97,23 @@ export const ProductionPage: React.FC = () => {
       (selectedVendorFilter === 'ALL' || i.vendorId === selectedVendorFilter)
   );
 
+  const trLineStatus = (s: ProductionLine['status']) => {
+    if (!isKo) return s;
+    if (s === 'Running') return '가동 중';
+    if (s === 'Stopped') return '정지';
+    return '테스트 / 셋업';
+  };
+
   return (
     <div className="space-y-5">
       <DepartmentHeader
-        editionTitle="PRODUCTION MANAGEMENT"
-        headline="PRODUCTION JOURNAL – TÌNH HÌNH SẢN XUẤT"
-        subtitle="Theo dõi sản lượng Kế hoạch vs Thực tế, hiệu suất OEE theo từng Vendor, trạng thái 24 dây chuyền và tiến độ Test Run Model mới."
+        editionTitle={isKo ? 'PRODUCTION – 생산 관리' : 'PRODUCTION MANAGEMENT'}
+        headline={isKo ? 'PRODUCTION JOURNAL – 그룹 생산 현황' : 'PRODUCTION JOURNAL – TÌNH HÌNH SẢN XUẤT'}
+        subtitle={
+          isKo
+            ? '벤더별 계획 대비 실적(Plan vs Actual), OEE 효율, 24개 라인 가동 상태 및 신모델 테스트 런 진척도를 추적합니다.'
+            : 'Theo dõi sản lượng Kế hoạch vs Thực tế, hiệu suất OEE theo từng Vendor, trạng thái 24 dây chuyền và tiến độ Test Run Model mới.'
+        }
         subTabs={PROD_TABS}
         activeSubTab={subTab}
         onSubTabChange={(t) => {
@@ -103,16 +123,38 @@ export const ProductionPage: React.FC = () => {
       />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <KpiEditorialBox label="Kế hoạch (Planned)" value={plannedTotal.toLocaleString()} sublabel="pcs / tuần" />
-        <KpiEditorialBox label="Thực tế (Actual)" value={actualTotal.toLocaleString()} tone="good" sublabel="pcs hoàn thành" />
         <KpiEditorialBox
-          label="Đạt kế hoạch"
+          label={isKo ? '생산 계획 (Planned)' : 'Kế hoạch (Planned)'}
+          value={plannedTotal.toLocaleString()}
+          sublabel={isKo ? 'pcs / 주' : 'pcs / tuần'}
+        />
+        <KpiEditorialBox
+          label={isKo ? '생산 실적 (Actual)' : 'Thực tế (Actual)'}
+          value={actualTotal.toLocaleString()}
+          tone="good"
+          sublabel={isKo ? '완료 수량' : 'pcs hoàn thành'}
+        />
+        <KpiEditorialBox
+          label={isKo ? '목표 달성률' : 'Đạt kế hoạch'}
           value={`${achievementPct}%`}
           tone={achievementPct >= 85 ? 'good' : 'warn'}
         />
-        <KpiEditorialBox label="Line đang chạy" value={activeLinesCount} tone="good" sublabel={`${testLinesCount} Test/Setup`} />
-        <KpiEditorialBox label="Line dừng (Stopped)" value={stoppedLinesCount} tone={stoppedLinesCount > 0 ? 'risk' : 'good'} />
-        <KpiEditorialBox label="OEE Trung bình" value={`${avgOee}%`} tone={avgOee >= 85 ? 'good' : 'warn'} />
+        <KpiEditorialBox
+          label={isKo ? '가동 라인' : 'Line đang chạy'}
+          value={activeLinesCount}
+          tone="good"
+          sublabel={isKo ? `${testLinesCount}개 테스트/셋업` : `${testLinesCount} Test/Setup`}
+        />
+        <KpiEditorialBox
+          label={isKo ? '정지 라인 (Stopped)' : 'Line dừng (Stopped)'}
+          value={stoppedLinesCount}
+          tone={stoppedLinesCount > 0 ? 'risk' : 'good'}
+        />
+        <KpiEditorialBox
+          label={isKo ? '평균 OEE' : 'OEE Trung bình'}
+          value={`${avgOee}%`}
+          tone={avgOee >= 85 ? 'good' : 'warn'}
+        />
       </div>
 
       {subTab === 'overview' && (
@@ -121,38 +163,51 @@ export const ProductionPage: React.FC = () => {
           <div className="lg:col-span-5 space-y-4">
             <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
               <span className="inline-block bg-[#0B192C] text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
-                BẢN TIN SẢN XUẤT
+                {isKo ? '생산 브리핑' : 'BẢN TIN SẢN XUẤT'}
               </span>
               <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
-                Sản xuất Group đạt {achievementPct}% kế hoạch, {testLinesCount} Line đang Test Model mới
+                {isKo
+                  ? `그룹 생산량 계획 대비 ${achievementPct}% 달성, ${testLinesCount}개 라인 신모델 테스트 진행 중`
+                  : `Sản xuất Group đạt ${achievementPct}% kế hoạch, ${testLinesCount} Line đang Test Model mới`}
               </h2>
               <EditorialImage
                 src={IMAGE_ASSETS.heroSmt}
-                alt="Dây chuyền sản xuất SMT tự động tại nhà máy"
-                caption="Hoạt động sản xuất tại các Vendor đạt 1,032,000 / 1,200,000 sản phẩm (DEMO DATA)"
+                alt={isKo ? '자동화 SMT 제조 라인' : 'Dây chuyền sản xuất SMT tự động tại nhà máy'}
+                caption={
+                  isKo
+                    ? '벤더 전체 주간 생산 실적 1,032,000 / 1,200,000 pcs 기록 (DEMO DATA)'
+                    : 'Hoạt động sản xuất tại các Vendor đạt 1,032,000 / 1,200,000 sản phẩm (DEMO DATA)'
+                }
                 className="w-full h-44 object-cover"
               />
               <p className="text-xs text-[#475569] leading-relaxed">
-                DREAM TECH (95% OEE) và KHV (92% OEE) giữ vững nhịp xuất hàng. Line KTC-L03 tại
-                KTECH tạm dừng phục vụ sửa chữa vòng bi máy CNC-KTC-014.
+                {isKo
+                  ? 'DREAM TECH(OEE 95%)와 KHV(OEE 92%)가 안정적인 출하 페이스를 유지하고 있으며, KTECH의 KTC-L03 라인은 CNC-KTC-014 베어링 수리를 위해 일시 정지 중입니다.'
+                  : 'DREAM TECH (95% OEE) và KHV (92% OEE) giữ vững nhịp xuất hàng. Line KTC-L03 tại KTECH tạm dừng phục vụ sửa chữa vòng bi máy CNC-KTC-014.'}
               </p>
             </div>
 
             <div className="bg-white border border-[#D4CCB8] p-4">
               <div className="text-xs font-bold uppercase tracking-wider text-[#14181F] mb-3">
-                Trạng thái Line ({filteredLines.length} Line)
+                {isKo ? `라인 가동 현황 (${filteredLines.length}개 라인)` : `Trạng thái Line (${filteredLines.length} Line)`}
               </div>
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between py-1.5 border-b border-[#E5DEC9]">
-                  <span className="font-medium text-[#15803D]">Đang chạy (Running)</span>
+                  <span className="font-medium text-[#15803D]">
+                    {isKo ? '정상 가동 (Running)' : 'Đang chạy (Running)'}
+                  </span>
                   <span className="font-mono-data font-bold text-sm">{activeLinesCount}</span>
                 </div>
                 <div className="flex items-center justify-between py-1.5 border-b border-[#E5DEC9]">
-                  <span className="font-medium text-[#B45309]">Test / Setup Model mới</span>
+                  <span className="font-medium text-[#B45309]">
+                    {isKo ? '신모델 테스트 / 셋업' : 'Test / Setup Model mới'}
+                  </span>
                   <span className="font-mono-data font-bold text-sm">{testLinesCount}</span>
                 </div>
                 <div className="flex items-center justify-between py-1.5">
-                  <span className="font-medium text-[#B91C1C]">Dừng (Stopped)</span>
+                  <span className="font-medium text-[#B91C1C]">
+                    {isKo ? '가동 정지 (Stopped)' : 'Dừng (Stopped)'}
+                  </span>
                   <span className="font-mono-data font-bold text-sm">{stoppedLinesCount}</span>
                 </div>
               </div>
@@ -163,7 +218,7 @@ export const ProductionPage: React.FC = () => {
           <div className="lg:col-span-7 space-y-4">
             <div className="bg-white border border-[#D4CCB8] p-4">
               <div className="text-xs font-bold uppercase tracking-wider text-[#14181F] mb-2">
-                Hiệu suất OEE theo Vendor (%)
+                {isKo ? '벤더별 설비 종합 효율 OEE (%)' : 'Hiệu suất OEE theo Vendor (%)'}
               </div>
               <div className="h-52">
                 <ResponsiveContainer width="100%" height="100%">
@@ -190,19 +245,21 @@ export const ProductionPage: React.FC = () => {
             <div className="bg-white border border-[#D4CCB8]">
               <div className="px-4 py-2.5 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
                 <h3 className="font-serif-editorial text-base font-bold">
-                  Sản lượng & OEE theo Vendor (Nhấp để xem từng Line)
+                  {isKo
+                    ? '벤더별 생산량 및 OEE (클릭 시 라인별 상세 조회)'
+                    : 'Sản lượng & OEE theo Vendor (Nhấp để xem từng Line)'}
                 </h3>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                      <th className="py-2 px-3 text-left">Vendor</th>
-                      <th className="py-2 px-3 text-right">Kế hoạch</th>
-                      <th className="py-2 px-3 text-right">Thực tế</th>
-                      <th className="py-2 px-3 text-right">Đạt %</th>
+                      <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '계획' : 'Kế hoạch'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '실적' : 'Thực tế'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '달성률 %' : 'Đạt %'}</th>
                       <th className="py-2 px-3 text-right">OEE %</th>
-                      <th className="py-2 px-3 text-right">Lines</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '라인 수' : 'Lines'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5DEC9]">
@@ -255,7 +312,7 @@ export const ProductionPage: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <div className="bg-white border border-[#D4CCB8] p-4">
             <h3 className="font-serif-editorial text-base font-bold mb-3">
-              So sánh Kế hoạch vs Thực tế (nghìn sản phẩm)
+              {isKo ? '계획 대비 실적 비교 (천 개 단위)' : 'So sánh Kế hoạch vs Thực tế (nghìn sản phẩm)'}
             </h3>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
@@ -265,19 +322,19 @@ export const ProductionPage: React.FC = () => {
                   <YAxis />
                   <Tooltip />
                   <Legend />
-                  <Bar dataKey="planned" name="Kế hoạch (k pcs)" fill="#94A3B8" />
-                  <Bar dataKey="actual" name="Thực tế (k pcs)" fill="#0B192C" />
+                  <Bar dataKey="planned" name={isKo ? '계획 (k pcs)' : 'Kế hoạch (k pcs)'} fill="#94A3B8" />
+                  <Bar dataKey="actual" name={isKo ? '실적 (k pcs)' : 'Thực tế (k pcs)'} fill="#0B192C" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
           <div className="bg-white border border-[#D4CCB8] p-4">
             <h3 className="font-serif-editorial text-base font-bold mb-3">
-              Xu hướng OEE Group 5 tuần gần nhất (%)
+              {isKo ? '최근 5주 그룹 OEE 추이 (%)' : 'Xu hướng OEE Group 5 tuần gần nhất (%)'}
             </h3>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={WEEKLY_HEALTH_TREND}>
+                <LineChart data={weeklyTrend}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
                   <XAxis dataKey="week" />
                   <YAxis domain={[70, 100]} />
@@ -296,7 +353,9 @@ export const ProductionPage: React.FC = () => {
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
             <div>
               <h3 className="font-serif-editorial text-base font-bold">
-                Chi tiết 24 Dây chuyền (Nhấp từng Line để xem Nhật ký ngày & cập nhật sản lượng)
+                {isKo
+                  ? '24개 생산 라인 상세 (라인 클릭 시 일일 생산 일지 및 실적 수정)'
+                  : 'Chi tiết 24 Dây chuyền (Nhấp từng Line để xem Nhật ký ngày & cập nhật sản lượng)'}
               </h3>
             </div>
           </div>
@@ -304,15 +363,15 @@ export const ProductionPage: React.FC = () => {
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                  <th className="py-2 px-3 text-left">Line Code</th>
-                  <th className="py-2 px-3 text-left">Vendor</th>
-                  <th className="py-2 px-3 text-left">Model</th>
-                  <th className="py-2 px-3 text-right">Kế hoạch</th>
-                  <th className="py-2 px-3 text-right">Thực tế</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '라인 코드' : 'Line Code'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '모델' : 'Model'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '계획' : 'Kế hoạch'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '실적' : 'Thực tế'}</th>
                   <th className="py-2 px-3 text-right">OEE</th>
-                  <th className="py-2 px-3 text-right">Downtime</th>
-                  <th className="py-2 px-3 text-left">Trạng thái</th>
-                  <th className="py-2 px-3 text-right">Chi tiết</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '비가동' : 'Downtime'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '상세' : 'Chi tiết'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
@@ -337,7 +396,7 @@ export const ProductionPage: React.FC = () => {
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-data font-bold">{line.oee}%</td>
                       <td className="py-2.5 px-3 text-right font-mono-data text-[#B91C1C]">
-                        {line.downtimeMinutes} phút
+                        {line.downtimeMinutes} {isKo ? '분' : 'phút'}
                       </td>
                       <td className="py-2.5 px-3">
                         <span
@@ -349,7 +408,7 @@ export const ProductionPage: React.FC = () => {
                                 : 'bg-[#FEF3C7] text-[#B45309]'
                           }`}
                         >
-                          {line.status}
+                          {trLineStatus(line.status)}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-right">
@@ -366,26 +425,29 @@ export const ProductionPage: React.FC = () => {
       {/* PRODUCTION ISSUES TAB */}
       {subTab === 'issues' && (
         <div className="bg-white border border-[#D4CCB8] divide-y divide-[#E5DEC9]">
-          {prodIssues.map((iss) => (
-            <div key={iss.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div>
-                <div className="font-mono-data font-bold text-[#0B192C]">
-                  {iss.id} · {iss.vendorId} · {iss.department}
+          {prodIssues.map((rawIss) => {
+            const iss = trIssue(rawIss, language);
+            return (
+              <div key={iss.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="font-mono-data font-bold text-[#0B192C]">
+                    {iss.id} · {iss.vendorId} · {iss.department}
+                  </div>
+                  <div className="font-serif-editorial text-base font-bold text-[#14181F] mt-0.5">
+                    {iss.title}
+                  </div>
+                  <div className="text-[#475569] mt-0.5">{iss.description}</div>
                 </div>
-                <div className="font-serif-editorial text-base font-bold text-[#14181F] mt-0.5">
-                  {iss.title}
-                </div>
-                <div className="text-[#475569] mt-0.5">{iss.description}</div>
+                <button
+                  type="button"
+                  onClick={() => setActivePage('control-tower')}
+                  className="px-3 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                >
+                  {isKo ? '관제탑에서 처리 →' : 'Xử lý tại Control Tower →'}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setActivePage('control-tower')}
-                className="px-3 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
-              >
-                Xử lý tại Control Tower →
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -409,14 +471,16 @@ export const ProductionPage: React.FC = () => {
             </div>
             <div className="p-5 space-y-4 text-xs">
               <div className="bg-white border border-[#D4CCB8] p-3">
-                <div className="font-bold uppercase text-[#475569] mb-2">Nhật ký sản lượng theo ngày</div>
+                <div className="font-bold uppercase text-[#475569] mb-2">
+                  {isKo ? '일일 생산 일지' : 'Nhật ký sản lượng theo ngày'}
+                </div>
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-[#D4CCB8] text-[#64748B]">
-                      <th className="py-1 text-left">Ngày</th>
-                      <th className="py-1 text-right">Kế hoạch</th>
-                      <th className="py-1 text-right">Thực tế</th>
-                      <th className="py-1 text-right">Downtime</th>
+                      <th className="py-1 text-left">{isKo ? '일자' : 'Ngày'}</th>
+                      <th className="py-1 text-right">{isKo ? '계획' : 'Kế hoạch'}</th>
+                      <th className="py-1 text-right">{isKo ? '실적' : 'Thực tế'}</th>
+                      <th className="py-1 text-right">{isKo ? '비가동' : 'Downtime'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5DEC9]">
@@ -425,7 +489,9 @@ export const ProductionPage: React.FC = () => {
                         <td className="py-1.5 font-mono-data">{log.date}</td>
                         <td className="py-1.5 text-right font-mono-data">{log.planned.toLocaleString()}</td>
                         <td className="py-1.5 text-right font-mono-data font-bold">{log.actual.toLocaleString()}</td>
-                        <td className="py-1.5 text-right font-mono-data text-[#B91C1C]">{log.downtimeMin}p</td>
+                        <td className="py-1.5 text-right font-mono-data text-[#B91C1C]">
+                          {log.downtimeMin}{isKo ? '분' : 'p'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -434,10 +500,14 @@ export const ProductionPage: React.FC = () => {
 
               {currentUser.canEdit && (
                 <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
-                  <div className="font-bold uppercase text-[#475569]">Cập nhật sản lượng & trạng thái Line</div>
+                  <div className="font-bold uppercase text-[#475569]">
+                    {isKo ? '생산량 및 라인 상태 업데이트' : 'Cập nhật sản lượng & trạng thái Line'}
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block mb-1 font-semibold">Sản lượng thực tế</label>
+                      <label className="block mb-1 font-semibold">
+                        {isKo ? '실제 생산량' : 'Sản lượng thực tế'}
+                      </label>
                       <input
                         type="number"
                         value={editQty}
@@ -446,15 +516,15 @@ export const ProductionPage: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label className="block mb-1 font-semibold">Trạng thái</label>
+                      <label className="block mb-1 font-semibold">{isKo ? '상태' : 'Trạng thái'}</label>
                       <select
                         value={editStatus}
                         onChange={(e) => setEditStatus(e.target.value as ProductionLine['status'])}
                         className="w-full border border-[#D4CCB8] px-2 py-1"
                       >
-                        <option value="Running">Running</option>
-                        <option value="Test / Setup">Test / Setup</option>
-                        <option value="Stopped">Stopped</option>
+                        <option value="Running">{isKo ? '가동 중 (Running)' : 'Running'}</option>
+                        <option value="Test / Setup">{isKo ? '테스트/셋업 (Test / Setup)' : 'Test / Setup'}</option>
+                        <option value="Stopped">{isKo ? '정지 (Stopped)' : 'Stopped'}</option>
                       </select>
                     </div>
                   </div>
@@ -467,7 +537,7 @@ export const ProductionPage: React.FC = () => {
                       }}
                       className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
                     >
-                      Lưu cập nhật
+                      {isKo ? '변경사항 저장' : 'Lưu cập nhật'}
                     </button>
                   </div>
                 </div>

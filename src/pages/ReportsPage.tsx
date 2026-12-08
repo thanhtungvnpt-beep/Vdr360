@@ -20,18 +20,20 @@ import {
   StatusLabel,
 } from '../components/EditorialPrimitives';
 
-const REPORT_TABS = [
-  { id: 'daily', label: 'Daily Report' },
-  { id: 'weekly', label: 'Weekly Report' },
-  { id: 'monthly', label: 'Monthly Report' },
-  { id: 'vendor-comp', label: 'Vendor Comparison' },
-  { id: 'dept-perf', label: 'Department Performance' },
-  { id: 'kpi-trends', label: 'KPI Trends' },
-  { id: 'issue-analysis', label: 'Issue Analysis' },
-];
-
 export const ReportsPage: React.FC = () => {
-  const { vendors, issues, selectedVendorFilter } = usePlatform();
+  const { vendors, issues, selectedVendorFilter, language } = usePlatform();
+  const isKo = language === 'ko';
+
+  const REPORT_TABS = [
+    { id: 'daily', label: isKo ? '일일 보고서' : 'Daily Report' },
+    { id: 'weekly', label: isKo ? '주간 보고서' : 'Weekly Report' },
+    { id: 'monthly', label: isKo ? '월간 보고서' : 'Monthly Report' },
+    { id: 'vendor-comp', label: isKo ? '벤더 비교' : 'Vendor Comparison' },
+    { id: 'dept-perf', label: isKo ? '부서 성과' : 'Department Performance' },
+    { id: 'kpi-trends', label: isKo ? 'KPI 추이' : 'KPI Trends' },
+    { id: 'issue-analysis', label: isKo ? '이슈 분석' : 'Issue Analysis' },
+  ];
+
   const [subTab, setSubTab] = useState('daily');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
@@ -45,7 +47,6 @@ export const ReportsPage: React.FC = () => {
       : issues.filter((i) => i.vendorId === selectedVendorFilter);
 
   const exportExcel = () => {
-    // Generate valid Excel-compatible SpreadsheetML (.xls) XML so Excel opens it cleanly with UTF-8 Vietnamese support
     const rowsXml = filteredVendors
       .map(
         (v) => `
@@ -103,7 +104,11 @@ export const ReportsPage: React.FC = () => {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setExportNotice(`Đã xuất tệp Excel (${a.download}) thành công!`);
+    setExportNotice(
+      isKo
+        ? `Excel 파일 (${a.download}) 내보내기 완료!`
+        : `Đã xuất tệp Excel (${a.download}) thành công!`
+    );
     setTimeout(() => setExportNotice(null), 3500);
   };
 
@@ -148,12 +153,12 @@ export const ReportsPage: React.FC = () => {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setExportNotice(`Đã xuất tệp CSV (${a.download}) thành công!`);
+    setExportNotice(
+      isKo
+        ? `CSV 파일 (${a.download}) 내보내기 완료!`
+        : `Đã xuất tệp CSV (${a.download}) thành công!`
+    );
     setTimeout(() => setExportNotice(null), 3500);
-  };
-
-  const exportPdfPrint = () => {
-    window.print();
   };
 
   const compChartData = filteredVendors.map((v) => ({
@@ -161,7 +166,6 @@ export const ReportsPage: React.FC = () => {
     Health: v.healthScore,
     OEE: v.oee,
     Material: v.materialReadiness,
-    NewModel: v.newModelProgress,
   }));
 
   const deptIssueCounts = ['Production', 'EQM', 'Quality', 'Manpower', 'Material', 'New Model'].map(
@@ -175,9 +179,17 @@ export const ReportsPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <DepartmentHeader
-        editionTitle="REPORTS & EXECUTIVE ANALYSIS"
-        headline="EXECUTIVE REPORTS – BÁO CÁO ĐIỀU HÀNH TỔNG HỢP"
-        subtitle="Tổng hợp báo cáo Ngày / Tuần / Tháng, so sánh 7 Vendor, hiệu suất 6 phòng ban và xuất bản in PDF / Excel (DEMO DATA)."
+        editionTitle={isKo ? '보고서 및 경영 분석' : 'REPORTS & EXECUTIVE ANALYSIS'}
+        headline={
+          isKo
+            ? 'EXECUTIVE REPORTS – 통합 경영 분석 보고서'
+            : 'EXECUTIVE REPORTS – BÁO CÁO ĐIỀU HÀNH TỔNG HỢP'
+        }
+        subtitle={
+          isKo
+            ? '일일·주간·월간 리포트, 7개 벤더 성과 비교 및 PDF/Excel 내보내기 (DEMO DATA).'
+            : 'Tổng hợp báo cáo Ngày / Tuần / Tháng, so sánh 7 Vendor, hiệu suất 6 phòng ban và xuất bản in PDF / Excel (DEMO DATA).'
+        }
         subTabs={REPORT_TABS}
         activeSubTab={subTab}
         onSubTabChange={setSubTab}
@@ -189,7 +201,7 @@ export const ReportsPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#15803D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Xuất Excel (.xls)
+              {isKo ? 'Excel 내보내기' : 'Xuất Excel (.xls)'}
             </button>
             <button
               type="button"
@@ -201,11 +213,11 @@ export const ReportsPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={exportPdfPrint}
+              onClick={() => window.print()}
               className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              Xuất PDF / In
+              {isKo ? 'PDF / 인쇄' : 'Xuất PDF / In'}
             </button>
           </div>
         }
@@ -219,17 +231,13 @@ export const ReportsPage: React.FC = () => {
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <KpiEditorialBox
-          label="Loại báo cáo"
-          value={REPORT_TABS.find((t) => t.id === subTab)?.label || 'Daily Report'}
-          sublabel="Kỳ 08 Dec 2026"
+          label={isKo ? '보고서 유형' : 'Loại báo cáo'}
+          value={REPORT_TABS.find((t) => t.id === subTab)?.label || ''}
+          sublabel="08 Dec 2026"
         />
+        <KpiEditorialBox label={isKo ? '대상 벤더 수' : 'Vendor trong phạm vi'} value={filteredVendors.length} sublabel="DEMO DATA" />
         <KpiEditorialBox
-          label="Vendor trong phạm vi"
-          value={filteredVendors.length}
-          sublabel="DEMO DATA"
-        />
-        <KpiEditorialBox
-          label="Health TB Group"
+          label={isKo ? '그룹 평균 건강도' : 'Health TB Group'}
           value={`${Math.round(
             filteredVendors.reduce((a, v) => a + v.healthScore, 0) /
               Math.max(1, filteredVendors.length)
@@ -237,7 +245,7 @@ export const ReportsPage: React.FC = () => {
           tone="good"
         />
         <KpiEditorialBox
-          label="Vấn đề đang theo dõi"
+          label={isKo ? '미결 이슈' : 'Vấn đề đang theo dõi'}
           value={filteredIssues.filter((i) => i.status !== 'Đã giải quyết').length}
           tone="warn"
         />
@@ -246,7 +254,7 @@ export const ReportsPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="bg-white border border-[#D4CCB8] p-4">
           <h3 className="font-serif-editorial text-base font-bold mb-3">
-            So sánh Chỉ số Tổng hợp across 7 Vendors (%)
+            {isKo ? '7개 벤더 종합 지표 비교 (%)' : 'So sánh Chỉ số Tổng hợp across 7 Vendors (%)'}
           </h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -267,8 +275,12 @@ export const ReportsPage: React.FC = () => {
         <div className="bg-white border border-[#D4CCB8] p-4">
           <h3 className="font-serif-editorial text-base font-bold mb-3">
             {subTab === 'issue-analysis'
-              ? 'Phân tích Vấn đề theo Bộ phận'
-              : 'Xu hướng KPI 5 tuần (Health & OEE %)'}
+              ? isKo
+                ? '부서별 이슈 현황 분석'
+                : 'Phân tích Vấn đề theo Bộ phận'
+              : isKo
+                ? '최근 5주 KPI 추이 (Health & OEE %)'
+                : 'Xu hướng KPI 5 tuần (Health & OEE %)'}
           </h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -279,8 +291,8 @@ export const ReportsPage: React.FC = () => {
                   <YAxis tick={{ fontSize: 11 }} />
                   <Tooltip />
                   <Legend />
-                  <Bar dataKey="open" name="Đang mở" fill="#B91C1C" />
-                  <Bar dataKey="resolved" name="Đã xử lý" fill="#15803D" />
+                  <Bar dataKey="open" name={isKo ? '미해결' : 'Đang mở'} fill="#B91C1C" />
+                  <Bar dataKey="resolved" name={isKo ? '해결됨' : 'Đã xử lý'} fill="#15803D" />
                 </BarChart>
               ) : (
                 <LineChart data={WEEKLY_HEALTH_TREND}>
@@ -298,11 +310,11 @@ export const ReportsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* MASTER EXECUTIVE SCORECARD TABLE */}
       <div className="bg-white border border-[#D4CCB8]">
         <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
           <h3 className="font-serif-editorial text-base font-bold">
-            Bảng Tổng hợp Điều hành 7 Vendor ({REPORT_TABS.find((t) => t.id === subTab)?.label})
+            {isKo ? '7개 벤더 경영 스코어카드' : 'Bảng Tổng hợp Điều hành 7 Vendor'} (
+            {REPORT_TABS.find((t) => t.id === subTab)?.label})
           </h3>
           <span className="text-[11px] font-mono-data text-[#64748B]">DEMO DATA · 08 Dec 2026</span>
         </div>
@@ -312,13 +324,13 @@ export const ReportsPage: React.FC = () => {
               <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
                 <th className="py-2 px-3 text-left">Vendor</th>
                 <th className="py-2 px-3 text-right">Health</th>
-                <th className="py-2 px-3 text-left">Trạng thái</th>
+                <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
                 <th className="py-2 px-3 text-right">OEE %</th>
-                <th className="py-2 px-3 text-right">Sản lượng (Thực tế/KH)</th>
-                <th className="py-2 px-3 text-right">Defect %</th>
-                <th className="py-2 px-3 text-right">Nhân lực</th>
-                <th className="py-2 px-3 text-right">Vật tư %</th>
-                <th className="py-2 px-3 text-right">Model mới %</th>
+                <th className="py-2 px-3 text-right">{isKo ? '생산량 (실적/계획)' : 'Sản lượng (Thực tế/KH)'}</th>
+                <th className="py-2 px-3 text-right">{isKo ? '불량률 %' : 'Defect %'}</th>
+                <th className="py-2 px-3 text-right">{isKo ? '인력' : 'Nhân lực'}</th>
+                <th className="py-2 px-3 text-right">{isKo ? '자재 %' : 'Vật tư %'}</th>
+                <th className="py-2 px-3 text-right">{isKo ? '신모델 %' : 'Model mới %'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5DEC9]">

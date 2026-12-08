@@ -22,26 +22,7 @@ import {
   EditorialImage,
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
-import { EquipmentItem, MaintenanceEvent, VendorId } from '../types/platform';
-
-const EQM_TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'registry', label: 'Equipment Registry' },
-  { id: 'pm', label: 'Preventive Maintenance' },
-  { id: 'cm', label: 'Corrective Maintenance' },
-  { id: 'mro', label: 'MRO' },
-  { id: 'setup', label: 'Setup Progress' },
-  { id: 'transfer', label: 'Equipment Transfer' },
-  { id: 'reports', label: 'Reports' },
-];
-
-const EQM_AVAILABILITY_TREND = [
-  { week: 'W-4', availability: 88.2, utilization: 84.0 },
-  { week: 'W-3', availability: 89.4, utilization: 85.2 },
-  { week: 'W-2', availability: 90.1, utilization: 86.5 },
-  { week: 'W-1', availability: 90.8, utilization: 87.9 },
-  { week: 'Tuần này', availability: 91.5, utilization: 88.6 },
-];
+import { EquipmentItem, MaintenanceEvent } from '../types/platform';
 
 export const EqmPage: React.FC = () => {
   const {
@@ -58,7 +39,29 @@ export const EqmPage: React.FC = () => {
     addTransfer,
     setActivePage,
     currentUser,
+    language,
   } = usePlatform();
+
+  const isKo = language === 'ko';
+
+  const EQM_TABS = [
+    { id: 'overview', label: isKo ? '개요 (Overview)' : 'Overview' },
+    { id: 'registry', label: isKo ? '설비 대장' : 'Equipment Registry' },
+    { id: 'pm', label: isKo ? '예방보전 (PM)' : 'Preventive Maintenance' },
+    { id: 'cm', label: isKo ? '사후보전 (CM)' : 'Corrective Maintenance' },
+    { id: 'mro', label: 'MRO' },
+    { id: 'setup', label: isKo ? '셋업 현황' : 'Setup Progress' },
+    { id: 'transfer', label: isKo ? '설비 이관' : 'Equipment Transfer' },
+    { id: 'reports', label: isKo ? '보고서' : 'Reports' },
+  ];
+
+  const EQM_AVAILABILITY_TREND = [
+    { week: 'W-4', availability: 88.2, utilization: 84.0 },
+    { week: 'W-3', availability: 89.4, utilization: 85.2 },
+    { week: 'W-2', availability: 90.1, utilization: 86.5 },
+    { week: 'W-1', availability: 90.8, utilization: 87.9 },
+    { week: isKo ? '금주' : 'Tuần này', availability: 91.5, utilization: 88.6 },
+  ];
 
   const [subTab, setSubTab] = useState('overview');
   const [selectedMachine, setSelectedMachine] = useState<EquipmentItem | null>(null);
@@ -103,7 +106,7 @@ export const EqmPage: React.FC = () => {
       machineCode: machine.machineCode,
       vendorId: machine.vendorId,
       description: newCmDesc.trim(),
-      rootCause: newCmCause.trim() || 'Đang kiểm tra nguyên nhân gốc',
+      rootCause: newCmCause.trim() || (isKo ? '근본 원인 점검 중' : 'Đang kiểm tra nguyên nhân gốc'),
       technician: newCmTech.trim(),
       startTime: '2026-12-08 ' + new Date().toTimeString().slice(0, 5),
       endTime: 'Pending',
@@ -115,12 +118,42 @@ export const EqmPage: React.FC = () => {
     setShowNewCmModal(false);
   };
 
+  const trEqStatus = (s: EquipmentItem['status']) => {
+    if (!isKo) return s;
+    if (s === 'Running') return '가동 중';
+    if (s === 'Breakdown') return '고장 정지';
+    return '보전 중';
+  };
+
+  const trRepairStatus = (s: MaintenanceEvent['repairStatus']) => {
+    if (!isKo) return s;
+    if (s === 'Completed') return '완료';
+    if (s === 'Waiting Spare Parts') return '부품 대기';
+    if (s === 'In Progress') return '진행 중';
+    return '예정';
+  };
+
+  const trPmStatus = (s: EquipmentItem['pmStatus']) => {
+    if (!isKo) return s;
+    if (s === 'Overdue') return '기한 초과';
+    if (s === 'Upcoming') return '예정됨';
+    return '완료';
+  };
+
   return (
     <div className="space-y-5">
       <DepartmentHeader
-        editionTitle="EQM – EQUIPMENT MANAGEMENT"
-        headline="EQUIPMENT INTELLIGENCE – TÌNH TRẠNG THIẾT BỊ TOÀN GROUP"
-        subtitle="Chuyên trang giám sát hiệu suất máy, bảo dưỡng phòng ngừa (PM), sửa chữa sự cố (CM), vật tư MRO và điều chuyển thiết bị."
+        editionTitle={isKo ? 'EQM – 설비 관리' : 'EQM – EQUIPMENT MANAGEMENT'}
+        headline={
+          isKo
+            ? 'EQUIPMENT INTELLIGENCE – 그룹 전체 설비 현황'
+            : 'EQUIPMENT INTELLIGENCE – TÌNH TRẠNG THIẾT BỊ TOÀN GROUP'
+        }
+        subtitle={
+          isKo
+            ? '설비 가동 효율, 예방보전(PM), 고장 수리(CM), MRO 예비품 및 공장 간 설비 이관을 통합 모니터링합니다.'
+            : 'Chuyên trang giám sát hiệu suất máy, bảo dưỡng phòng ngừa (PM), sửa chữa sự cố (CM), vật tư MRO và điều chuyển thiết bị.'
+        }
         subTabs={EQM_TABS}
         activeSubTab={subTab}
         onSubTabChange={(t) => {
@@ -135,7 +168,7 @@ export const EqmPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Báo hỏng (CM)
+              {isKo ? '고장 신고 (CM)' : 'Báo hỏng (CM)'}
             </button>
           )
         }
@@ -143,12 +176,40 @@ export const EqmPage: React.FC = () => {
 
       {/* 6 Top KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <KpiEditorialBox label="Tổng thiết bị" value={totalEqm.toLocaleString()} sublabel="7 Vendor" />
-        <KpiEditorialBox label="Đang vận hành" value={runningEqm.toLocaleString()} tone="good" sublabel={`${availabilityPct}%`} />
-        <KpiEditorialBox label="Dừng hỏng (CM)" value={breakdownEqm} tone="risk" sublabel="Cần xử lý ngay" />
-        <KpiEditorialBox label="Đến hạn PM" value={pmDueEqm} tone="warn" sublabel="Trong lịch tuần" />
-        <KpiEditorialBox label="Equipment Availability" value={`${availabilityPct}%`} tone="good" sublabel="Mục tiêu ≥ 90%" />
-        <KpiEditorialBox label="Equipment Utilization" value={`${utilizationPct}%`} sublabel="Hiệu suất khai thác" />
+        <KpiEditorialBox
+          label={isKo ? '총 보유 설비' : 'Tổng thiết bị'}
+          value={totalEqm.toLocaleString()}
+          sublabel={isKo ? '7개 벤더' : '7 Vendor'}
+        />
+        <KpiEditorialBox
+          label={isKo ? '가동 설비' : 'Đang vận hành'}
+          value={runningEqm.toLocaleString()}
+          tone="good"
+          sublabel={`${availabilityPct}%`}
+        />
+        <KpiEditorialBox
+          label={isKo ? '고장 정지 (CM)' : 'Dừng hỏng (CM)'}
+          value={breakdownEqm}
+          tone="risk"
+          sublabel={isKo ? '즉시 조치 필요' : 'Cần xử lý ngay'}
+        />
+        <KpiEditorialBox
+          label={isKo ? 'PM 도래 설비' : 'Đến hạn PM'}
+          value={pmDueEqm}
+          tone="warn"
+          sublabel={isKo ? '금주 보전 일정' : 'Trong lịch tuần'}
+        />
+        <KpiEditorialBox
+          label={isKo ? '설비 가용률 (Avail.)' : 'Equipment Availability'}
+          value={`${availabilityPct}%`}
+          tone="good"
+          sublabel={isKo ? '목표 ≥ 90%' : 'Mục tiêu ≥ 90%'}
+        />
+        <KpiEditorialBox
+          label={isKo ? '설비 가동률 (Util.)' : 'Equipment Utilization'}
+          value={`${utilizationPct}%`}
+          sublabel={isKo ? '실질 활용률' : 'Hiệu suất khai thác'}
+        />
       </div>
 
       {/* OVERVIEW */}
@@ -159,27 +220,33 @@ export const EqmPage: React.FC = () => {
             <div className="lg:col-span-5 space-y-4">
               <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
                 <span className="inline-block bg-[#0B192C] text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
-                  TIÊU ĐIỂM THIẾT BỊ
+                  {isKo ? '설비 핵심 뉴스' : 'TIÊU ĐIỂM THIẾT BỊ'}
                 </span>
                 <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
-                  Tình trạng thiết bị 7 Vendor duy trì 91.5%; 3 máy CNC/Press cần thay thế linh kiện MRO
+                  {isKo
+                    ? '7개 벤더 설비 가용률 91.5% 유지; CNC/프레스 3대 MRO 부품 교체 대기'
+                    : 'Tình trạng thiết bị 7 Vendor duy trì 91.5%; 3 máy CNC/Press cần thay thế linh kiện MRO'}
                 </h2>
                 <EditorialImage
                   src={IMAGE_ASSETS.eqmCnc}
-                  alt="Kỹ thuật viên bảo trì kiểm tra tủ điều khiển máy CNC"
-                  caption="Kiểm tra thông số trục chính tại phân xưởng gia công (DEMO DATA)"
+                  alt={isKo ? 'CNC 정밀 가공 자동화 머시닝 센터' : 'Máy CNC tự động hóa tại phân xưởng gia công'}
+                  caption={
+                    isKo
+                      ? '정밀 가공 라인 CNC 설비 가동 모니터링 (DEMO DATA)'
+                      : 'Kiểm tra thông số trục chính tại phân xưởng gia công (DEMO DATA)'
+                  }
                   className="w-full h-44 object-cover"
                 />
                 <p className="text-xs text-[#475569] leading-relaxed">
-                  Tâm điểm chú ý nằm tại KTECH (máy CNC-KTC-014 hỏng vòng bi trục chính) và DAAL (máy
-                  CNC-DAL-005 lỗi van khí nén đổi dao). Bộ phận MRO đã kích hoạt đơn hàng khẩn cho
-                  vòng bi 7014C.
+                  {isKo
+                    ? '핵심 점검 대상은 KTECH(CNC-KTC-014 스핀들 베어링 손상)와 DAAL(CNC-DAL-005 공구교환 공압밸브 이상)입니다. MRO팀이 7014C 베어링 긴급 발주를 가동했습니다.'
+                    : 'Tâm điểm chú ý nằm tại KTECH (máy CNC-KTC-014 hỏng vòng bi trục chính) và DAAL (máy CNC-DAL-005 lỗi van khí nén đổi dao). Bộ phận MRO đã kích hoạt đơn hàng khẩn cho vòng bi 7014C.'}
                 </p>
               </div>
 
               <div className="bg-white border border-[#D4CCB8] p-4">
                 <div className="text-xs font-bold uppercase tracking-wider text-[#14181F] mb-2">
-                  Xu hướng Availability & Utilization (%)
+                  {isKo ? '가용률 및 가동률 추이 (%)' : 'Xu hướng Availability & Utilization (%)'}
                 </div>
                 <div className="h-48">
                   <ResponsiveContainer width="100%" height="100%">
@@ -201,7 +268,9 @@ export const EqmPage: React.FC = () => {
               <div className="bg-white border border-[#D4CCB8]">
                 <div className="px-4 py-2.5 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
                   <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
-                    A. Tình trạng thiết bị theo Vendor (Nhấp để lọc danh sách máy)
+                    {isKo
+                      ? 'A. 벤더별 설비 현황 (클릭 시 설비 목록 필터링)'
+                      : 'A. Tình trạng thiết bị theo Vendor (Nhấp để lọc danh sách máy)'}
                   </h3>
                   <span className="text-[11px] font-mono-data text-[#64748B]">ETMS PRO Sync</span>
                 </div>
@@ -209,12 +278,12 @@ export const EqmPage: React.FC = () => {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                        <th className="py-2 px-3 text-left">Vendor</th>
-                        <th className="py-2 px-3 text-right">Tổng TB</th>
-                        <th className="py-2 px-3 text-right">Vận hành</th>
-                        <th className="py-2 px-3 text-right">Bảo dưỡng</th>
-                        <th className="py-2 px-3 text-right">Sửa chữa</th>
-                        <th className="py-2 px-3 text-right">Availability %</th>
+                        <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                        <th className="py-2 px-3 text-right">{isKo ? '총 설비' : 'Tổng TB'}</th>
+                        <th className="py-2 px-3 text-right">{isKo ? '가동' : 'Vận hành'}</th>
+                        <th className="py-2 px-3 text-right">{isKo ? '보전' : 'Bảo dưỡng'}</th>
+                        <th className="py-2 px-3 text-right">{isKo ? '고장 수리' : 'Sửa chữa'}</th>
+                        <th className="py-2 px-3 text-right">{isKo ? '가용률 %' : 'Availability %'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5DEC9]">
@@ -259,36 +328,52 @@ export const EqmPage: React.FC = () => {
               {/* Equipment Critical News Cards */}
               <div>
                 <h3 className="font-serif-editorial text-base font-bold text-[#14181F] border-b border-[#14181F] pb-1 mb-2.5">
-                  C. Tin nóng Thiết bị & Bảo trì
+                  {isKo ? 'C. 설비·보전 주요 속보' : 'C. Tin nóng Thiết bị & Bảo trì'}
                 </h3>
                 <div className="grid sm:grid-cols-2 gap-3">
                   {[
                     {
-                      tag: 'SỰ CỐ NGHIÊM TRỌNG',
+                      tag: isKo ? '중대 고장' : 'SỰ CỐ NGHIÊM TRỌNG',
                       color: 'text-[#B91C1C]',
-                      title: 'CNC-KTC-014 (KTECH) dừng do nhiệt độ vòng bi trục chính',
-                      desc: 'Dừng Line KTC-L03; đang chờ 5 bộ vòng bi 7014C từ kho MRO.',
+                      title: isKo
+                        ? 'CNC-KTC-014 (KTECH) 스핀들 베어링 과열 정지'
+                        : 'CNC-KTC-014 (KTECH) dừng do nhiệt độ vòng bi trục chính',
+                      desc: isKo
+                        ? 'KTC-L03 라인 정지; MRO 창고에서 7014C 베어링 5세트 조달 대기 중.'
+                        : 'Dừng Line KTC-L03; đang chờ 5 bộ vòng bi 7014C từ kho MRO.',
                       actionTab: 'cm',
                     },
                     {
-                      tag: 'QUÁ HẠN BẢO DƯỠNG',
+                      tag: isKo ? '보전 기한 초과' : 'QUÁ HẠN BẢO DƯỠNG',
                       color: 'text-[#B45309]',
-                      title: '3 máy tại KTECH, DAAL và HOJEONG quá hạn PM đầu tháng 12',
-                      desc: 'Cần hoàn tất PM bù trong 48 giờ để tránh lặp lỗi breakdown.',
+                      title: isKo
+                        ? 'KTECH, DAAL, HOJEONG 설비 3대 12월 초 PM 기한 초과'
+                        : '3 máy tại KTECH, DAAL và HOJEONG quá hạn PM đầu tháng 12',
+                      desc: isKo
+                        ? '반복 고장 방지를 위해 48시간 내 보충 PM 완료 필요.'
+                        : 'Cần hoàn tất PM bù trong 48 giờ để tránh lặp lỗi breakdown.',
                       actionTab: 'pm',
                     },
                     {
-                      tag: 'CHỜ PHỤ TÙNG MRO',
+                      tag: isKo ? 'MRO 부품 대기' : 'CHỜ PHỤ TÙNG MRO',
                       color: 'text-[#B45309]',
-                      title: 'Thiếu 5 bộ vòng bi 7014C & 6 van điện từ SMC 24VDC',
-                      desc: 'Đơn hàng giao nhanh dự kiến về ngày 09–10/12.',
+                      title: isKo
+                        ? '7014C 베어링 5세트 및 SMC 24VDC 전자밸브 6개 부족'
+                        : 'Thiếu 5 bộ vòng bi 7014C & 6 van điện từ SMC 24VDC',
+                      desc: isKo
+                        ? '긴급 발주분 12월 9~10일 입고 예정.'
+                        : 'Đơn hàng giao nhanh dự kiến về ngày 09–10/12.',
                       actionTab: 'mro',
                     },
                     {
-                      tag: 'ĐIỀU CHUYỂN THIẾT BỊ',
+                      tag: isKo ? '설비 이관' : 'ĐIỀU CHUYỂN THIẾT BỊ',
                       color: 'text-[#0B192C]',
-                      title: 'Điều chuyển Laser Alignment Rig từ DREAM TECH sang KTECH',
-                      desc: 'Hỗ trợ căn chỉnh Line Model mới CNC ON3 kịp tiến độ.',
+                      title: isKo
+                        ? 'DREAM TECH → KTECH 레이저 정렬 장비 긴급 이관'
+                        : 'Điều chuyển Laser Alignment Rig từ DREAM TECH sang KTECH',
+                      desc: isKo
+                        ? '신모델 CNC ON3 라인 셋업 일정 준수를 위한 정렬 지원.'
+                        : 'Hỗ trợ căn chỉnh Line Model mới CNC ON3 kịp tiến độ.',
                       actionTab: 'transfer',
                     },
                   ].map((card, i) => (
@@ -321,11 +406,17 @@ export const EqmPage: React.FC = () => {
             <div>
               <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
                 {subTab === 'setup'
-                  ? 'Tiến độ Setup thiết bị cho Line & Model mới'
-                  : 'Danh mục Thiết bị trọng yếu (Nhấp từng máy để xem Lịch sử bảo trì)'}
+                  ? isKo
+                    ? '신규 라인·모델용 설비 셋업 진행 현황'
+                    : 'Tiến độ Setup thiết bị cho Line & Model mới'
+                  : isKo
+                    ? '핵심 설비 대장 (설비 클릭 시 보전 이력 상세 조회)'
+                    : 'Danh mục Thiết bị trọng yếu (Nhấp từng máy để xem Lịch sử bảo trì)'}
               </h3>
               <p className="text-xs text-[#475569]">
-                Luồng tra cứu: Vendor → Machine → Maintenance History → Maintenance Event Detail
+                {isKo
+                  ? '조회 흐름: 벤더 → 설비 → 보전 이력 → 작업 상세'
+                  : 'Luồng tra cứu: Vendor → Machine → Maintenance History → Maintenance Event Detail'}
               </p>
             </div>
           </div>
@@ -333,14 +424,14 @@ export const EqmPage: React.FC = () => {
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                  <th className="py-2 px-3 text-left">Mã máy</th>
-                  <th className="py-2 px-3 text-left">Tên thiết bị</th>
-                  <th className="py-2 px-3 text-left">Vendor / Line</th>
-                  <th className="py-2 px-3 text-left">Loại</th>
-                  <th className="py-2 px-3 text-right">Availability</th>
-                  <th className="py-2 px-3 text-left">Lịch PM kế tiếp</th>
-                  <th className="py-2 px-3 text-left">Trạng thái</th>
-                  <th className="py-2 px-3 text-right">Chi tiết</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '설비 코드' : 'Mã máy'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '설비명' : 'Tên thiết bị'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더 / 라인' : 'Vendor / Line'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '구분' : 'Loại'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '가용률' : 'Availability'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '차기 PM 일정' : 'Lịch PM kế tiếp'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '상세' : 'Chi tiết'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
@@ -369,7 +460,7 @@ export const EqmPage: React.FC = () => {
                               : 'text-[#15803D]'
                         }
                       >
-                        ({eq.pmStatus})
+                        ({trPmStatus(eq.pmStatus)})
                       </span>
                     </td>
                     <td className="py-2.5 px-3">
@@ -382,7 +473,7 @@ export const EqmPage: React.FC = () => {
                               : 'bg-[#FEF3C7] text-[#B45309]'
                         }`}
                       >
-                        {eq.status}
+                        {trEqStatus(eq.status)}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-right">
@@ -402,26 +493,30 @@ export const EqmPage: React.FC = () => {
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
             <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
               {subTab === 'pm'
-                ? 'D. Lịch Bảo dưỡng Phòng ngừa (Preventive Maintenance)'
-                : 'E. Quản lý Sửa chữa Sự cố (Corrective Maintenance)'}
+                ? isKo
+                  ? 'D. 예방보전 일정 (Preventive Maintenance)'
+                  : 'D. Lịch Bảo dưỡng Phòng ngừa (Preventive Maintenance)'
+                : isKo
+                  ? 'E. 사후보전 및 고장 수리 관리 (Corrective Maintenance)'
+                  : 'E. Quản lý Sửa chữa Sự cố (Corrective Maintenance)'}
             </h3>
             <span className="text-xs font-mono-data text-[#475569]">
-              Nhấp từng sự kiện để cập nhật hoặc xem chi tiết
+              {isKo ? '각 항목 클릭 시 상세 조회 및 상태 변경' : 'Nhấp từng sự kiện để cập nhật hoặc xem chi tiết'}
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                  <th className="py-2 px-3 text-left">Event ID</th>
-                  <th className="py-2 px-3 text-left">Machine ID</th>
-                  <th className="py-2 px-3 text-left">Vendor</th>
-                  <th className="py-2 px-3 text-left">Mô tả sự cố / hạng mục</th>
-                  <th className="py-2 px-3 text-left">Nguyên nhân gốc</th>
-                  <th className="py-2 px-3 text-left">Kỹ thuật viên</th>
-                  <th className="py-2 px-3 text-left">Bắt đầu / Kết thúc</th>
-                  <th className="py-2 px-3 text-left">Trạng thái</th>
-                  <th className="py-2 px-3 text-right">Thao tác</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '이벤트 ID' : 'Event ID'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '설비 코드' : 'Machine ID'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '내용 / 작업 항목' : 'Mô tả sự cố / hạng mục'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '근본 원인' : 'Nguyên nhân gốc'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '담당 엔지니어' : 'Kỹ thuật viên'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '시작 / 종료' : 'Bắt đầu / Kết thúc'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '작업' : 'Thao tác'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
@@ -453,7 +548,7 @@ export const EqmPage: React.FC = () => {
                                 : 'bg-[#FEF3C7] text-[#B45309]'
                           }`}
                         >
-                          {ev.repairStatus}
+                          {trRepairStatus(ev.repairStatus)}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
@@ -469,7 +564,7 @@ export const EqmPage: React.FC = () => {
                             className="inline-flex items-center gap-1 px-2 py-1 bg-[#15803D] text-white text-[11px] font-semibold hover:bg-[#166534] cursor-pointer"
                           >
                             <CheckCircle2 className="w-3 h-3" />
-                            Hoàn tất
+                            {isKo ? '완료' : 'Hoàn tất'}
                           </button>
                         )}
                       </td>
@@ -486,20 +581,22 @@ export const EqmPage: React.FC = () => {
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8]">
             <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
-              F. Quản lý Vật tư Dự phòng & Phụ tùng Thay thế (MRO Management)
+              {isKo
+                ? 'F. 예비품 및 교체 부품 관리 (MRO Management)'
+                : 'F. Quản lý Vật tư Dự phòng & Phụ tùng Thay thế (MRO Management)'}
             </h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                  <th className="py-2 px-3 text-left">Mã phụ tùng</th>
-                  <th className="py-2 px-3 text-left">Tên phụ tùng</th>
-                  <th className="py-2 px-3 text-left">Vendor</th>
-                  <th className="py-2 px-3 text-right">Cần</th>
-                  <th className="py-2 px-3 text-right">Tồn kho</th>
-                  <th className="py-2 px-3 text-right">Thiếu</th>
-                  <th className="py-2 px-3 text-left">Trạng thái mua</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '부품 코드' : 'Mã phụ tùng'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '부품명' : 'Tên phụ tùng'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '소요량' : 'Cần'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '재고' : 'Tồn kho'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '부족' : 'Thiếu'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '구매 상태' : 'Trạng thái mua'}</th>
                   <th className="py-2 px-3 text-left">ETA</th>
                 </tr>
               </thead>
@@ -530,10 +627,10 @@ export const EqmPage: React.FC = () => {
                         }
                         className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer"
                       >
-                        <option value="In Stock">In Stock</option>
-                        <option value="PO Issued">PO Issued</option>
-                        <option value="In Transit">In Transit</option>
-                        <option value="Urgent Reorder">Urgent Reorder</option>
+                        <option value="In Stock">{isKo ? '재고 보유 (In Stock)' : 'In Stock'}</option>
+                        <option value="PO Issued">{isKo ? '발주 완료 (PO Issued)' : 'PO Issued'}</option>
+                        <option value="In Transit">{isKo ? '운송 중 (In Transit)' : 'In Transit'}</option>
+                        <option value="Urgent Reorder">{isKo ? '긴급 재발주 (Urgent Reorder)' : 'Urgent Reorder'}</option>
                       </select>
                     </td>
                     <td className="py-2.5 px-3 font-mono-data">{part.etaDate}</td>
@@ -550,7 +647,9 @@ export const EqmPage: React.FC = () => {
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
             <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
-              G. Điều chuyển Thiết bị giữa các Nhà máy / Vendor
+              {isKo
+                ? 'G. 공장 및 벤더 간 설비 이관 현황'
+                : 'G. Điều chuyển Thiết bị giữa các Nhà máy / Vendor'}
             </h3>
             {currentUser.canCreate && (
               <button
@@ -561,7 +660,9 @@ export const EqmPage: React.FC = () => {
                     machineName: 'Brother Speedio S500X1',
                     fromVendor: 'KHV',
                     toVendor: 'KTECH',
-                    reason: 'Bù công suất Line CNC ON3 trong thời gian thay vòng bi',
+                    reason: isKo
+                      ? '베어링 교체 기간 중 CNC ON3 라인 생산능력 보전'
+                      : 'Bù công suất Line CNC ON3 trong thời gian thay vòng bi',
                     transferDate: '2026-12-09',
                     status: 'Approved',
                   })
@@ -569,7 +670,7 @@ export const EqmPage: React.FC = () => {
                 className="inline-flex items-center gap-1 px-3 py-1 bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#1E3A5F] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Tạo lệnh điều chuyển mẫu
+                {isKo ? '샘플 이관 지시 생성' : 'Tạo lệnh điều chuyển mẫu'}
               </button>
             )}
           </div>
@@ -577,13 +678,13 @@ export const EqmPage: React.FC = () => {
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                  <th className="py-2 px-3 text-left">Transfer ID</th>
-                  <th className="py-2 px-3 text-left">Mã máy / Thiết bị</th>
-                  <th className="py-2 px-3 text-left">Từ Vendor</th>
-                  <th className="py-2 px-3 text-left">Đến Vendor</th>
-                  <th className="py-2 px-3 text-left">Lý do điều chuyển</th>
-                  <th className="py-2 px-3 text-left">Ngày dự kiến</th>
-                  <th className="py-2 px-3 text-left">Trạng thái</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '이관 ID' : 'Transfer ID'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '설비 코드 / 명칭' : 'Mã máy / Thiết bị'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '반출 벤더' : 'Từ Vendor'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '반입 벤더' : 'Đến Vendor'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '이관 사유' : 'Lý do điều chuyển'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '예정일' : 'Ngày dự kiến'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
@@ -621,7 +722,8 @@ export const EqmPage: React.FC = () => {
               <div className="flex items-center gap-2 text-sm font-bold">
                 <Wrench className="w-4 h-4" />
                 <span>
-                  Hồ sơ thiết bị: {selectedMachine.machineCode} ({selectedMachine.vendorId})
+                  {isKo ? '설비 상세 이력' : 'Hồ sơ thiết bị'}: {selectedMachine.machineCode} (
+                  {selectedMachine.vendorId})
                 </span>
               </div>
               <button type="button" onClick={() => setSelectedMachine(null)} className="cursor-pointer">
@@ -631,19 +733,19 @@ export const EqmPage: React.FC = () => {
             <div className="p-5 space-y-4 text-xs">
               <div className="bg-white border border-[#D4CCB8] p-3 grid grid-cols-2 gap-2">
                 <div>
-                  <span className="text-[#64748B]">Tên máy:</span>{' '}
+                  <span className="text-[#64748B]">{isKo ? '설비명' : 'Tên máy'}:</span>{' '}
                   <strong>{selectedMachine.name}</strong>
                 </div>
                 <div>
-                  <span className="text-[#64748B]">Line:</span>{' '}
+                  <span className="text-[#64748B]">{isKo ? '라인' : 'Line'}:</span>{' '}
                   <strong className="font-mono-data">{selectedMachine.lineCode}</strong>
                 </div>
                 <div>
-                  <span className="text-[#64748B]">Serial:</span>{' '}
+                  <span className="text-[#64748B]">{isKo ? '시리얼' : 'Serial'}:</span>{' '}
                   <strong className="font-mono-data">{selectedMachine.serialNumber}</strong>
                 </div>
                 <div>
-                  <span className="text-[#64748B]">Availability / Util:</span>{' '}
+                  <span className="text-[#64748B]">{isKo ? '가용/가동률' : 'Availability / Util'}:</span>{' '}
                   <strong className="font-mono-data">
                     {selectedMachine.availabilityPct}% / {selectedMachine.utilizationPct}%
                   </strong>
@@ -651,7 +753,7 @@ export const EqmPage: React.FC = () => {
               </div>
               <div>
                 <h4 className="font-bold uppercase tracking-wider text-[#475569] mb-2">
-                  Lịch sử bảo trì & sửa chữa
+                  {isKo ? '보전 및 수리 이력' : 'Lịch sử bảo trì & sửa chữa'}
                 </h4>
                 <div className="space-y-2">
                   {maintenanceEvents
@@ -667,18 +769,18 @@ export const EqmPage: React.FC = () => {
                           <span className="font-mono-data">
                             {ev.id} ({ev.type})
                           </span>
-                          <span>{ev.repairStatus}</span>
+                          <span>{trRepairStatus(ev.repairStatus)}</span>
                         </div>
                         <div className="mt-1 text-[#14181F]">{ev.description}</div>
                         <div className="mt-1 text-[#64748B]">
-                          KTV: {ev.technician} · Downtime: {ev.downtimeHours}h
+                          {isKo ? '담당' : 'KTV'}: {ev.technician} · Downtime: {ev.downtimeHours}h
                         </div>
                       </button>
                     ))}
                   {maintenanceEvents.filter((ev) => ev.machineId === selectedMachine.id).length ===
                     0 && (
                     <div className="bg-white border border-[#D4CCB8] p-3 text-[#64748B]">
-                      Chưa ghi nhận sự cố bất thường trong kỳ.
+                      {isKo ? '해당 기간 내 특이 고장 이력이 없습니다.' : 'Chưa ghi nhận sự cố bất thường trong kỳ.'}
                     </div>
                   )}
                 </div>
@@ -700,7 +802,7 @@ export const EqmPage: React.FC = () => {
           >
             <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
               <span className="text-sm font-bold font-mono-data">
-                Chi tiết sự kiện {selectedEvent.id} · {selectedEvent.machineCode}
+                {isKo ? '작업 상세' : 'Chi tiết sự kiện'} {selectedEvent.id} · {selectedEvent.machineCode}
               </span>
               <button type="button" onClick={() => setSelectedEvent(null)} className="cursor-pointer">
                 <X className="w-4 h-4" />
@@ -709,23 +811,24 @@ export const EqmPage: React.FC = () => {
             <div className="p-5 space-y-3 text-xs">
               <div className="bg-white border border-[#D4CCB8] p-3 space-y-1.5">
                 <div>
-                  <strong>Vendor:</strong> {selectedEvent.vendorId}
+                  <strong>{isKo ? '벤더' : 'Vendor'}:</strong> {selectedEvent.vendorId}
                 </div>
                 <div>
-                  <strong>Mô tả:</strong> {selectedEvent.description}
+                  <strong>{isKo ? '내용' : 'Mô tả'}:</strong> {selectedEvent.description}
                 </div>
                 <div>
-                  <strong>Nguyên nhân gốc:</strong> {selectedEvent.rootCause}
+                  <strong>{isKo ? '근본 원인' : 'Nguyên nhân gốc'}:</strong> {selectedEvent.rootCause}
                 </div>
                 <div>
-                  <strong>Kỹ thuật viên:</strong> {selectedEvent.technician}
+                  <strong>{isKo ? '담당 엔지니어' : 'Kỹ thuật viên'}:</strong> {selectedEvent.technician}
                 </div>
                 <div>
-                  <strong>Thời gian:</strong> {selectedEvent.startTime} → {selectedEvent.endTime} (
-                  {selectedEvent.downtimeHours} giờ)
+                  <strong>{isKo ? '소요 시간' : 'Thời gian'}:</strong> {selectedEvent.startTime} →{' '}
+                  {selectedEvent.endTime} ({selectedEvent.downtimeHours} {isKo ? '시간' : 'giờ'})
                 </div>
                 <div>
-                  <strong>Trạng thái hiện tại:</strong> {selectedEvent.repairStatus}
+                  <strong>{isKo ? '현재 상태' : 'Trạng thái hiện tại'}:</strong>{' '}
+                  {trRepairStatus(selectedEvent.repairStatus)}
                 </div>
               </div>
             </div>
@@ -745,14 +848,16 @@ export const EqmPage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#B91C1C] text-white px-5 py-3 flex items-center justify-between">
-              <span className="text-sm font-bold">Ghi nhận sự cố thiết bị (Corrective Maintenance)</span>
+              <span className="text-sm font-bold">
+                {isKo ? '설비 고장 접수 (Corrective Maintenance)' : 'Ghi nhận sự cố thiết bị (Corrective Maintenance)'}
+              </span>
               <button type="button" onClick={() => setShowNewCmModal(false)} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-5 space-y-3 text-xs">
               <div>
-                <label className="block font-bold mb-1">Thiết bị</label>
+                <label className="block font-bold mb-1">{isKo ? '대상 설비' : 'Thiết bị'}</label>
                 <select
                   value={newCmMachineId}
                   onChange={(e) => setNewCmMachineId(e.target.value)}
@@ -766,28 +871,28 @@ export const EqmPage: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block font-bold mb-1">Mô tả lỗi / Breakdown</label>
+                <label className="block font-bold mb-1">{isKo ? '고장 / 정지 내용' : 'Mô tả lỗi / Breakdown'}</label>
                 <textarea
                   required
                   rows={2}
                   value={newCmDesc}
                   onChange={(e) => setNewCmDesc(e.target.value)}
-                  placeholder="Ví dụ: Lỗi cảm biến trục Z dừng máy..."
+                  placeholder={isKo ? '예: Z축 센서 이상으로 설비 정지...' : 'Ví dụ: Lỗi cảm biến trục Z dừng máy...'}
                   className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">Nguyên nhân dự kiến</label>
+                <label className="block font-bold mb-1">{isKo ? '추정 원인' : 'Nguyên nhân dự kiến'}</label>
                 <input
                   type="text"
                   value={newCmCause}
                   onChange={(e) => setNewCmCause(e.target.value)}
-                  placeholder="Kiểm tra cảm biến hoặc dây tín hiệu"
+                  placeholder={isKo ? '센서 및 신호 배선 점검 필요' : 'Kiểm tra cảm biến hoặc dây tín hiệu'}
                   className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">Kỹ thuật viên xử lý</label>
+                <label className="block font-bold mb-1">{isKo ? '담당 엔지니어' : 'Kỹ thuật viên xử lý'}</label>
                 <input
                   type="text"
                   value={newCmTech}
@@ -801,13 +906,13 @@ export const EqmPage: React.FC = () => {
                   onClick={() => setShowNewCmModal(false)}
                   className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
                 >
-                  Hủy
+                  {isKo ? '취소' : 'Hủy'}
                 </button>
                 <button
                   type="submit"
                   className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
                 >
-                  Lưu phiếu CM
+                  {isKo ? 'CM 티켓 저장' : 'Lưu phiếu CM'}
                 </button>
               </div>
             </div>

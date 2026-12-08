@@ -19,16 +19,6 @@ import {
 } from '../components/EditorialPrimitives';
 import { VendorId } from '../types/platform';
 
-const MATERIAL_TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'demand', label: 'Material Demand' },
-  { id: 'inventory', label: 'Inventory' },
-  { id: 'shortage', label: 'Shortage' },
-  { id: 'purchasing', label: 'Purchasing' },
-  { id: 'delivery', label: 'Delivery' },
-  { id: 'reports', label: 'Reports' },
-];
-
 export const MaterialPage: React.FC = () => {
   const {
     vendors,
@@ -38,7 +28,20 @@ export const MaterialPage: React.FC = () => {
     addMaterial,
     setActivePage,
     currentUser,
+    language,
   } = usePlatform();
+
+  const isKo = language === 'ko';
+
+  const MATERIAL_TABS = [
+    { id: 'overview', label: isKo ? '개요 (Overview)' : 'Overview' },
+    { id: 'demand', label: isKo ? '자재 소요량' : 'Material Demand' },
+    { id: 'inventory', label: isKo ? '재고 현황' : 'Inventory' },
+    { id: 'shortage', label: isKo ? '부족 자재' : 'Shortage' },
+    { id: 'purchasing', label: isKo ? '구매 발주' : 'Purchasing' },
+    { id: 'delivery', label: isKo ? '납품 추적' : 'Delivery' },
+    { id: 'reports', label: isKo ? '보고서' : 'Reports' },
+  ];
 
   const [subTab, setSubTab] = useState('overview');
   const [showAddMat, setShowAddMat] = useState(false);
@@ -88,9 +91,13 @@ export const MaterialPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <DepartmentHeader
-        editionTitle="MATERIAL – QUẢN LÝ VẬT TƯ"
-        headline="MATERIAL INTELLIGENCE – TÌNH TRẠNG VẬT TƯ"
-        subtitle="Theo dõi nhu cầu vật tư, tồn kho an toàn, cảnh báo thiếu hụt linh kiện và tiến độ giao hàng PO across 7 Vendors."
+        editionTitle={isKo ? 'MATERIAL – 자재 관리' : 'MATERIAL – QUẢN LÝ VẬT TƯ'}
+        headline={isKo ? 'MATERIAL INTELLIGENCE – 그룹 자재 현황' : 'MATERIAL INTELLIGENCE – TÌNH TRẠNG VẬT TƯ'}
+        subtitle={
+          isKo
+            ? '7개 벤더의 자재 소요량, 안전 재고, 부품 부족 경보 및 PO 납품 진행 현황을 추적합니다.'
+            : 'Theo dõi nhu cầu vật tư, tồn kho an toàn, cảnh báo thiếu hụt linh kiện và tiến độ giao hàng PO across 7 Vendors.'
+        }
         subTabs={MATERIAL_TABS}
         activeSubTab={subTab}
         onSubTabChange={(t) => {
@@ -105,18 +112,26 @@ export const MaterialPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#1E3A5F] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Thêm mã vật tư
+              {isKo ? '자재 코드 추가' : 'Thêm mã vật tư'}
             </button>
           )
         }
       />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <KpiEditorialBox label="Tổng nhu cầu (Demand)" value={totalDemand.toLocaleString()} />
-        <KpiEditorialBox label="Sẵn có (Available)" value={totalAvail.toLocaleString()} tone="good" />
-        <KpiEditorialBox label="Thiếu hụt (Shortage)" value={totalShortage.toLocaleString()} tone={totalShortage > 0 ? 'risk' : 'good'} />
-        <KpiEditorialBox label="PO chờ duyệt" value={pendingPoCount} tone="warn" />
-        <KpiEditorialBox label="Giao hàng trễ" value={delayedCount} tone={delayedCount > 0 ? 'risk' : 'good'} />
+        <KpiEditorialBox label={isKo ? '총 소요량 (Demand)' : 'Tổng nhu cầu (Demand)'} value={totalDemand.toLocaleString()} />
+        <KpiEditorialBox label={isKo ? '가용 재고 (Available)' : 'Sẵn có (Available)'} value={totalAvail.toLocaleString()} tone="good" />
+        <KpiEditorialBox
+          label={isKo ? '부족 수량 (Shortage)' : 'Thiếu hụt (Shortage)'}
+          value={totalShortage.toLocaleString()}
+          tone={totalShortage > 0 ? 'risk' : 'good'}
+        />
+        <KpiEditorialBox label={isKo ? '승인 대기 PO' : 'PO chờ duyệt'} value={pendingPoCount} tone="warn" />
+        <KpiEditorialBox
+          label={isKo ? '납품 지연' : 'Giao hàng trễ'}
+          value={delayedCount}
+          tone={delayedCount > 0 ? 'risk' : 'good'}
+        />
       </div>
 
       {subTab === 'overview' && (
@@ -124,20 +139,27 @@ export const MaterialPage: React.FC = () => {
           <div className="lg:col-span-5 space-y-4">
             <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
               <span className="inline-block bg-[#B91C1C] text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
-                CẢNH BÁO CHUỖI CUNG ỨNG
+                {isKo ? '공급망 경보' : 'CẢNH BÁO CHUỖI CUNG ỨNG'}
               </span>
               <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
-                KTECH thiếu 16,000 IC nguồn PMIC-982; Kho KHV hỗ trợ điều phối khẩn 5,000 pcs
+                {isKo
+                  ? 'KTECH 전원 IC PMIC-982 16,000개 부족; KHV 창고 5,000개 긴급 지원'
+                  : 'KTECH thiếu 16,000 IC nguồn PMIC-982; Kho KHV hỗ trợ điều phối khẩn 5,000 pcs'}
               </h2>
               <EditorialImage
                 src={IMAGE_ASSETS.materialWarehouse}
-                alt="Kho linh kiện điện tử và xe đẩy cấp phát vật tư cho chuyền sản xuất"
-                caption="Kiểm kê cuộn linh kiện SMD và cấp phát kit vật tư tại kho trung tâm (DEMO DATA)"
+                alt={isKo ? 'SMD 전자부품 자동화 자재 창고' : 'Kho linh kiện điện tử tự động và băng chuyền SMD'}
+                caption={
+                  isKo
+                    ? '중앙 자재 창고 SMD 릴 보관 및 자동 피킹 시스템 (DEMO DATA)'
+                    : 'Kiểm kê cuộn linh kiện SMD và cấp phát kit vật tư tại kho trung tâm (DEMO DATA)'
+                }
                 className="w-full h-44 object-cover"
               />
               <p className="text-xs text-[#475569] leading-relaxed">
-                5/7 Vendor duy trì tỷ lệ sẵn sàng vật tư trên 84%. Lô IC nguồn từ Semicon Asia bị chậm
-                chứng từ thông quan 48 giờ; hàng dự kiến về kho KTECH sáng 11/12.
+                {isKo
+                  ? '7개 중 5개 벤더가 자재 준비율 84% 이상을 유지하고 있습니다. Semicon Asia의 전원 IC 선적분은 통관 서류 보완으로 48시간 지연되어 12월 11일 오전 KTECH 입고 예정입니다.'
+                  : '5/7 Vendor duy trì tỷ lệ sẵn sàng vật tư trên 84%. Lô IC nguồn từ Semicon Asia bị chậm chứng từ thông quan 48 giờ; hàng dự kiến về kho KTECH sáng 11/12.'}
               </p>
             </div>
           </div>
@@ -145,7 +167,7 @@ export const MaterialPage: React.FC = () => {
           <div className="lg:col-span-7 space-y-4">
             <div className="bg-white border border-[#D4CCB8] p-4">
               <div className="text-xs font-bold uppercase tracking-wider text-[#14181F] mb-2">
-                Mức độ sẵn sàng Vật tư theo Vendor (%)
+                {isKo ? '벤더별 자재 준비율 (%)' : 'Mức độ sẵn sàng Vật tư theo Vendor (%)'}
               </div>
               <div className="h-52">
                 <ResponsiveContainer width="100%" height="100%">
@@ -154,7 +176,7 @@ export const MaterialPage: React.FC = () => {
                     <XAxis dataKey="vendor" tick={{ fontSize: 11 }} />
                     <YAxis domain={[50, 100]} tick={{ fontSize: 11 }} />
                     <Tooltip />
-                    <Bar dataKey="readiness" name="Sẵn sàng (%)">
+                    <Bar dataKey="readiness" name={isKo ? '준비율 (%)' : 'Sẵn sàng (%)'}>
                       {readinessData.map((entry) => (
                         <Cell
                           key={entry.vendor}
@@ -180,22 +202,24 @@ export const MaterialPage: React.FC = () => {
       <div className="bg-white border border-[#D4CCB8]">
         <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
           <h3 className="font-serif-editorial text-base font-bold">
-            Bảng theo dõi Nhu cầu, Tồn kho & Tiến độ Giao hàng Vật tư
+            {isKo
+              ? '자재 소요량, 재고 및 납품 일정 관리 대장'
+              : 'Bảng theo dõi Nhu cầu, Tồn kho & Tiến độ Giao hàng Vật tư'}
           </h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                <th className="py-2 px-3 text-left">Mã vật tư</th>
-                <th className="py-2 px-3 text-left">Tên linh kiện / vật tư</th>
-                <th className="py-2 px-3 text-left">Vendor</th>
-                <th className="py-2 px-3 text-right">Nhu cầu</th>
-                <th className="py-2 px-3 text-right">Tồn kho</th>
-                <th className="py-2 px-3 text-right">Thiếu hụt</th>
-                <th className="py-2 px-3 text-left">Nhà cung cấp</th>
-                <th className="py-2 px-3 text-left">Trạng thái PO</th>
-                <th className="py-2 px-3 text-left">Ngày giao</th>
+                <th className="py-2 px-3 text-left">{isKo ? '자재 코드' : 'Mã vật tư'}</th>
+                <th className="py-2 px-3 text-left">{isKo ? '부품 / 자재명' : 'Tên linh kiện / vật tư'}</th>
+                <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                <th className="py-2 px-3 text-right">{isKo ? '소요량' : 'Nhu cầu'}</th>
+                <th className="py-2 px-3 text-right">{isKo ? '가용 재고' : 'Tồn kho'}</th>
+                <th className="py-2 px-3 text-right">{isKo ? '부족 수량' : 'Thiếu hụt'}</th>
+                <th className="py-2 px-3 text-left">{isKo ? '공급사' : 'Nhà cung cấp'}</th>
+                <th className="py-2 px-3 text-left">{isKo ? 'PO 상태' : 'Trạng thái PO'}</th>
+                <th className="py-2 px-3 text-left">{isKo ? '입고 예정일' : 'Ngày giao'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5DEC9]">
@@ -240,10 +264,10 @@ export const MaterialPage: React.FC = () => {
                               : 'bg-[#FAF7F0]'
                         }`}
                       >
-                        <option value="Sufficient">Sufficient</option>
-                        <option value="PO Pending">PO Pending</option>
-                        <option value="PO Approved">PO Approved</option>
-                        <option value="Delayed">Delayed</option>
+                        <option value="Sufficient">{isKo ? '충분 (Sufficient)' : 'Sufficient'}</option>
+                        <option value="PO Pending">{isKo ? 'PO 대기 (PO Pending)' : 'PO Pending'}</option>
+                        <option value="PO Approved">{isKo ? 'PO 승인 (PO Approved)' : 'PO Approved'}</option>
+                        <option value="Delayed">{isKo ? '지연 (Delayed)' : 'Delayed'}</option>
                       </select>
                     </td>
                     <td className="py-2.5 px-3 font-mono-data">{m.deliveryDate}</td>
@@ -265,7 +289,9 @@ export const MaterialPage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
-              <span className="text-sm font-bold">Thêm mã vật tư cần theo dõi</span>
+              <span className="text-sm font-bold">
+                {isKo ? '추적 자재 품목 추가' : 'Thêm mã vật tư cần theo dõi'}
+              </span>
               <button type="button" onClick={() => setShowAddMat(false)} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
@@ -273,7 +299,7 @@ export const MaterialPage: React.FC = () => {
             <div className="p-5 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold mb-1">Mã vật tư</label>
+                  <label className="block font-bold mb-1">{isKo ? '자재 코드' : 'Mã vật tư'}</label>
                   <input
                     required
                     type="text"
@@ -284,7 +310,7 @@ export const MaterialPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Vendor</label>
+                  <label className="block font-bold mb-1">{isKo ? '벤더' : 'Vendor'}</label>
                   <select
                     value={matVendor}
                     onChange={(e) => setMatVendor(e.target.value as VendorId)}
@@ -299,19 +325,19 @@ export const MaterialPage: React.FC = () => {
                 </div>
               </div>
               <div>
-                <label className="block font-bold mb-1">Tên vật tư</label>
+                <label className="block font-bold mb-1">{isKo ? '자재명' : 'Tên vật tư'}</label>
                 <input
                   required
                   type="text"
                   value={matName}
                   onChange={(e) => setMatName(e.target.value)}
-                  placeholder="Cổng kết nối Type-C 16 pin"
+                  placeholder={isKo ? 'Type-C 16핀 커넥터' : 'Cổng kết nối Type-C 16 pin'}
                   className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold mb-1">Nhu cầu</label>
+                  <label className="block font-bold mb-1">{isKo ? '소요량' : 'Nhu cầu'}</label>
                   <input
                     type="number"
                     value={matDemand}
@@ -320,7 +346,7 @@ export const MaterialPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Tồn kho hiện có</label>
+                  <label className="block font-bold mb-1">{isKo ? '보유 재고' : 'Tồn kho hiện có'}</label>
                   <input
                     type="number"
                     value={matAvail}
@@ -330,7 +356,7 @@ export const MaterialPage: React.FC = () => {
                 </div>
               </div>
               <div>
-                <label className="block font-bold mb-1">Nhà cung cấp</label>
+                <label className="block font-bold mb-1">{isKo ? '공급사' : 'Nhà cung cấp'}</label>
                 <input
                   type="text"
                   value={matSupplier}
@@ -344,13 +370,13 @@ export const MaterialPage: React.FC = () => {
                   onClick={() => setShowAddMat(false)}
                   className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
                 >
-                  Hủy
+                  {isKo ? '취소' : 'Hủy'}
                 </button>
                 <button
                   type="submit"
                   className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
                 >
-                  Lưu vật tư
+                  {isKo ? '자재 저장' : 'Lưu vật tư'}
                 </button>
               </div>
             </div>

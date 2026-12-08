@@ -1,3 +1,5 @@
+export type Language = 'vi' | 'ko';
+
 export type VendorId =
   | 'KHV'
   | 'DAAL'

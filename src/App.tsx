@@ -25,11 +25,12 @@ import { AiAdvisorPage } from './pages/AiAdvisorPage';
 import { ReportsPage } from './pages/ReportsPage';
 
 const WorkspaceShell: React.FC = () => {
-  const { activePage, setActivePage } = usePlatform();
+  const { activePage, setActivePage, language } = usePlatform();
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const isKo = language === 'ko';
 
   const renderPage = () => {
     switch (activePage) {
@@ -76,7 +77,9 @@ const WorkspaceShell: React.FC = () => {
       <footer className="no-print max-w-[1440px] w-full mx-auto px-4 pb-6 pt-1 text-[11px] text-[#475569] flex flex-wrap items-center justify-between gap-2">
         <div>
           <strong className="font-serif-editorial text-[#14181F]">VENDOR 360° – VENDOR DAILY</strong> ·
-          Outsourcing Group Vietnam · Dữ liệu hiển thị là <strong>DEMO DATA</strong>
+          Outsourcing Group Vietnam ·{' '}
+          {isKo ? '표시 데이터는 ' : 'Dữ liệu hiển thị là '}
+          <strong>DEMO DATA</strong>
         </div>
         <div className="flex items-center gap-4">
           <button
@@ -84,14 +87,14 @@ const WorkspaceShell: React.FC = () => {
             onClick={() => setActivePage('vendor-daily')}
             className="hover:text-[#14181F] underline cursor-pointer"
           >
-            Trang nhất
+            {isKo ? '메인 뉴스' : 'Trang nhất'}
           </button>
           <button
             type="button"
             onClick={() => setActivePage('reports')}
             className="hover:text-[#14181F] underline cursor-pointer"
           >
-            Báo cáo điều hành
+            {isKo ? '경영 보고서' : 'Báo cáo điều hành'}
           </button>
           <button
             type="button"

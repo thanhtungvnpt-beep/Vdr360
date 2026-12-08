@@ -29,16 +29,6 @@ import {
 } from '../components/EditorialPrimitives';
 import { SeverityLevel, VendorId } from '../types/platform';
 
-const QUALITY_TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'ncr', label: 'Defect & NCR' },
-  { id: 'trend', label: 'Quality Trend' },
-  { id: 'iso', label: 'ISO & Compliance' },
-  { id: 'capa', label: 'CAPA' },
-  { id: 'audit', label: 'Audit' },
-  { id: 'reports', label: 'Reports' },
-];
-
 export const QualityPage: React.FC = () => {
   const {
     vendors,
@@ -52,7 +42,20 @@ export const QualityPage: React.FC = () => {
     updateCapa,
     setActivePage,
     currentUser,
+    language,
   } = usePlatform();
+
+  const isKo = language === 'ko';
+
+  const QUALITY_TABS = [
+    { id: 'overview', label: isKo ? '개요 (Overview)' : 'Overview' },
+    { id: 'ncr', label: isKo ? '불량 및 NCR' : 'Defect & NCR' },
+    { id: 'trend', label: isKo ? '품질 추이' : 'Quality Trend' },
+    { id: 'iso', label: isKo ? 'ISO 및 준수' : 'ISO & Compliance' },
+    { id: 'capa', label: 'CAPA' },
+    { id: 'audit', label: isKo ? '감사 (Audit)' : 'Audit' },
+    { id: 'reports', label: isKo ? '보고서' : 'Reports' },
+  ];
 
   const [subTab, setSubTab] = useState('overview');
   const [showNewNcr, setShowNewNcr] = useState(false);
@@ -104,9 +107,14 @@ export const QualityPage: React.FC = () => {
       ppm: v.ppm,
     }));
 
+  const weeklyTrend = WEEKLY_HEALTH_TREND.map((w) => ({
+    ...w,
+    week: isKo && w.week === 'Tuần này' ? '금주' : w.week,
+  }));
+
   const isoPieData = [
-    { name: 'Tuân thủ', value: 98, color: '#16A34A' },
-    { name: 'Cần khắc phục', value: 2, color: '#E2E8F0' },
+    { name: isKo ? '준수' : 'Tuân thủ', value: 98, color: '#16A34A' },
+    { name: isKo ? '개선 필요' : 'Cần khắc phục', value: 2, color: '#E2E8F0' },
   ];
 
   const handleAddNcr = (e: React.FormEvent) => {
@@ -118,8 +126,8 @@ export const QualityPage: React.FC = () => {
       defectType: ncrDefect.trim(),
       defectQty: ncrQty,
       severity: ncrSeverity,
-      rootCause: ncrCause.trim() || 'Đang phân tích 5-Why',
-      correctiveAction: ncrAction.trim() || 'Khoanh vùng & sàng lọc lô hàng',
+      rootCause: ncrCause.trim() || (isKo ? '5-Why 원인 분석 중' : 'Đang phân tích 5-Why'),
+      correctiveAction: ncrAction.trim() || (isKo ? '로트 격리 및 전수 선별' : 'Khoanh vùng & sàng lọc lô hàng'),
       owner: currentUser.name,
       deadline: '2026-12-12',
       status: 'Open',
@@ -133,9 +141,13 @@ export const QualityPage: React.FC = () => {
   return (
     <div className="space-y-5">
       <DepartmentHeader
-        editionTitle="QUALITY MANAGEMENT"
-        headline="QUALITY WATCH – CHẤT LƯỢNG TOÀN GROUP"
-        subtitle="Giám sát tỷ lệ lỗi (PPM), báo cáo NCR, tiến độ khắc phục CAPA và mức độ tuân thủ chuẩn ISO across 7 Vendors."
+        editionTitle={isKo ? 'QUALITY – 품질 관리' : 'QUALITY MANAGEMENT'}
+        headline={isKo ? 'QUALITY WATCH – 그룹 전체 품질 현황' : 'QUALITY WATCH – CHẤT LƯỢNG TOÀN GROUP'}
+        subtitle={
+          isKo
+            ? '7개 벤더의 불량률(PPM), NCR 부적합 보고서, CAPA 시정조치 진행률 및 ISO 인증 준수 현황을 모니터링합니다.'
+            : 'Giám sát tỷ lệ lỗi (PPM), báo cáo NCR, tiến độ khắc phục CAPA và mức độ tuân thủ chuẩn ISO across 7 Vendors.'
+        }
         subTabs={QUALITY_TABS}
         activeSubTab={subTab}
         onSubTabChange={(t) => {
@@ -150,7 +162,7 @@ export const QualityPage: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Lập phiếu NCR
+              {isKo ? 'NCR 등록' : 'Lập phiếu NCR'}
             </button>
           )
         }
@@ -158,16 +170,16 @@ export const QualityPage: React.FC = () => {
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <KpiEditorialBox
-          label="Tỷ lệ lỗi (Defect Rate)"
+          label={isKo ? '불량률 (Defect Rate)' : 'Tỷ lệ lỗi (Defect Rate)'}
           value={`${avgDefectRate}%`}
           tone={Number(avgDefectRate) <= 1.0 ? 'good' : 'risk'}
-          sublabel="Mục tiêu ≤ 1.00%"
+          sublabel={isKo ? '목표 ≤ 1.00%' : 'Mục tiêu ≤ 1.00%'}
         />
-        <KpiEditorialBox label="PPM Trung bình" value={avgPpm.toLocaleString()} sublabel="Parts per million" />
-        <KpiEditorialBox label="NCR đang mở" value={openNcrCount} tone={openNcrCount > 2 ? 'warn' : 'good'} />
-        <KpiEditorialBox label="CAPA đang xử lý" value={openCapaCount} tone="warn" />
-        <KpiEditorialBox label="CAPA hoàn thành" value={`${completedCapaPct}%`} tone="good" />
-        <KpiEditorialBox label="Tuân thủ Audit / ISO" value="98%" tone="good" sublabel="ISO 9001/14001/45001" />
+        <KpiEditorialBox label={isKo ? '평균 PPM' : 'PPM Trung bình'} value={avgPpm.toLocaleString()} sublabel="Parts per million" />
+        <KpiEditorialBox label={isKo ? '미결 NCR' : 'NCR đang mở'} value={openNcrCount} tone={openNcrCount > 2 ? 'warn' : 'good'} />
+        <KpiEditorialBox label={isKo ? '진행 중 CAPA' : 'CAPA đang xử lý'} value={openCapaCount} tone="warn" />
+        <KpiEditorialBox label={isKo ? 'CAPA 완료율' : 'CAPA hoàn thành'} value={`${completedCapaPct}%`} tone="good" />
+        <KpiEditorialBox label={isKo ? 'Audit / ISO 준수율' : 'Tuân thủ Audit / ISO'} value="98%" tone="good" sublabel="ISO 9001/14001/45001" />
       </div>
 
       {subTab === 'overview' && (
@@ -176,20 +188,27 @@ export const QualityPage: React.FC = () => {
           <div className="lg:col-span-5 space-y-4">
             <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
               <span className="inline-block bg-[#15803D] text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
-                BẢN TIN CHẤT LƯỢNG
+                {isKo ? '품질 리포트' : 'BẢN TIN CHẤT LƯỢNG'}
               </span>
               <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
-                Chất lượng Group duy trì ổn định ở mức 0.82% (đạt mục tiêu ≤ 1.0%), KTECH cần xử lý NCR-408
+                {isKo
+                  ? '그룹 불량률 0.82%로 목표치(≤1.0%) 안정 유지; KTECH NCR-408 집중 관리 필요'
+                  : 'Chất lượng Group duy trì ổn định ở mức 0.82% (đạt mục tiêu ≤ 1.0%), KTECH cần xử lý NCR-408'}
               </h2>
               <EditorialImage
                 src={IMAGE_ASSETS.qualityLab}
-                alt="Phòng thí nghiệm kiểm tra chất lượng mạch điện tử chuẩn ISO"
-                caption="Kiểm tra ngoại quan và kích thước mẫu tại phòng QA Lab (DEMO DATA)"
+                alt={isKo ? '자동 광학 검사(AOI) 및 정밀 품질 계측 설비' : 'Hệ thống kiểm tra quang học tự động AOI và thiết bị đo lường chất lượng'}
+                caption={
+                  isKo
+                    ? '3D AOI 자동 광학 검사 및 정밀 품질 측정 라인 (DEMO DATA)'
+                    : 'Kiểm tra ngoại quan và kích thước mẫu tự động tại phòng QA Lab (DEMO DATA)'
+                }
                 className="w-full h-44 object-cover"
               />
               <p className="text-xs text-[#475569] leading-relaxed">
-                5/7 Vendor duy trì tỷ lệ lỗi dưới ngưỡng 1.0%, dẫn đầu là DREAM TECH (0.41%) và KHV
-                (0.54%). Riêng KTECH ghi nhận 1.48% do sự cố độ đảo trục chính trên Line KTC-L03.
+                {isKo
+                  ? '7개 중 5개 벤더가 불량률 1.0% 미만을 유지 중이며 DREAM TECH(0.41%)와 KHV(0.54%)가 선두입니다. KTECH는 KTC-L03 라인 스핀들 런아웃 영향으로 1.48%를 기록했습니다.'
+                  : '5/7 Vendor duy trì tỷ lệ lỗi dưới ngưỡng 1.0%, dẫn đầu là DREAM TECH (0.41%) và KHV (0.54%). Riêng KTECH ghi nhận 1.48% do sự cố độ đảo trục chính trên Line KTC-L03.'}
               </p>
             </div>
 
@@ -206,11 +225,13 @@ export const QualityPage: React.FC = () => {
                 </ResponsiveContainer>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <span className="text-base font-black font-mono-data">98%</span>
-                  <span className="text-[10px] text-[#64748B]">Tuân thủ</span>
+                  <span className="text-[10px] text-[#64748B]">{isKo ? '준수' : 'Tuân thủ'}</span>
                 </div>
               </div>
               <div className="flex-1 text-xs space-y-1.5">
-                <div className="font-bold uppercase text-[#14181F]">Chứng nhận Hệ thống ISO</div>
+                <div className="font-bold uppercase text-[#14181F]">
+                  {isKo ? 'ISO 시스템 인증 현황' : 'Chứng nhận Hệ thống ISO'}
+                </div>
                 <div className="flex items-center justify-between">
                   <span>ISO 9001:2015</span>
                   <CheckCircle2 className="w-4 h-4 text-[#15803D]" />
@@ -232,20 +253,20 @@ export const QualityPage: React.FC = () => {
             <div className="bg-white border border-[#D4CCB8]">
               <div className="px-4 py-2.5 bg-[#F2EDE1] border-b border-[#D4CCB8]">
                 <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
-                  A. Hiệu suất Chất lượng theo 7 Vendor
+                  {isKo ? 'A. 7개 벤더별 품질 성과 비교' : 'A. Hiệu suất Chất lượng theo 7 Vendor'}
                 </h3>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                      <th className="py-2 px-3 text-left">Vendor</th>
-                      <th className="py-2 px-3 text-right">Sản lượng</th>
-                      <th className="py-2 px-3 text-right">Số lỗi</th>
-                      <th className="py-2 px-3 text-right">Defect Rate</th>
+                      <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '생산량' : 'Sản lượng'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '불량 수량' : 'Số lỗi'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '불량률' : 'Defect Rate'}</th>
                       <th className="py-2 px-3 text-right">PPM</th>
-                      <th className="py-2 px-3 text-right">NCR mở</th>
-                      <th className="py-2 px-3 text-right">Đánh giá</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '미결 NCR' : 'NCR mở'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '평가' : 'Đánh giá'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5DEC9]">
@@ -270,10 +291,16 @@ export const QualityPage: React.FC = () => {
                           <td className="py-2.5 px-3 text-right font-mono-data">{vNcr}</td>
                           <td className="py-2.5 px-3 text-right font-semibold">
                             {v.defectRate <= 0.6
-                              ? 'Xuất sắc'
+                              ? isKo
+                                ? '우수'
+                                : 'Xuất sắc'
                               : v.defectRate <= 1.0
-                                ? 'Đạt chuẩn'
-                                : 'Cảnh báo'}
+                                ? isKo
+                                  ? '적합'
+                                  : 'Đạt chuẩn'
+                                : isKo
+                                  ? '경고'
+                                  : 'Cảnh báo'}
                           </td>
                         </tr>
                       );
@@ -285,11 +312,11 @@ export const QualityPage: React.FC = () => {
 
             <div className="bg-white border border-[#D4CCB8] p-4">
               <div className="text-xs font-bold uppercase tracking-wider text-[#14181F] mb-2">
-                B. Xu hướng tỷ lệ lỗi 4 tuần (%) & Xếp hạng Vendor
+                {isKo ? 'B. 4주간 불량률 추이 (%) 및 벤더 순위' : 'B. Xu hướng tỷ lệ lỗi 4 tuần (%) & Xếp hạng Vendor'}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 h-44">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={WEEKLY_HEALTH_TREND} margin={{ top: 5, right: 10, left: -24, bottom: 0 }}>
+                  <LineChart data={weeklyTrend} margin={{ top: 5, right: 10, left: -24, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
                     <XAxis dataKey="week" tick={{ fontSize: 10 }} />
                     <YAxis domain={[0.4, 1.4]} tick={{ fontSize: 10 }} />
@@ -323,7 +350,7 @@ export const QualityPage: React.FC = () => {
       {subTab === 'trend' && (
         <div className="bg-white border border-[#D4CCB8] p-5 space-y-4">
           <h3 className="font-serif-editorial text-lg font-bold">
-            Xu hướng Tỷ lệ lỗi theo Tuần & Bảng xếp hạng 7 Vendor
+            {isKo ? '주간 불량률 추이 및 7개 벤더 PPM 비교' : 'Xu hướng Tỷ lệ lỗi theo Tuần & Bảng xếp hạng 7 Vendor'}
           </h3>
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
@@ -348,7 +375,7 @@ export const QualityPage: React.FC = () => {
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
             <h3 className="font-serif-editorial text-base font-bold">
-              D. Quản lý Báo cáo Sự không phù hợp (NCR Management)
+              {isKo ? 'D. 부적합 보고서 관리 (NCR Management)' : 'D. Quản lý Báo cáo Sự không phù hợp (NCR Management)'}
             </h3>
           </div>
           <div className="overflow-x-auto">
@@ -356,14 +383,14 @@ export const QualityPage: React.FC = () => {
               <thead>
                 <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
                   <th className="py-2 px-3 text-left">NCR ID</th>
-                  <th className="py-2 px-3 text-left">Vendor / Line</th>
-                  <th className="py-2 px-3 text-left">Loại lỗi</th>
-                  <th className="py-2 px-3 text-left">Mức độ</th>
-                  <th className="py-2 px-3 text-left">Nguyên nhân gốc</th>
-                  <th className="py-2 px-3 text-left">Hành động khắc phục</th>
-                  <th className="py-2 px-3 text-left">Owner / Hạn</th>
-                  <th className="py-2 px-3 text-left">Trạng thái</th>
-                  <th className="py-2 px-3 text-right">Xóa</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더 / 라인' : 'Vendor / Line'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '불량 유형' : 'Loại lỗi'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '심각도' : 'Mức độ'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '근본 원인' : 'Nguyên nhân gốc'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '시정 조치' : 'Hành động khắc phục'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '담당자 / 기한' : 'Owner / Hạn'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '삭제' : 'Xóa'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
@@ -396,10 +423,10 @@ export const QualityPage: React.FC = () => {
                         }
                         className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer"
                       >
-                        <option value="Open">Open</option>
-                        <option value="Investigating">Investigating</option>
-                        <option value="Verified">Verified</option>
-                        <option value="Closed">Closed</option>
+                        <option value="Open">{isKo ? '접수 (Open)' : 'Open'}</option>
+                        <option value="Investigating">{isKo ? '조사 중 (Investigating)' : 'Investigating'}</option>
+                        <option value="Verified">{isKo ? '검증 완료 (Verified)' : 'Verified'}</option>
+                        <option value="Closed">{isKo ? '종결 (Closed)' : 'Closed'}</option>
                       </select>
                     </td>
                     <td className="py-2.5 px-3 text-right">
@@ -408,7 +435,7 @@ export const QualityPage: React.FC = () => {
                           type="button"
                           onClick={() => deleteNcr(n.id)}
                           className="text-[#B91C1C] hover:text-[#7F1D1D] p-1 cursor-pointer"
-                          title="Xóa NCR"
+                          title={isKo ? 'NCR 삭제' : 'Xóa NCR'}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -427,7 +454,9 @@ export const QualityPage: React.FC = () => {
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8]">
             <h3 className="font-serif-editorial text-base font-bold">
-              E. Theo dõi Hành động Khắc phục & Phòng ngừa (CAPA Management)
+              {isKo
+                ? 'E. 시정 및 예방 조치 추적 (CAPA Management)'
+                : 'E. Theo dõi Hành động Khắc phục & Phòng ngừa (CAPA Management)'}
             </h3>
           </div>
           <div className="divide-y divide-[#E5DEC9]">
@@ -437,7 +466,7 @@ export const QualityPage: React.FC = () => {
                   <div className="flex items-center gap-2 text-xs font-mono-data">
                     <span className="font-bold text-[#0B192C]">{c.id}</span>
                     <span>·</span>
-                    <span>Liên kết {c.ncrId}</span>
+                    <span>{isKo ? '연계' : 'Liên kết'} {c.ncrId}</span>
                     <span>·</span>
                     <span className="font-bold">{c.vendorId}</span>
                   </div>
@@ -446,13 +475,13 @@ export const QualityPage: React.FC = () => {
                   </div>
                   <p className="text-xs text-[#475569]">{c.preventiveAction}</p>
                   <div className="text-[11px] text-[#64748B]">
-                    Owner: {c.owner} · Hạn: {c.dueDate}
+                    {isKo ? '담당' : 'Owner'}: {c.owner} · {isKo ? '기한' : 'Hạn'}: {c.dueDate}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
                   <div className="w-32">
                     <div className="flex justify-between text-[11px] font-mono-data mb-1">
-                      <span>Tiến độ</span>
+                      <span>{isKo ? '진행률' : 'Tiến độ'}</span>
                       <span className="font-bold">{c.completionPct}%</span>
                     </div>
                     <div className="h-2 bg-[#E2E8F0]">
@@ -475,10 +504,10 @@ export const QualityPage: React.FC = () => {
                     }}
                     className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1 text-xs font-semibold cursor-pointer"
                   >
-                    <option value="In Progress">In Progress</option>
-                    <option value="Verification">Verification</option>
-                    <option value="Completed">Completed</option>
-                    <option value="Overdue">Overdue</option>
+                    <option value="In Progress">{isKo ? '진행 중 (In Progress)' : 'In Progress'}</option>
+                    <option value="Verification">{isKo ? '검증 중 (Verification)' : 'Verification'}</option>
+                    <option value="Completed">{isKo ? '완료 (Completed)' : 'Completed'}</option>
+                    <option value="Overdue">{isKo ? '기한 초과 (Overdue)' : 'Overdue'}</option>
                   </select>
                 </div>
               </div>
@@ -492,19 +521,21 @@ export const QualityPage: React.FC = () => {
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8]">
             <h3 className="font-serif-editorial text-base font-bold">
-              F. Tuân thủ Tiêu chuẩn ISO & Lịch Đánh giá Nội bộ (ISO & Audit Compliance)
+              {isKo
+                ? 'F. ISO 표준 준수 및 내부 감사 현황 (ISO & Audit Compliance)'
+                : 'F. Tuân thủ Tiêu chuẩn ISO & Lịch Đánh giá Nội bộ (ISO & Audit Compliance)'}
             </h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                  <th className="py-2 px-3 text-left">Vendor</th>
-                  <th className="py-2 px-3 text-left">Tiêu chuẩn ISO</th>
-                  <th className="py-2 px-3 text-left">Tình trạng hồ sơ</th>
-                  <th className="py-2 px-3 text-left">Ngày hết hạn</th>
-                  <th className="py-2 px-3 text-left">Kết quả Audit</th>
-                  <th className="py-2 px-3 text-right">Điểm chưa tuân thủ</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? 'ISO 표준' : 'Tiêu chuẩn ISO'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '인증 문서 상태' : 'Tình trạng hồ sơ'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '만료일' : 'Ngày hết hạn'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '감사 결과' : 'Kết quả Audit'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '지적 건수' : 'Điểm chưa tuân thủ'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
@@ -550,7 +581,9 @@ export const QualityPage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#B91C1C] text-white px-5 py-3 flex items-center justify-between">
-              <span className="text-sm font-bold">Lập Phiếu Sự không phù hợp (NCR)</span>
+              <span className="text-sm font-bold">
+                {isKo ? '부적합 보고서(NCR) 등록' : 'Lập Phiếu Sự không phù hợp (NCR)'}
+              </span>
               <button type="button" onClick={() => setShowNewNcr(false)} className="cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
@@ -558,7 +591,7 @@ export const QualityPage: React.FC = () => {
             <div className="p-5 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold mb-1">Vendor</label>
+                  <label className="block font-bold mb-1">{isKo ? '벤더' : 'Vendor'}</label>
                   <select
                     value={ncrVendor}
                     onChange={(e) => setNcrVendor(e.target.value as VendorId)}
@@ -572,7 +605,7 @@ export const QualityPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Production Line</label>
+                  <label className="block font-bold mb-1">{isKo ? '생산 라인' : 'Production Line'}</label>
                   <input
                     type="text"
                     value={ncrLine}
@@ -583,7 +616,7 @@ export const QualityPage: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-bold mb-1">Số lượng lỗi</label>
+                  <label className="block font-bold mb-1">{isKo ? '불량 수량' : 'Số lượng lỗi'}</label>
                   <input
                     type="number"
                     min={1}
@@ -593,31 +626,31 @@ export const QualityPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Mức độ</label>
+                  <label className="block font-bold mb-1">{isKo ? '심각도' : 'Mức độ'}</label>
                   <select
                     value={ncrSeverity}
                     onChange={(e) => setNcrSeverity(e.target.value as SeverityLevel)}
                     className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
                   >
-                    <option value="Cao">Cao</option>
-                    <option value="Trung bình">Trung bình</option>
-                    <option value="Thấp">Thấp</option>
+                    <option value="Cao">{isKo ? '높음 (Cao)' : 'Cao'}</option>
+                    <option value="Trung bình">{isKo ? '보통 (Trung bình)' : 'Trung bình'}</option>
+                    <option value="Thấp">{isKo ? '낮음 (Thấp)' : 'Thấp'}</option>
                   </select>
                 </div>
               </div>
               <div>
-                <label className="block font-bold mb-1">Mô tả lỗi (Defect Type)</label>
+                <label className="block font-bold mb-1">{isKo ? '불량 유형 (Defect Type)' : 'Mô tả lỗi (Defect Type)'}</label>
                 <input
                   required
                   type="text"
                   value={ncrDefect}
                   onChange={(e) => setNcrDefect(e.target.value)}
-                  placeholder="Ví dụ: Bong lớp mạ chân pin..."
+                  placeholder={isKo ? '예: 핀 도금 박리 불량...' : 'Ví dụ: Bong lớp mạ chân pin...'}
                   className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">Nguyên nhân gốc</label>
+                <label className="block font-bold mb-1">{isKo ? '근본 원인' : 'Nguyên nhân gốc'}</label>
                 <input
                   type="text"
                   value={ncrCause}
@@ -626,7 +659,7 @@ export const QualityPage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">Hành động khắc phục tạm thời</label>
+                <label className="block font-bold mb-1">{isKo ? '임시 시정 조치' : 'Hành động khắc phục tạm thời'}</label>
                 <input
                   type="text"
                   value={ncrAction}
@@ -640,13 +673,13 @@ export const QualityPage: React.FC = () => {
                   onClick={() => setShowNewNcr(false)}
                   className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
                 >
-                  Hủy
+                  {isKo ? '취소' : 'Hủy'}
                 </button>
                 <button
                   type="submit"
                   className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
                 >
-                  Lưu phiếu NCR
+                  {isKo ? 'NCR 저장' : 'Lưu phiếu NCR'}
                 </button>
               </div>
             </div>

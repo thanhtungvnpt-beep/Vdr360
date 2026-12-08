@@ -8,19 +8,20 @@ import {
   X,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
+import { NAV_LABELS_I18N } from '../i18n/translations';
 import { PageId } from '../types/platform';
 
-const NAV_ITEMS: { id: PageId; label: string }[] = [
-  { id: 'vendor-daily', label: 'VENDOR DAILY' },
-  { id: 'control-tower', label: 'Control Tower' },
-  { id: 'production', label: 'Production' },
-  { id: 'eqm', label: 'EQM' },
-  { id: 'quality', label: 'Quality' },
-  { id: 'manpower', label: 'Manpower' },
-  { id: 'material', label: 'Material' },
-  { id: 'new-model', label: 'New Model' },
-  { id: 'reports', label: 'Reports' },
-  { id: 'ai-advisor', label: 'AI Advisor' },
+const NAV_IDS: PageId[] = [
+  'vendor-daily',
+  'control-tower',
+  'production',
+  'eqm',
+  'quality',
+  'manpower',
+  'material',
+  'new-model',
+  'reports',
+  'ai-advisor',
 ];
 
 export const GlobalNav: React.FC<{
@@ -29,10 +30,12 @@ export const GlobalNav: React.FC<{
   onOpenProfile: () => void;
   onOpenSettings: () => void;
 }> = ({ onOpenSearch, onOpenNotifications, onOpenProfile, onOpenSettings }) => {
-  const { activePage, setActivePage, notifications, currentUser } = usePlatform();
+  const { activePage, setActivePage, notifications, currentUser, language, setLanguage } =
+    usePlatform();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const navLabels = NAV_LABELS_I18N[language];
 
   const handleNav = (id: PageId) => {
     setActivePage(id);
@@ -42,9 +45,9 @@ export const GlobalNav: React.FC<{
 
   return (
     <header className="no-print sticky top-0 z-40 bg-[#0B192C] text-white border-b border-[#1E293B]">
-      <div className="max-w-[1440px] mx-auto px-3 md:px-5 h-13 flex items-center justify-between gap-3">
+      <div className="max-w-[1440px] mx-auto px-3 md:px-5 h-13 flex items-center justify-between gap-2">
         {/* Left Brand + Home */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => handleNav('vendor-daily')}
@@ -60,7 +63,7 @@ export const GlobalNav: React.FC<{
 
           <button
             type="button"
-            aria-label="Trang nhất Vendor Daily"
+            aria-label={language === 'ko' ? '메인 화면' : 'Trang nhất Vendor Daily'}
             onClick={() => handleNav('vendor-daily')}
             className="p-1.5 text-[#CBD5E1] hover:text-white hover:bg-[#1E293B] transition-colors cursor-pointer"
           >
@@ -71,45 +74,76 @@ export const GlobalNav: React.FC<{
         {/* Center 10 Navigation Links */}
         <nav
           aria-label="Global Navigation"
-          className="hidden xl:flex items-center gap-1 overflow-x-auto"
+          className="hidden xl:flex items-center gap-0.5 overflow-x-auto"
         >
-          {NAV_ITEMS.map((item) => {
-            const isActive = activePage === item.id;
+          {NAV_IDS.map((id) => {
+            const isActive = activePage === id;
             return (
               <button
-                key={item.id}
+                key={id}
                 type="button"
-                onClick={() => handleNav(item.id)}
-                className={`px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                onClick={() => handleNav(id)}
+                className={`px-2 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
                     ? 'bg-[#B91C1C] text-white'
                     : 'text-[#CBD5E1] hover:text-white hover:bg-[#1E293B]'
                 }`}
               >
-                {item.label}
+                {navLabels[id]}
               </button>
             );
           })}
         </nav>
 
-        {/* Right Controls: Search, Notifications, Profile, Settings */}
+        {/* Right Controls: Language Switch (VN/KR), Search, Notifications, Settings, Profile */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className="flex items-center border border-[#334155] bg-[#162D4C] shrink-0"
+            role="group"
+            aria-label={language === 'ko' ? '언어 전환' : 'Chuyển đổi ngôn ngữ'}
+          >
+            <button
+              type="button"
+              onClick={() => setLanguage('vi')}
+              className={`px-2 py-1 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                language === 'vi'
+                  ? 'bg-[#FAF7F0] text-[#0B192C]'
+                  : 'text-[#CBD5E1] hover:text-white'
+              }`}
+              title="Tiếng Việt"
+            >
+              VN
+            </button>
+            <button
+              type="button"
+              onClick={() => setLanguage('ko')}
+              className={`px-2 py-1 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                language === 'ko'
+                  ? 'bg-[#FAF7F0] text-[#0B192C]'
+                  : 'text-[#CBD5E1] hover:text-white'
+              }`}
+              title="한국어"
+            >
+              KR
+            </button>
+          </div>
+
           <button
             type="button"
-            aria-label="Tìm kiếm toàn hệ thống"
+            aria-label={language === 'ko' ? '통합 검색' : 'Tìm kiếm toàn hệ thống'}
             onClick={onOpenSearch}
             className="p-2 text-[#CBD5E1] hover:text-white hover:bg-[#1E293B] transition-colors cursor-pointer"
-            title="Global Search"
+            title={language === 'ko' ? '통합 검색' : 'Global Search'}
           >
             <Search className="w-4 h-4" />
           </button>
 
           <button
             type="button"
-            aria-label="Thông báo điều hành"
+            aria-label={language === 'ko' ? '운영 알림' : 'Thông báo điều hành'}
             onClick={onOpenNotifications}
             className="relative p-2 text-[#CBD5E1] hover:text-white hover:bg-[#1E293B] transition-colors cursor-pointer"
-            title="Notifications"
+            title={language === 'ko' ? '알림' : 'Notifications'}
           >
             <Bell className="w-4 h-4" />
             {unreadCount > 0 && (
@@ -121,10 +155,10 @@ export const GlobalNav: React.FC<{
 
           <button
             type="button"
-            aria-label="Cài đặt hệ thống"
+            aria-label={language === 'ko' ? '시스템 설정' : 'Cài đặt hệ thống'}
             onClick={onOpenSettings}
             className="p-2 text-[#CBD5E1] hover:text-white hover:bg-[#1E293B] transition-colors cursor-pointer"
-            title="Settings & Integrations"
+            title={language === 'ko' ? '설정' : 'Settings'}
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -132,20 +166,24 @@ export const GlobalNav: React.FC<{
           <button
             type="button"
             onClick={onOpenProfile}
-            className="ml-1 flex items-center gap-2 px-2 py-1 bg-[#1E293B] hover:bg-[#334155] border border-[#334155] transition-colors cursor-pointer"
-            title="User Profile & Role"
+            className="ml-0.5 flex items-center gap-2 px-2 py-1 bg-[#1E293B] hover:bg-[#334155] border border-[#334155] transition-colors cursor-pointer"
+            title={language === 'ko' ? '사용자 및 권한' : 'User Profile & Role'}
           >
             <span className="w-6 h-6 bg-[#FAF7F0] text-[#0B192C] text-[11px] font-bold flex items-center justify-center">
               {currentUser.initials}
             </span>
             <span className="hidden sm:inline text-xs font-medium text-[#E2E8F0] whitespace-nowrap">
-              {currentUser.role === 'Central Group Admin' ? 'Group Admin' : currentUser.role.split(' ')[0]}
+              {currentUser.role === 'Central Group Admin'
+                ? language === 'ko'
+                  ? '그룹 관리자'
+                  : 'Group Admin'
+                : currentUser.role.split(' ')[0]}
             </span>
           </button>
 
           <button
             type="button"
-            aria-label="Mở menu điều hướng"
+            aria-label={language === 'ko' ? '메뉴 열기' : 'Mở menu điều hướng'}
             onClick={() => setMobileMenuOpen((v) => !v)}
             className="xl:hidden p-2 text-[#CBD5E1] hover:text-white hover:bg-[#1E293B] cursor-pointer"
           >
@@ -157,20 +195,20 @@ export const GlobalNav: React.FC<{
       {/* Tablet & Mobile Navigation Drawer */}
       {mobileMenuOpen && (
         <div className="xl:hidden bg-[#0F233D] border-t border-[#1E293B] px-4 py-3 grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-          {NAV_ITEMS.map((item) => {
-            const isActive = activePage === item.id;
+          {NAV_IDS.map((id) => {
+            const isActive = activePage === id;
             return (
               <button
-                key={item.id}
+                key={id}
                 type="button"
-                onClick={() => handleNav(item.id)}
+                onClick={() => handleNav(id)}
                 className={`px-3 py-2 text-xs font-semibold text-left transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-[#B91C1C] text-white'
                     : 'bg-[#162D4C] text-[#E2E8F0] hover:bg-[#1E3A5F]'
                 }`}
               >
-                {item.label}
+                {navLabels[id]}
               </button>
             );
           })}

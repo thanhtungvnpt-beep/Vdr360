@@ -8,13 +8,17 @@ import {
 } from 'lucide-react';
 import { DateRangePreset, OperationalStatus, PageId, SeverityLevel, VendorId } from '../types/platform';
 import { usePlatform } from '../context/PlatformContext';
+import { trSeverity, trStatus } from '../i18n/translations';
 
 export const StatusLabel: React.FC<{ status: OperationalStatus }> = ({ status }) => {
+  const { language } = usePlatform();
+  const label = trStatus(status, language);
+
   if (status === 'RỦI RO') {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase bg-[#FEE2E2] text-[#B91C1C] border border-[#FECACA] whitespace-nowrap">
         <AlertTriangle className="w-3 h-3 shrink-0" />
-        RỦI RO
+        {label}
       </span>
     );
   }
@@ -22,24 +26,27 @@ export const StatusLabel: React.FC<{ status: OperationalStatus }> = ({ status })
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] whitespace-nowrap">
         <AlertCircle className="w-3 h-3 shrink-0" />
-        CẢNH BÁO
+        {label}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold tracking-wide uppercase bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0] whitespace-nowrap">
       <CheckCircle2 className="w-3 h-3 shrink-0" />
-      ỔN ĐỊNH
+      {label}
     </span>
   );
 };
 
 export const SeverityStamp: React.FC<{ severity: SeverityLevel }> = ({ severity }) => {
+  const { language } = usePlatform();
+  const label = trSeverity(severity, language);
+
   if (severity === 'Cao') {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold bg-[#B91C1C] text-white uppercase tracking-wider whitespace-nowrap">
         <AlertTriangle className="w-3 h-3 shrink-0" />
-        Cao
+        {label}
       </span>
     );
   }
@@ -47,14 +54,14 @@ export const SeverityStamp: React.FC<{ severity: SeverityLevel }> = ({ severity 
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold bg-[#D97706] text-white uppercase tracking-wider whitespace-nowrap">
         <AlertCircle className="w-3 h-3 shrink-0" />
-        Trung bình
+        {label}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold bg-[#15803D] text-white uppercase tracking-wider whitespace-nowrap">
       <CheckCircle2 className="w-3 h-3 shrink-0" />
-      Thấp
+      {label}
     </span>
   );
 };
@@ -109,8 +116,9 @@ export const DepartmentHeader: React.FC<{
   onSubTabChange,
   rightActions,
 }) => {
-  const { selectedVendorFilter, setSelectedVendorFilter, dateRange, setDateRange, vendors } =
+  const { selectedVendorFilter, setSelectedVendorFilter, dateRange, setDateRange, vendors, language } =
     usePlatform();
+  const isKo = language === 'ko';
 
   return (
     <div className="mb-5">
@@ -127,7 +135,7 @@ export const DepartmentHeader: React.FC<{
         </div>
         <div className="flex items-center gap-3 text-xs text-[#CBD5E1]">
           <span className="px-2 py-0.5 bg-[#1E293B] border border-[#334155] font-mono-data text-[11px] text-[#FDE68A]">
-            DEMO DATA
+            {isKo ? 'DEMO DATA (테스트용)' : 'DEMO DATA'}
           </span>
           <span className="font-mono-data">08 Dec 2026</span>
         </div>
@@ -159,12 +167,12 @@ export const DepartmentHeader: React.FC<{
           <div className="flex items-center gap-1.5 bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-1">
             <Filter className="w-3.5 h-3.5 text-[#475569]" />
             <select
-              aria-label="Filter by vendor"
+              aria-label={isKo ? '벤더 필터' : 'Filter by vendor'}
               value={selectedVendorFilter}
               onChange={(e) => setSelectedVendorFilter(e.target.value as VendorId | 'ALL')}
               className="text-xs font-semibold bg-transparent text-[#14181F] focus:outline-none cursor-pointer"
             >
-              <option value="ALL">Tất cả 7 Vendor</option>
+              <option value="ALL">{isKo ? '전체 7개 벤더' : 'Tất cả 7 Vendor'}</option>
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.id}
@@ -173,15 +181,15 @@ export const DepartmentHeader: React.FC<{
             </select>
           </div>
           <select
-            aria-label="Date range"
+            aria-label={isKo ? '기간 선택' : 'Date range'}
             value={dateRange}
             onChange={(e) => setDateRange(e.target.value as DateRangePreset)}
             className="text-xs font-semibold bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-1 text-[#14181F] focus:outline-none cursor-pointer"
           >
-            <option value="today">08 Dec 2026 (Hôm nay)</option>
-            <option value="7d">7 ngày gần nhất</option>
-            <option value="30d">30 ngày gần nhất</option>
-            <option value="q4">Quý IV / 2026</option>
+            <option value="today">{isKo ? '2026-12-08 (금일)' : '08 Dec 2026 (Hôm nay)'}</option>
+            <option value="7d">{isKo ? '최근 7일' : '7 ngày gần nhất'}</option>
+            <option value="30d">{isKo ? '최근 30일' : '30 ngày gần nhất'}</option>
+            <option value="q4">{isKo ? '2026년 4분기' : 'Quý IV / 2026'}</option>
           </select>
           {rightActions}
         </div>

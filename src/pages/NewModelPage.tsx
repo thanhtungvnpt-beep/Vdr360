@@ -10,19 +10,21 @@ import {
 } from '../components/EditorialPrimitives';
 import { NewModelProject } from '../types/platform';
 
-const NM_TABS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'portfolio', label: 'Project Portfolio' },
-  { id: 'line-progress', label: 'Line Progress' },
-  { id: 'preparation', label: 'Preparation' },
-  { id: 'assembly', label: 'Assembly & Test' },
-  { id: 'deadline', label: 'Deadline Control' },
-  { id: 'reports', label: 'Reports' },
-];
-
 export const NewModelPage: React.FC = () => {
-  const { newModels, selectedVendorFilter, updateNewModelStage, setActivePage, currentUser } =
+  const { newModels, selectedVendorFilter, updateNewModelStage, setActivePage, currentUser, language } =
     usePlatform();
+
+  const isKo = language === 'ko';
+
+  const NM_TABS = [
+    { id: 'overview', label: isKo ? '개요 (Overview)' : 'Overview' },
+    { id: 'portfolio', label: isKo ? '프로젝트 현황' : 'Project Portfolio' },
+    { id: 'line-progress', label: isKo ? '라인 진척도' : 'Line Progress' },
+    { id: 'preparation', label: isKo ? '사전 준비' : 'Preparation' },
+    { id: 'assembly', label: isKo ? '조립 및 테스트' : 'Assembly & Test' },
+    { id: 'deadline', label: isKo ? '일정 관리' : 'Deadline Control' },
+    { id: 'reports', label: isKo ? '보고서' : 'Reports' },
+  ];
 
   const [subTab, setSubTab] = useState('overview');
   const [selectedProject, setSelectedProject] = useState<NewModelProject | null>(null);
@@ -67,12 +69,24 @@ export const NewModelPage: React.FC = () => {
     ? newModels.find((p) => p.id === selectedProject.id) || null
     : null;
 
+  const trOverallStatus = (s: NewModelProject['overallStatus']) => {
+    if (!isKo) return s;
+    if (s === 'On Schedule') return '정상 진행';
+    if (s === 'Acceleration Required') return '가속 필요';
+    if (s === 'Delayed') return '지연';
+    return '완료';
+  };
+
   return (
     <div className="space-y-5">
       <DepartmentHeader
-        editionTitle="NEW MODEL – PHÁT TRIỂN MODEL MỚI"
-        headline="NEW MODEL CHRONICLE – PHÁT TRIỂN MODEL MỚI"
-        subtitle="Theo dõi lộ trình 6 giai đoạn chuẩn bị dây chuyền (Machine, JIG, MRO, SET/PBA, Line Assembly, Test Run) theo cấu trúc Project → Vendor → Line → Block."
+        editionTitle={isKo ? 'NEW MODEL – 신모델 개발' : 'NEW MODEL – PHÁT TRIỂN MODEL MỚI'}
+        headline={isKo ? 'NEW MODEL CHRONICLE – 신모델 양산 준비' : 'NEW MODEL CHRONICLE – PHÁT TRIỂN MODEL MỚI'}
+        subtitle={
+          isKo
+            ? 'Project → Vendor → Line → Block 구조로 6단계 라인 준비(설비, JIG, MRO, SET/PBA, 라인 조립, 테스트 런) 로드맵을 추적합니다.'
+            : 'Theo dõi lộ trình 6 giai đoạn chuẩn bị dây chuyền (Machine, JIG, MRO, SET/PBA, Line Assembly, Test Run) theo cấu trúc Project → Vendor → Line → Block.'
+        }
         subTabs={NM_TABS}
         activeSubTab={subTab}
         onSubTabChange={(t) => {
@@ -82,15 +96,31 @@ export const NewModelPage: React.FC = () => {
       />
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-        <KpiEditorialBox label="Tổng dự án" value={filteredProjects.length} sublabel="Quý IV / 2026" />
         <KpiEditorialBox
-          label="Đúng kế hoạch"
+          label={isKo ? '총 프로젝트' : 'Tổng dự án'}
+          value={filteredProjects.length}
+          sublabel={isKo ? '2026년 4분기' : 'Quý IV / 2026'}
+        />
+        <KpiEditorialBox
+          label={isKo ? '정상 일정' : 'Đúng kế hoạch'}
           value={`${onScheduleCount} (${Math.round((onScheduleCount / Math.max(1, filteredProjects.length)) * 100)}%)`}
           tone="good"
         />
-        <KpiEditorialBox label="Trễ hạn (Delayed)" value={delayedCount} tone={delayedCount > 0 ? 'risk' : 'good'} />
-        <KpiEditorialBox label="Cần tăng tốc" value={accelCount} tone={accelCount > 0 ? 'risk' : 'good'} />
-        <KpiEditorialBox label="Line hoàn thành" value={completedCount} sublabel="Chờ bàn giao Mass Prod" />
+        <KpiEditorialBox
+          label={isKo ? '일정 지연 (Delayed)' : 'Trễ hạn (Delayed)'}
+          value={delayedCount}
+          tone={delayedCount > 0 ? 'risk' : 'good'}
+        />
+        <KpiEditorialBox
+          label={isKo ? '가속 필요' : 'Cần tăng tốc'}
+          value={accelCount}
+          tone={accelCount > 0 ? 'risk' : 'good'}
+        />
+        <KpiEditorialBox
+          label={isKo ? '셋업 완료 라인' : 'Line hoàn thành'}
+          value={completedCount}
+          sublabel={isKo ? '양산 이관 대기' : 'Chờ bàn giao Mass Prod'}
+        />
       </div>
 
       {subTab === 'overview' && (
@@ -99,21 +129,27 @@ export const NewModelPage: React.FC = () => {
           <div className="lg:col-span-5 space-y-4">
             <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
               <span className="inline-block bg-[#0B192C] text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
-                BẢN TIN TRIỂN KHAI MODEL MỚI
+                {isKo ? '신모델 전개 브리핑' : 'BẢN TIN TRIỂN KHAI MODEL MỚI'}
               </span>
               <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
-                Tiến độ Model mới: {onScheduleCount}/{filteredProjects.length} dự án đúng kế hoạch,{' '}
-                {accelCount} dự án cần tăng tốc
+                {isKo
+                  ? `신모델 현황: ${filteredProjects.length}개 중 ${onScheduleCount}개 정상 진행, ${accelCount}개 가속 필요`
+                  : `Tiến độ Model mới: ${onScheduleCount}/${filteredProjects.length} dự án đúng kế hoạch, ${accelCount} dự án cần tăng tốc`}
               </h2>
               <EditorialImage
                 src={IMAGE_ASSETS.newModelSetup}
-                alt="Kỹ sư hiệu chuẩn JIG và đồ gá cho dây chuyền Model mới"
-                caption="Hiệu chuẩn JIG MOD-420 trước khi vào giai đoạn Line Assembly (DEMO DATA)"
+                alt={isKo ? '신모델용 정밀 JIG 및 자동화 조립 테스트 스테이션' : 'Trạm JIG và đồ gá hiệu chuẩn tự động cho dây chuyền Model mới'}
+                caption={
+                  isKo
+                    ? '라인 조립 단계 전 JIG MOD-420 정밀 교정 스테이션 (DEMO DATA)'
+                    : 'Hiệu chuẩn JIG MOD-420 trước khi vào giai đoạn Line Assembly (DEMO DATA)'
+                }
                 className="w-full h-44 object-cover"
               />
               <p className="text-xs text-[#475569] leading-relaxed">
-                Dự án CNC ON1 (KHV) và OPT LENS-X (DREAM TECH) hoàn thành chuẩn bị máy & JIG vượt tiến
-                độ. Trọng tâm giải cứu đang đặt tại CNC ON3 (KTECH) và BAT-FRAME V3 (HOJEONG).
+                {isKo
+                  ? 'CNC ON1(KHV)과 OPT LENS-X(DREAM TECH) 프로젝트가 계획보다 앞서 설비·JIG 준비를 마쳤습니다. 현재 만회 대책의 중심은 CNC ON3(KTECH)와 BAT-FRAME V3(HOJEONG)입니다.'
+                  : 'Dự án CNC ON1 (KHV) và OPT LENS-X (DREAM TECH) hoàn thành chuẩn bị máy & JIG vượt tiến độ. Trọng tâm giải cứu đang đặt tại CNC ON3 (KTECH) và BAT-FRAME V3 (HOJEONG).'}
               </p>
             </div>
 
@@ -130,12 +166,12 @@ export const NewModelPage: React.FC = () => {
                 </ResponsiveContainer>
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <span className="text-lg font-black font-mono-data">{overallPrep}%</span>
-                  <span className="text-[10px] text-[#64748B]">Chuẩn bị</span>
+                  <span className="text-[10px] text-[#64748B]">{isKo ? '준비율' : 'Chuẩn bị'}</span>
                 </div>
               </div>
               <div className="flex-1 text-xs space-y-1.5">
                 <div className="font-bold uppercase text-[#14181F] mb-1">
-                  Chuẩn bị Line (Tổng hợp)
+                  {isKo ? '라인 준비 현황 (종합)' : 'Chuẩn bị Line (Tổng hợp)'}
                 </div>
                 <div className="flex justify-between">
                   <span>Machine</span>
@@ -161,16 +197,18 @@ export const NewModelPage: React.FC = () => {
           <div className="lg:col-span-7 bg-white border border-[#D4CCB8] p-4">
             <div className="flex items-center justify-between border-b border-[#D4CCB8] pb-2 mb-3">
               <h3 className="font-serif-editorial text-base font-bold">
-                Tiến độ theo Dự án — Biểu đồ Gantt (Nhấp dự án để chỉnh sửa 6 giai đoạn)
+                {isKo
+                  ? '프로젝트별 간트 차트 (프로젝트 클릭 시 6단계 수정)'
+                  : 'Tiến độ theo Dự án — Biểu đồ Gantt (Nhấp dự án để chỉnh sửa 6 giai đoạn)'}
               </h3>
             </div>
             <div className="space-y-3">
               <div className="grid grid-cols-12 text-[11px] font-bold uppercase text-[#475569] border-b border-[#E5DEC9] pb-1.5">
-                <div className="col-span-3">Dự án / Vendor</div>
-                <div className="col-span-3">Chuẩn bị (M/J/MRO/SET)</div>
-                <div className="col-span-2">Lắp Line</div>
-                <div className="col-span-2">Test Run</div>
-                <div className="col-span-2 text-right">Deadline</div>
+                <div className="col-span-3">{isKo ? '프로젝트 / 벤더' : 'Dự án / Vendor'}</div>
+                <div className="col-span-3">{isKo ? '사전 준비 (M/J/MRO/SET)' : 'Chuẩn bị (M/J/MRO/SET)'}</div>
+                <div className="col-span-2">{isKo ? '라인 조립' : 'Lắp Line'}</div>
+                <div className="col-span-2">{isKo ? '테스트 런' : 'Test Run'}</div>
+                <div className="col-span-2 text-right">{isKo ? '마감일' : 'Deadline'}</div>
               </div>
               {filteredProjects.map((proj) => {
                 const prepAvg = Math.round(
@@ -253,22 +291,24 @@ export const NewModelPage: React.FC = () => {
       <div className="bg-white border border-[#D4CCB8]">
         <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
           <h3 className="font-serif-editorial text-base font-bold">
-            Danh mục Dự án Model mới (Project → Vendor → Line → Block)
+            {isKo
+              ? '신모델 프로젝트 포트폴리오 (Project → Vendor → Line → Block)'
+              : 'Danh mục Dự án Model mới (Project → Vendor → Line → Block)'}
           </h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                <th className="py-2 px-3 text-left">Dự án</th>
-                <th className="py-2 px-3 text-left">Vendor / Line / Block</th>
+                <th className="py-2 px-3 text-left">{isKo ? '프로젝트' : 'Dự án'}</th>
+                <th className="py-2 px-3 text-left">{isKo ? '벤더 / 라인 / 블록' : 'Vendor / Line / Block'}</th>
                 <th className="py-2 px-3 text-right">Machine</th>
                 <th className="py-2 px-3 text-right">JIG</th>
                 <th className="py-2 px-3 text-right">MRO</th>
                 <th className="py-2 px-3 text-right">SET/PBA</th>
-                <th className="py-2 px-3 text-left">Deadline</th>
-                <th className="py-2 px-3 text-left">Trạng thái</th>
-                <th className="py-2 px-3 text-right">6 Giai đoạn</th>
+                <th className="py-2 px-3 text-left">{isKo ? '마감일' : 'Deadline'}</th>
+                <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                <th className="py-2 px-3 text-right">{isKo ? '6단계 상세' : '6 Giai đoạn'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5DEC9]">
@@ -298,7 +338,7 @@ export const NewModelPage: React.FC = () => {
                           : 'bg-[#FEE2E2] text-[#B91C1C]'
                       }`}
                     >
-                      {p.overallStatus}
+                      {trOverallStatus(p.overallStatus)}
                     </span>
                   </td>
                   <td className="py-2.5 px-3 text-right">
@@ -339,12 +379,12 @@ export const NewModelPage: React.FC = () => {
               <table className="w-full text-xs bg-white border border-[#D4CCB8]">
                 <thead>
                   <tr className="bg-[#F2EDE1] border-b border-[#D4CCB8] text-[#475569] uppercase text-[11px]">
-                    <th className="py-2 px-3 text-left">Giai đoạn (6 Stages)</th>
-                    <th className="py-2 px-3 text-left">Kế hoạch</th>
-                    <th className="py-2 px-3 text-left">Thực tế</th>
-                    <th className="py-2 px-3 text-left">Phụ trách</th>
-                    <th className="py-2 px-3 text-right">Tiến độ %</th>
-                    <th className="py-2 px-3 text-left">Trạng thái</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '단계 (6 Stages)' : 'Giai đoạn (6 Stages)'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '계획일' : 'Kế hoạch'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '완료 실적' : 'Thực tế'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '담당자' : 'Phụ trách'}</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '진척률 %' : 'Tiến độ %'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5DEC9]">
@@ -389,10 +429,10 @@ export const NewModelPage: React.FC = () => {
                           }
                           className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer"
                         >
-                          <option value="Completed">Completed</option>
-                          <option value="On Track">On Track</option>
-                          <option value="Delayed">Delayed</option>
-                          <option value="At Risk">At Risk</option>
+                          <option value="Completed">{isKo ? '완료 (Completed)' : 'Completed'}</option>
+                          <option value="On Track">{isKo ? '정상 (On Track)' : 'On Track'}</option>
+                          <option value="Delayed">{isKo ? '지연 (Delayed)' : 'Delayed'}</option>
+                          <option value="At Risk">{isKo ? '위험 (At Risk)' : 'At Risk'}</option>
                         </select>
                       </td>
                     </tr>

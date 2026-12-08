@@ -29,6 +29,7 @@ import {
 import { usePlatform } from '../context/PlatformContext';
 import { IMAGE_ASSETS, WEEKLY_HEALTH_TREND } from '../data/demoData';
 import { EditorialImage, StatusLabel } from '../components/EditorialPrimitives';
+import { trAiInsight, trArticle, trArticleCategory } from '../i18n/translations';
 import { PageId, VendorId } from '../types/platform';
 
 const FactoryEngravingLeft: React.FC = () => (
@@ -88,7 +89,10 @@ export const VendorDailyPage: React.FC = () => {
     setInspectVendorId,
     dateRange,
     setDateRange,
+    language,
   } = usePlatform();
+
+  const isKo = language === 'ko';
 
   const displayedVendors =
     selectedVendorFilter === 'ALL'
@@ -111,12 +115,16 @@ export const VendorDailyPage: React.FC = () => {
   const riskCount = vendors.filter((v) => v.status === 'RỦI RO').length;
 
   const statusDistribution = [
-    { name: 'Ổn định', value: stableCount, color: '#16A34A' },
-    { name: 'Cảnh báo', value: warnCount, color: '#D97706' },
-    { name: 'Rủi ro', value: riskCount, color: '#DC2626' },
+    { name: isKo ? '안정' : 'Ổn định', value: stableCount, color: '#16A34A' },
+    { name: isKo ? '경고' : 'Cảnh báo', value: warnCount, color: '#D97706' },
+    { name: isKo ? '위험' : 'Rủi ro', value: riskCount, color: '#DC2626' },
   ];
 
-  // Live Department KPI calculation
+  const trendData = WEEKLY_HEALTH_TREND.map((item) => ({
+    ...item,
+    weekLabel: item.week === 'Tuần này' && isKo ? '금주' : item.week,
+  }));
+
   const prodRate = Math.round(
     (displayedVendors.reduce((a, v) => a + v.actualOutput, 0) /
       Math.max(1, displayedVendors.reduce((a, v) => a + v.plannedOutput, 0))) *
@@ -154,24 +162,32 @@ export const VendorDailyPage: React.FC = () => {
     icon: React.ReactNode;
     tone: 'good' | 'warn';
   }[] = [
-    { id: 'production', label: 'Sản xuất', value: prodRate, icon: <Factory className="w-4 h-4 text-[#0B192C]" />, tone: prodRate >= 85 ? 'good' : 'warn' },
-    { id: 'eqm', label: 'Thiết bị', value: eqmRate, icon: <Wrench className="w-4 h-4 text-[#0B192C]" />, tone: eqmRate >= 85 ? 'good' : 'warn' },
-    { id: 'quality', label: 'Chất lượng', value: qualityScore, icon: <ShieldCheck className="w-4 h-4 text-[#0B192C]" />, tone: qualityScore >= 85 ? 'good' : 'warn' },
-    { id: 'manpower', label: 'Nhân lực', value: manpowerRate, icon: <Users className="w-4 h-4 text-[#0B192C]" />, tone: manpowerRate >= 90 ? 'good' : 'warn' },
-    { id: 'material', label: 'Vật tư', value: materialRate, icon: <Package className="w-4 h-4 text-[#0B192C]" />, tone: materialRate >= 85 ? 'good' : 'warn' },
-    { id: 'new-model', label: 'Model mới', value: newModelRate, icon: <Layers className="w-4 h-4 text-[#0B192C]" />, tone: newModelRate >= 82 ? 'good' : 'warn' },
+    { id: 'production', label: isKo ? '생산' : 'Sản xuất', value: prodRate, icon: <Factory className="w-4 h-4 text-[#0B192C]" />, tone: prodRate >= 85 ? 'good' : 'warn' },
+    { id: 'eqm', label: isKo ? '설비' : 'Thiết bị', value: eqmRate, icon: <Wrench className="w-4 h-4 text-[#0B192C]" />, tone: eqmRate >= 85 ? 'good' : 'warn' },
+    { id: 'quality', label: isKo ? '품질' : 'Chất lượng', value: qualityScore, icon: <ShieldCheck className="w-4 h-4 text-[#0B192C]" />, tone: qualityScore >= 85 ? 'good' : 'warn' },
+    { id: 'manpower', label: isKo ? '인력' : 'Nhân lực', value: manpowerRate, icon: <Users className="w-4 h-4 text-[#0B192C]" />, tone: manpowerRate >= 90 ? 'good' : 'warn' },
+    { id: 'material', label: isKo ? '자재' : 'Vật tư', value: materialRate, icon: <Package className="w-4 h-4 text-[#0B192C]" />, tone: materialRate >= 85 ? 'good' : 'warn' },
+    { id: 'new-model', label: isKo ? '신모델' : 'Model mới', value: newModelRate, icon: <Layers className="w-4 h-4 text-[#0B192C]" />, tone: newModelRate >= 82 ? 'good' : 'warn' },
   ];
 
-  const pendingWarnings = aiInsights.slice(0, 3);
-  const topNews = articles.slice(0, 3);
+  const pendingWarnings = aiInsights.slice(0, 3).map((w) => trAiInsight(w, language));
+  const topNews = articles.slice(0, 3).map((a) => ({ raw: a, tr: trArticle(a, language) }));
 
-  const tickerItems = [
-    { label: 'Các Model mới đang được triển khai (6/8 đúng kế hoạch)', page: 'new-model' as PageId, vendor: 'ALL' as const },
-    { label: 'HSTEC hoàn thành bảo dưỡng 3 thiết bị trọng yếu', page: 'eqm' as PageId, vendor: 'HSTEC' as VendorId },
-    { label: 'HOJEONG VINA nâng hiệu suất Line thêm 4%', page: 'production' as PageId, vendor: 'HOJEONG VINA' as VendorId },
-    { label: 'KTECH điều chuyển Laser Alignment Rig cho Line CNC ON3', page: 'eqm' as PageId, vendor: 'KTECH' as VendorId },
-    { label: 'DAAL tăng cường 14 kỹ thuật viên vận hành CNC ca đêm', page: 'manpower' as PageId, vendor: 'DAAL' as VendorId },
-  ];
+  const tickerItems = isKo
+    ? [
+        { label: '신모델 라인 셋업 진행 중 (8건 중 6건 정상 일정)', page: 'new-model' as PageId, vendor: 'ALL' as const },
+        { label: 'HSTEC 핵심 설비 3대 예방보전 완료', page: 'eqm' as PageId, vendor: 'HSTEC' as VendorId },
+        { label: 'HOJEONG VINA 라인 생산 효율 +4% 향상', page: 'production' as PageId, vendor: 'HOJEONG VINA' as VendorId },
+        { label: 'KTECH CNC ON3 라인용 레이저 정렬 장비 긴급 이관', page: 'eqm' as PageId, vendor: 'KTECH' as VendorId },
+        { label: 'DAAL 야간조 CNC 숙련 기술자 14명 긴급 지원 투입', page: 'manpower' as PageId, vendor: 'DAAL' as VendorId },
+      ]
+    : [
+        { label: 'Các Model mới đang được triển khai (6/8 đúng kế hoạch)', page: 'new-model' as PageId, vendor: 'ALL' as const },
+        { label: 'HSTEC hoàn thành bảo dưỡng 3 thiết bị trọng yếu', page: 'eqm' as PageId, vendor: 'HSTEC' as VendorId },
+        { label: 'HOJEONG VINA nâng hiệu suất Line thêm 4%', page: 'production' as PageId, vendor: 'HOJEONG VINA' as VendorId },
+        { label: 'KTECH điều chuyển Laser Alignment Rig cho Line CNC ON3', page: 'eqm' as PageId, vendor: 'KTECH' as VendorId },
+        { label: 'DAAL tăng cường 14 kỹ thuật viên vận hành CNC ca đêm', page: 'manpower' as PageId, vendor: 'DAAL' as VendorId },
+      ];
 
   return (
     <div className="space-y-4">
@@ -206,14 +222,15 @@ export const VendorDailyPage: React.FC = () => {
             <div className="text-right text-xs text-[#334155] space-y-0.5">
               <div className="flex items-center justify-end gap-1.5 font-semibold text-[#14181F]">
                 <Calendar className="w-3.5 h-3.5 text-[#475569]" />
-                <span>Thứ Ba, 08 Dec 2026</span>
+                <span>{isKo ? '화요일, 2026.12.08' : 'Thứ Ba, 08 Dec 2026'}</span>
               </div>
               <div className="font-mono-data text-[11px] text-[#475569]">
-                Số 018 · <span className="font-bold text-[#B45309]">DEMO DATA</span>
+                {isKo ? '제018호' : 'Số 018'} ·{' '}
+                <span className="font-bold text-[#B45309]">DEMO DATA</span>
               </div>
               <div className="flex items-center justify-end gap-1 text-[11px] text-[#475569]">
                 <Sun className="w-3.5 h-3.5 text-[#D97706]" />
-                <span>28°C Hà Nội</span>
+                <span>{isKo ? '28°C 하노이' : '28°C Hà Nội'}</span>
               </div>
             </div>
           </div>
@@ -223,21 +240,23 @@ export const VendorDailyPage: React.FC = () => {
         <div className="newspaper-rule-double mt-1 px-2 py-1.5 bg-[#F2EDE1] flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold uppercase tracking-wider text-[11px] text-[#0B192C]">
-              Ấn bản điều hành số 018
+              {isKo ? '경영 데일리 제018호' : 'Ấn bản điều hành số 018'}
             </span>
             <span className="text-[#94A3B8]">·</span>
             <span className="text-[#475569]">
-              Số liệu mô phỏng kiểm thử (DEMO DATA) — Sẵn sàng đồng bộ VOMS PRO / ETMS PRO / GMES
+              {isKo
+                ? '테스트용 데모 데이터 (DEMO DATA) — VOMS PRO / ETMS PRO / GMES 연동 지원'
+                : 'Số liệu mô phỏng kiểm thử (DEMO DATA) — Sẵn sàng đồng bộ VOMS PRO / ETMS PRO / GMES'}
             </span>
           </div>
           <div className="flex items-center gap-2">
             <select
-              aria-label="Lọc theo Vendor trên trang nhất"
+              aria-label={isKo ? '벤더 선택' : 'Lọc theo Vendor trên trang nhất'}
               value={selectedVendorFilter}
               onChange={(e) => setSelectedVendorFilter(e.target.value as VendorId | 'ALL')}
               className="bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-0.5 text-xs font-semibold text-[#14181F] cursor-pointer"
             >
-              <option value="ALL">Tất cả 7 Vendor</option>
+              <option value="ALL">{isKo ? '전체 7개 벤더' : 'Tất cả 7 Vendor'}</option>
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.id}
@@ -245,15 +264,15 @@ export const VendorDailyPage: React.FC = () => {
               ))}
             </select>
             <select
-              aria-label="Khoảng thời gian"
+              aria-label={isKo ? '조회 기간' : 'Khoảng thời gian'}
               value={dateRange}
               onChange={(e) => setDateRange(e.target.value as typeof dateRange)}
               className="bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-0.5 text-xs font-semibold text-[#14181F] cursor-pointer"
             >
               <option value="today">08 Dec 2026</option>
-              <option value="7d">7 ngày</option>
-              <option value="30d">30 ngày</option>
-              <option value="q4">Quý IV 2026</option>
+              <option value="7d">{isKo ? '7일' : '7 ngày'}</option>
+              <option value="30d">{isKo ? '30일' : '30 ngày'}</option>
+              <option value="q4">{isKo ? '2026 4분기' : 'Quý IV 2026'}</option>
             </select>
           </div>
         </div>
@@ -265,13 +284,17 @@ export const VendorDailyPage: React.FC = () => {
         <div className="lg:col-span-8 lg:pr-5 lg:border-r lg:border-[#D4CCB8] space-y-4">
           <div>
             <span className="inline-block bg-[#B91C1C] text-white text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 mb-2">
-              TIN NỔI BẬT
+              {isKo ? '주요 뉴스' : 'TIN NỔI BẬT'}
             </span>
             <h2 className="editorial-headline text-3xl sm:text-4xl font-black text-[#14181F] tracking-tight leading-[1.1]">
-              TOÀN CẢNH 7 VENDOR: ĐIỀU GÌ ĐANG DIỄN RA?
+              {isKo
+                ? '7개 벤더 종합 현황: 지금 무슨 일이 일어나고 있는가?'
+                : 'TOÀN CẢNH 7 VENDOR: ĐIỀU GÌ ĐANG DIỄN RA?'}
             </h2>
             <p className="mt-1.5 text-sm md:text-[15px] text-[#334155]">
-              Bản tin điều hành tổng hợp tình hình sản xuất, thiết bị, chất lượng, nhân lực và phát triển Model mới.
+              {isKo
+                ? '생산, 설비(EQM), 품질, 인력, 자재 및 신모델 개발 현황을 통합 제공하는 일일 경영 브리핑.'
+                : 'Bản tin điều hành tổng hợp tình hình sản xuất, thiết bị, chất lượng, nhân lực và phát triển Model mới.'}
             </p>
           </div>
 
@@ -286,14 +309,21 @@ export const VendorDailyPage: React.FC = () => {
             >
               <EditorialImage
                 src={IMAGE_ASSETS.heroSmt}
-                alt="Toàn cảnh dây chuyền SMT và gia công CNC tại 7 Vendor"
-                caption="Bản tin hiện trường: Dây chuyền tự động & kiểm tra thông số vận hành (DEMO)"
+                alt={
+                  isKo
+                    ? '7개 벤더 자동화 SMT 및 정밀 생산 라인 전경'
+                    : 'Toàn cảnh dây chuyền SMT và gia công CNC tại 7 Vendor'
+                }
+                caption={
+                  isKo
+                    ? '현장 리포트: 자동화 SMT 라인 및 설비 텔레메트리 모니터링 (DEMO)'
+                    : 'Bản tin hiện trường: Dây chuyền tự động & kiểm tra thông số vận hành (DEMO)'
+                }
                 className="w-full h-44 md:h-full min-h-[168px] object-cover group-hover:opacity-95 transition-opacity"
               />
             </div>
 
             <div className="md:col-span-7 flex flex-col justify-between gap-3">
-              {/* 4 KPI Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <button
                   type="button"
@@ -304,7 +334,7 @@ export const VendorDailyPage: React.FC = () => {
                     {String(displayedVendors.length).padStart(2, '0')}
                   </div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#475569] mt-0.5">
-                    VENDORS
+                    {isKo ? '벤더 수' : 'VENDORS'}
                   </div>
                 </button>
                 <button
@@ -316,7 +346,8 @@ export const VendorDailyPage: React.FC = () => {
                     {totalLines}
                   </div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#475569] mt-0.5">
-                    LINES ({lines.filter((l) => l.status === 'Running').length} chạy)
+                    LINES ({lines.filter((l) => l.status === 'Running').length}{' '}
+                    {isKo ? '가동' : 'chạy'})
                   </div>
                 </button>
                 <button
@@ -345,12 +376,11 @@ export const VendorDailyPage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Group Health Trend + Status Donut */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-white border border-[#D4CCB8] p-3">
                 <div className="sm:col-span-7">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs font-bold text-[#14181F]">
-                      Xu hướng sức khỏe Group (7 Vendor)
+                      {isKo ? '그룹 건강도 추이 (7개 벤더)' : 'Xu hướng sức khỏe Group (7 Vendor)'}
                     </span>
                     <span className="px-1.5 py-0.5 bg-[#15803D] text-white text-[11px] font-bold font-mono-data">
                       {avgHealth}%
@@ -358,8 +388,8 @@ export const VendorDailyPage: React.FC = () => {
                   </div>
                   <div className="h-28 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={WEEKLY_HEALTH_TREND} margin={{ top: 8, right: 12, left: -24, bottom: 0 }}>
-                        <XAxis dataKey="week" tick={{ fontSize: 10, fill: '#475569' }} />
+                      <LineChart data={trendData} margin={{ top: 8, right: 12, left: -24, bottom: 0 }}>
+                        <XAxis dataKey="weekLabel" tick={{ fontSize: 10, fill: '#475569' }} />
                         <YAxis domain={[60, 100]} tick={{ fontSize: 10, fill: '#475569' }} />
                         <Tooltip
                           contentStyle={{
@@ -427,21 +457,23 @@ export const VendorDailyPage: React.FC = () => {
           </div>
         </div>
 
-        {/* RIGHT COLUMN: 7 VENDOR AT A GLANCE (4 cols) */}
+        {/* RIGHT COLUMN: 7 VENDOR AT A GLANCE */}
         <div className="lg:col-span-4 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between border-b-2 border-[#14181F] pb-1.5 mb-2">
               <h3 className="font-serif-editorial text-lg font-extrabold tracking-tight uppercase text-[#14181F]">
-                7 VENDOR AT A GLANCE
+                {isKo ? '7개 벤더 한눈에 보기' : '7 VENDOR AT A GLANCE'}
               </h3>
-              <span className="text-[11px] font-mono-data text-[#64748B]">Nhấp để xem hồ sơ</span>
+              <span className="text-[11px] font-mono-data text-[#64748B]">
+                {isKo ? '클릭하여 상세 보기' : 'Nhấp để xem hồ sơ'}
+              </span>
             </div>
 
             <div className="bg-white border border-[#D4CCB8]">
               <div className="grid grid-cols-12 px-3 py-1.5 bg-[#F2EDE1] border-b border-[#D4CCB8] text-[11px] font-bold uppercase text-[#475569]">
-                <div className="col-span-4">Vendor</div>
+                <div className="col-span-4">{isKo ? '벤더' : 'Vendor'}</div>
                 <div className="col-span-4 text-center">Health</div>
-                <div className="col-span-4 text-right">Trạng thái</div>
+                <div className="col-span-4 text-right">{isKo ? '상태' : 'Trạng thái'}</div>
               </div>
               <div className="divide-y divide-[#E5DEC9]">
                 {vendors.map((v) => {
@@ -466,11 +498,9 @@ export const VendorDailyPage: React.FC = () => {
                       }`}
                     >
                       <div className="col-span-4 pr-1">
-                        <div className="text-xs font-bold text-[#14181F] truncate">
-                          {v.id === 'HOJEONG VINA' ? 'HOJEONG VINA' : v.id}
-                        </div>
+                        <div className="text-xs font-bold text-[#14181F] truncate">{v.id}</div>
                         <div className="text-[10px] font-mono-data text-[#64748B]">
-                          {vendorIssueCount} vấn đề mở
+                          {vendorIssueCount} {isKo ? '미결 이슈' : 'vấn đề mở'}
                         </div>
                       </div>
                       <div className="col-span-4 flex items-center gap-2 pr-1">
@@ -495,51 +525,51 @@ export const VendorDailyPage: React.FC = () => {
           </div>
 
           <div className="mt-2 text-[11px] text-[#64748B] flex items-center justify-between">
-            <span>Nguồn đồng bộ: VOMS PRO · ETMS PRO · GMES</span>
+            <span>{isKo ? '연동 소스:' : 'Nguồn đồng bộ:'} VOMS PRO · ETMS PRO · GMES</span>
             <button
               type="button"
               onClick={() => setActivePage('control-tower')}
               className="font-semibold text-[#0B192C] hover:underline cursor-pointer"
             >
-              Xem vấn đề →
+              {isKo ? '이슈 보기 →' : 'Xem vấn đề →'}
             </button>
           </div>
         </div>
       </section>
 
-      {/* LOWER BROADSHEET ROW: BẢN TIN DOANH NGHIỆP | GROUP KPI HÔM NAY | AI WARNING CENTER */}
+      {/* LOWER BROADSHEET ROW */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 pb-2">
-        {/* BẢN TIN DOANH NGHIỆP (5 cols) */}
+        {/* BẢN TIN DOANH NGHIỆP */}
         <div className="lg:col-span-5 lg:pr-5 lg:border-r lg:border-[#D4CCB8]">
           <div className="flex items-center justify-between border-b-2 border-[#14181F] pb-1.5 mb-3">
             <h3 className="font-serif-editorial text-lg font-extrabold tracking-tight uppercase text-[#14181F]">
-              BẢN TIN DOANH NGHIỆP
+              {isKo ? '비즈니스 뉴스' : 'BẢN TIN DOANH NGHIỆP'}
             </h3>
             <button
               type="button"
               onClick={() => setActiveArticle(articles[3])}
               className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
             >
-              Tin vật tư & Model mới →
+              {isKo ? '자재 및 신모델 뉴스 →' : 'Tin vật tư & Model mới →'}
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {topNews.map((art) => {
+            {topNews.map(({ raw, tr: art }) => {
               const tagBg =
-                art.category === 'RỦI RO'
+                raw.category === 'RỦI RO'
                   ? 'bg-[#B91C1C]'
-                  : art.category === 'TÍCH CỰC'
+                  : raw.category === 'TÍCH CỰC'
                     ? 'bg-[#15803D]'
                     : 'bg-[#D97706]';
 
               return (
                 <article
                   key={art.id}
-                  onClick={() => setActiveArticle(art)}
+                  onClick={() => setActiveArticle(raw)}
                   role="button"
                   tabIndex={0}
-                  onKeyDown={(e) => e.key === 'Enter' && setActiveArticle(art)}
+                  onKeyDown={(e) => e.key === 'Enter' && setActiveArticle(raw)}
                   className="bg-white border border-[#D4CCB8] hover:border-[#0B192C] transition-colors flex flex-col cursor-pointer group"
                 >
                   <div className="relative">
@@ -551,7 +581,7 @@ export const VendorDailyPage: React.FC = () => {
                     <span
                       className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white ${tagBg}`}
                     >
-                      {art.category}
+                      {trArticleCategory(art.category, language)}
                     </span>
                   </div>
                   <div className="p-2.5 flex-1 flex flex-col justify-between">
@@ -574,11 +604,11 @@ export const VendorDailyPage: React.FC = () => {
           </div>
         </div>
 
-        {/* GROUP KPI HÔM NAY (3 cols) */}
+        {/* GROUP KPI HÔM NAY */}
         <div className="lg:col-span-3 lg:pr-5 lg:border-r lg:border-[#D4CCB8]">
           <div className="border-b-2 border-[#14181F] pb-1.5 mb-3">
             <h3 className="font-serif-editorial text-lg font-extrabold tracking-tight uppercase text-[#14181F]">
-              GROUP KPI HÔM NAY
+              {isKo ? '오늘의 그룹 KPI' : 'GROUP KPI HÔM NAY'}
             </h3>
           </div>
 
@@ -606,13 +636,13 @@ export const VendorDailyPage: React.FC = () => {
           </div>
         </div>
 
-        {/* AI WARNING CENTER (4 cols) */}
+        {/* AI WARNING CENTER */}
         <div className="lg:col-span-4">
           <div className="flex items-center justify-between border-b-2 border-[#14181F] pb-1.5 mb-3">
             <div className="flex items-center gap-1.5">
               <Cpu className="w-4 h-4 text-[#B91C1C]" />
               <h3 className="font-serif-editorial text-lg font-extrabold tracking-tight uppercase text-[#14181F]">
-                AI WARNING CENTER
+                {isKo ? 'AI 경보 센터' : 'AI WARNING CENTER'}
               </h3>
             </div>
             <button
@@ -620,7 +650,8 @@ export const VendorDailyPage: React.FC = () => {
               onClick={() => setActivePage('ai-advisor')}
               className="px-2 py-0.5 bg-[#B91C1C] text-white text-[11px] font-bold cursor-pointer hover:bg-[#991B1B]"
             >
-              {aiInsights.filter((a) => a.approvalStatus === 'Pending Approval').length} cảnh báo
+              {aiInsights.filter((a) => a.approvalStatus === 'Pending Approval').length}{' '}
+              {isKo ? '건 경보' : 'cảnh báo'}
             </button>
           </div>
 
@@ -646,7 +677,8 @@ export const VendorDailyPage: React.FC = () => {
                       {warn.recommendedAction}
                     </div>
                     <div className="text-[10px] font-mono-data text-[#64748B] mt-0.5">
-                      Phụ trách: {warn.responsiblePerson} · Hạn: {warn.deadline}
+                      {isKo ? '담당:' : 'Phụ trách:'} {warn.responsiblePerson} ·{' '}
+                      {isKo ? '기한:' : 'Hạn:'} {warn.deadline}
                     </div>
                   </div>
                 </div>
@@ -660,7 +692,7 @@ export const VendorDailyPage: React.FC = () => {
       {/* BOTTOM BREAKING NEWS TICKER */}
       <section className="no-print border border-[#14181F] bg-white flex items-center overflow-hidden">
         <div className="bg-[#B91C1C] text-white px-3 py-2 text-xs font-bold uppercase tracking-wider shrink-0 flex items-center gap-1.5">
-          <span>BREAKING NEWS</span>
+          <span>{isKo ? '속보 (BREAKING)' : 'BREAKING NEWS'}</span>
         </div>
 
         <div className="flex-1 overflow-hidden relative py-2">
@@ -689,7 +721,7 @@ export const VendorDailyPage: React.FC = () => {
           onClick={() => setActiveArticle(articles[4])}
           className="px-3 py-2 text-xs font-bold text-[#0B192C] hover:bg-[#F2EDE1] border-l border-[#D4CCB8] shrink-0 inline-flex items-center gap-1 cursor-pointer"
         >
-          <span>Xem tất cả tin tức</span>
+          <span>{isKo ? '전체 뉴스 보기' : 'Xem tất cả tin tức'}</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </section>

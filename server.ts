@@ -34,11 +34,14 @@ app.post('/api/ai-advisor', async (req, res) => {
       });
     }
 
-    const { prompt, focusVendor, operationalSnapshot } = req.body as {
+    const { prompt, focusVendor, operationalSnapshot, language } = req.body as {
       prompt?: string;
       focusVendor?: string;
       operationalSnapshot?: unknown;
+      language?: 'vi' | 'ko';
     };
+
+    const outputLang = language === 'ko' ? 'Korean (한국어)' : 'Vietnamese';
 
     const userQuery =
       prompt?.trim() ||
@@ -55,7 +58,7 @@ app.post('/api/ai-advisor', async (req, res) => {
       )}\n\nExecutive Question / Analysis Request:\n${userQuery}`,
       config: {
         systemInstruction:
-          'You are the AI Executive Advisor for VENDOR 360° – VENDOR DAILY (monitoring 7 manufacturing vendors: KHV, DAAL, DREAM TECH, KTECH, HSTEC, HOJEONG, HOJEONG VINA). Respond in Vietnamese with concise, factual manufacturing operations terminology. Strictly separate verified facts from predictions/hypotheses, never fabricate unverified metrics outside the provided snapshot, and emphasize that human approval is required before executing any operational action.',
+          `You are the AI Executive Advisor for VENDOR 360° – VENDOR DAILY (monitoring 7 manufacturing vendors: KHV, DAAL, DREAM TECH, KTECH, HSTEC, HOJEONG, HOJEONG VINA). Respond in ${outputLang} with concise, factual manufacturing operations terminology. Strictly separate verified facts from predictions/hypotheses, never fabricate unverified metrics outside the provided snapshot, and emphasize that human approval is required before executing any operational action.`,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
