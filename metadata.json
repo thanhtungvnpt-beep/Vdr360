@@ -1,0 +1,6 @@
+{
+  "name": "VENDOR 360° – VENDOR DAILY",
+  "description": "The 7-Vendor Business Chronicle — Enterprise Outsourcing Group Management & Manufacturing Operations Intelligence Platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

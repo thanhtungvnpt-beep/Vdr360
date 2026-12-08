@@ -1,0 +1,331 @@
+export type VendorId =
+  | 'KHV'
+  | 'DAAL'
+  | 'DREAM TECH'
+  | 'KTECH'
+  | 'HSTEC'
+  | 'HOJEONG'
+  | 'HOJEONG VINA';
+
+export type PageId =
+  | 'vendor-daily'
+  | 'control-tower'
+  | 'production'
+  | 'eqm'
+  | 'quality'
+  | 'manpower'
+  | 'material'
+  | 'new-model'
+  | 'reports'
+  | 'ai-advisor';
+
+export type DepartmentId =
+  | 'Production'
+  | 'EQM'
+  | 'Quality'
+  | 'Manpower'
+  | 'Material'
+  | 'New Model';
+
+export type OperationalStatus = 'ỔN ĐỊNH' | 'CẢNH BÁO' | 'RỦI RO';
+export type SeverityLevel = 'Cao' | 'Trung bình' | 'Thấp';
+export type DateRangePreset = 'today' | '7d' | '30d' | 'q4';
+
+export type UserRole =
+  | 'Central Group Admin'
+  | 'Vendor Manager (KTECH)'
+  | 'EQM Department Lead'
+  | 'Quality Assurance Lead'
+  | 'Production Planner';
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  initials: string;
+  email: string;
+  role: UserRole;
+  vendorScope: VendorId | 'ALL';
+  departmentScope: DepartmentId | 'ALL';
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  canApproveAI: boolean;
+}
+
+export interface Vendor {
+  id: VendorId;
+  shortCode: string;
+  name: string;
+  factoryName: string;
+  location: string;
+  healthScore: number;
+  status: OperationalStatus;
+  linesCount: number;
+  activeLines: number;
+  stoppedLines: number;
+  testLines: number;
+  oee: number;
+  plannedOutput: number;
+  actualOutput: number;
+  totalEquipment: number;
+  runningEquipment: number;
+  maintenanceEquipment: number;
+  breakdownEquipment: number;
+  setupEquipment: number;
+  defectRate: number;
+  ppm: number;
+  manpowerPlanned: number;
+  manpowerActual: number;
+  materialReadiness: number;
+  newModelProgress: number;
+  director: string;
+  integrationSource: 'VOMS PRO' | 'ETMS PRO' | 'GMES';
+}
+
+export interface ProductionLine {
+  id: string;
+  vendorId: VendorId;
+  lineCode: string;
+  modelName: string;
+  status: 'Running' | 'Test / Setup' | 'Stopped';
+  plannedQty: number;
+  actualQty: number;
+  oee: number;
+  downtimeMinutes: number;
+  shiftLeader: string;
+  dailyLogs: { date: string; planned: number; actual: number; downtimeMin: number }[];
+}
+
+export interface EquipmentItem {
+  id: string;
+  machineCode: string;
+  name: string;
+  category: 'SMT Placer' | 'CNC Machining' | 'Reflow Oven' | 'AOI Inspection' | 'Auto Assembly' | 'Press / Molding';
+  vendorId: VendorId;
+  lineCode: string;
+  status: 'Running' | 'Breakdown' | 'Maintenance' | 'Setup';
+  availabilityPct: number;
+  utilizationPct: number;
+  lastPmDate: string;
+  nextPmDate: string;
+  pmStatus: 'Completed' | 'Upcoming' | 'Overdue';
+  serialNumber: string;
+}
+
+export interface MaintenanceEvent {
+  id: string;
+  type: 'CM' | 'PM';
+  machineId: string;
+  machineCode: string;
+  vendorId: VendorId;
+  description: string;
+  rootCause: string;
+  technician: string;
+  startTime: string;
+  endTime: string;
+  repairStatus: 'In Progress' | 'Waiting Spare Parts' | 'Completed' | 'Scheduled';
+  downtimeHours: number;
+}
+
+export interface MroSparePart {
+  id: string;
+  partCode: string;
+  partName: string;
+  vendorId: VendorId;
+  requiredQty: number;
+  availableQty: number;
+  shortageQty: number;
+  purchaseStatus: 'In Stock' | 'PO Issued' | 'In Transit' | 'Urgent Reorder';
+  etaDate: string;
+}
+
+export interface EquipmentTransfer {
+  id: string;
+  machineCode: string;
+  machineName: string;
+  fromVendor: VendorId;
+  toVendor: VendorId;
+  reason: string;
+  transferDate: string;
+  status: 'Approved' | 'In Transit' | 'Completed';
+}
+
+export interface NcrRecord {
+  id: string;
+  vendorId: VendorId;
+  lineCode: string;
+  defectType: string;
+  defectQty: number;
+  severity: SeverityLevel;
+  rootCause: string;
+  correctiveAction: string;
+  owner: string;
+  deadline: string;
+  status: 'Open' | 'Investigating' | 'Verified' | 'Closed';
+}
+
+export interface CapaRecord {
+  id: string;
+  ncrId: string;
+  vendorId: VendorId;
+  title: string;
+  preventiveAction: string;
+  owner: string;
+  dueDate: string;
+  completionPct: number;
+  status: 'In Progress' | 'Verification' | 'Completed' | 'Overdue';
+}
+
+export interface IsoComplianceRecord {
+  id: string;
+  vendorId: VendorId;
+  standard: 'ISO 9001:2015' | 'ISO 14001:2015' | 'ISO 45001:2018' | 'IATF 16949';
+  documentStatus: 'Valid' | 'Renewal Pending' | 'Action Required';
+  expiryDate: string;
+  auditStatus: 'Passed' | 'Minor NC' | 'Scheduled';
+  nonComplianceCount: number;
+}
+
+export interface ManpowerDeptBreakdown {
+  vendorId: VendorId;
+  department: string;
+  planned: number;
+  actual: number;
+  shortage: number;
+  skillCoveragePct: number;
+  seniorityAvgMonths: number;
+}
+
+export interface SkillShortageRow {
+  skill: string;
+  shortageCount: number;
+  affectedVendors: VendorId[];
+  criticality: SeverityLevel;
+}
+
+export interface MaterialRecord {
+  id: string;
+  materialCode: string;
+  materialName: string;
+  vendorId: VendorId;
+  demandQty: number;
+  availableQty: number;
+  shortageQty: number;
+  unit: string;
+  purchaseStatus: 'Sufficient' | 'PO Pending' | 'PO Approved' | 'Delayed';
+  deliveryDate: string;
+  supplier: string;
+}
+
+export type NewModelStageName =
+  | '1. Machine Preparation'
+  | '2. JIG Preparation'
+  | '3. MRO Preparation'
+  | '4. SET/PBA Preparation'
+  | '5. Line Assembly'
+  | '6. Test Run';
+
+export interface NewModelStage {
+  stage: NewModelStageName;
+  plannedDeadline: string;
+  actualCompletion: string;
+  progressPct: number;
+  responsiblePerson: string;
+  status: 'Completed' | 'On Track' | 'Delayed' | 'At Risk';
+}
+
+export interface NewModelProject {
+  id: string;
+  projectCode: string;
+  projectName: string;
+  vendorId: VendorId;
+  lineCode: string;
+  blockName: string;
+  overallStatus: 'On Schedule' | 'Acceleration Required' | 'Delayed' | 'Completed';
+  deadline: string;
+  prepSummary: {
+    machinePct: number;
+    jigPct: number;
+    mroPct: number;
+    setPbaPct: number;
+  };
+  stages: NewModelStage[];
+}
+
+export interface IssueComment {
+  id: string;
+  author: string;
+  role: string;
+  timestamp: string;
+  text: string;
+}
+
+export interface IssueRecord {
+  id: string;
+  vendorId: VendorId;
+  department: DepartmentId;
+  title: string;
+  description: string;
+  severity: SeverityLevel;
+  rootCause: string;
+  action: string;
+  owner: string;
+  deadline: string;
+  status: 'Đang xử lý' | 'Quá hạn' | 'Kế hoạch' | 'Đã giải quyết';
+  escalated: boolean;
+  history: { timestamp: string; actor: string; note: string }[];
+  comments: IssueComment[];
+  attachments: string[];
+}
+
+export interface NewsArticle {
+  id: string;
+  category: 'RỦI RO' | 'TÍCH CỰC' | 'CẢNH BÁO' | 'MODEL MỚI' | 'THIẾT BỊ' | 'CHẤT LƯỢNG' | 'VẬT TƯ';
+  department: DepartmentId;
+  vendorId: VendorId;
+  headline: string;
+  summary: string;
+  fullText: string[];
+  date: string;
+  author: string;
+  imageUrl?: string;
+  linkedPage: PageId;
+}
+
+export interface AiInsight {
+  id: string;
+  capabilityTag: string;
+  title: string;
+  affectedVendor: VendorId;
+  department: DepartmentId;
+  riskLevel: 'Cao' | 'Trung bình' | 'Thấp';
+  verifiedFacts: string[];
+  supportingData: string;
+  predictionOrHypothesis: string;
+  recommendedAction: string;
+  responsiblePerson: string;
+  deadline: string;
+  approvalStatus: 'Pending Approval' | 'Approved' | 'Rejected' | 'Executed after Approval';
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  title: string;
+  vendorId: VendorId;
+  department: DepartmentId;
+  severity: SeverityLevel;
+  timestamp: string;
+  read: boolean;
+  targetPage: PageId;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  user: string;
+  role: UserRole;
+  action: string;
+  target: string;
+}
