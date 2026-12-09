@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
+  Newspaper,
   Plus,
   Wrench,
   X,
@@ -39,6 +40,7 @@ export const EqmPage: React.FC = () => {
     updateEquipment,
     updateMroPart,
     addTransfer,
+    openNewsComposer,
     setActivePage,
     currentUser,
     language,
@@ -1065,20 +1067,50 @@ export const EqmPage: React.FC = () => {
                       </select>
                     </div>
                   </div>
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEventId(null)}
-                      className="px-3 py-1 border border-[#D4CCB8] bg-[#FAF7F0] font-semibold cursor-pointer"
-                    >
-                      {isKo ? '닫기' : 'Đóng'}
-                    </button>
-                    <button
-                      type="submit"
-                      className="px-3.5 py-1 bg-[#0B192C] text-white font-semibold cursor-pointer"
-                    >
-                      {isKo ? '저장' : 'Lưu cập nhật'}
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {currentUser.canCreate ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openNewsComposer({
+                            category: 'THIẾT BỊ',
+                            vendorId: selectedEvent.vendorId,
+                            department: 'EQM',
+                            linkedPage: 'eqm',
+                            imageUrl: IMAGE_ASSETS.eqmCnc,
+                            sourceType: 'Escalated Record',
+                            headline: `EQM (${selectedEvent.vendorId}): ${selectedEvent.id} — ${selectedEvent.machineCode}`,
+                            summary: `${selectedEvent.description} (${selectedEvent.repairStatus})`,
+                            fullText: [
+                              `Cập nhật từ hồ sơ bảo trì ${selectedEvent.id} đối với thiết bị ${selectedEvent.machineCode} tại ${selectedEvent.vendorId}.`,
+                              `Nguyên nhân: ${editCause || selectedEvent.rootCause}. Kỹ thuật viên: ${editTech || selectedEvent.technician}.`,
+                            ],
+                          });
+                          setSelectedEventId(null);
+                        }}
+                        className="px-2.5 py-1 bg-[#F2EDE1] border border-[#0B192C] text-[#0B192C] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Newspaper className="w-3 h-3" />
+                        {isKo ? '뉴스 발행' : 'Phát hành bản tin EQM'}
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEventId(null)}
+                        className="px-3 py-1 border border-[#D4CCB8] bg-[#FAF7F0] font-semibold cursor-pointer"
+                      >
+                        {isKo ? '닫기' : 'Đóng'}
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                      >
+                        {isKo ? '저장' : 'Lưu cập nhật'}
+                      </button>
+                    </div>
                   </div>
                 </form>
               ) : (

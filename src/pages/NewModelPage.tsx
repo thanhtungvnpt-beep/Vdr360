@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, ChevronRight, X } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Newspaper, X } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
 import { IMAGE_ASSETS } from '../data/demoData';
@@ -11,8 +11,15 @@ import {
 import { NewModelProject } from '../types/platform';
 
 export const NewModelPage: React.FC = () => {
-  const { newModels, selectedVendorFilter, updateNewModelStage, setActivePage, currentUser, language } =
-    usePlatform();
+  const {
+    newModels,
+    selectedVendorFilter,
+    updateNewModelStage,
+    openNewsComposer,
+    setActivePage,
+    currentUser,
+    language,
+  } = usePlatform();
 
   const isKo = language === 'ko';
 
@@ -452,9 +459,40 @@ export const NewModelPage: React.FC = () => {
                   {liveSelected.projectCode} — {liveSelected.projectName}
                 </h3>
               </div>
-              <button type="button" onClick={() => setSelectedProjectId(null)} className="cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2.5">
+                {currentUser.canCreate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const avgPct = Math.round(
+                        liveSelected.stages.reduce((a, s) => a + s.progressPct, 0) /
+                          liveSelected.stages.length
+                      );
+                      openNewsComposer({
+                        category: 'MODEL MỚI',
+                        vendorId: liveSelected.vendorId,
+                        department: 'New Model',
+                        linkedPage: 'new-model',
+                        imageUrl: IMAGE_ASSETS.newModelSetup,
+                        sourceType: 'Editorial',
+                        headline: `New Model (${liveSelected.vendorId}): ${liveSelected.projectCode} đạt ${avgPct}% tiến độ`,
+                        summary: `Dự án ${liveSelected.projectName} trên Line ${liveSelected.lineCode} (${liveSelected.overallStatus}) — Deadline ${liveSelected.deadline}.`,
+                        fullText: liveSelected.stages.map(
+                          (s) => `${s.stage}: ${s.progressPct}% (${s.status}) — Phụ trách: ${s.responsiblePerson}`
+                        ),
+                      });
+                      setSelectedProjectId(null);
+                    }}
+                    className="px-2.5 py-1 bg-[#B91C1C] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Newspaper className="w-3.5 h-3.5" />
+                    {isKo ? '진척 뉴스 발행' : 'Phát hành bản tin Model'}
+                  </button>
+                )}
+                <button type="button" onClick={() => setSelectedProjectId(null)} className="cursor-pointer">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="p-5 space-y-4">

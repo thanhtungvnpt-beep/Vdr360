@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -9,7 +9,9 @@ import {
   Cpu,
   Factory,
   Layers,
+  Newspaper,
   Package,
+  Plus,
   ShieldCheck,
   Sun,
   Users,
@@ -29,6 +31,7 @@ import {
 import { usePlatform } from '../context/PlatformContext';
 import { IMAGE_ASSETS, WEEKLY_HEALTH_TREND } from '../data/demoData';
 import { EditorialImage, StatusLabel } from '../components/EditorialPrimitives';
+import { NewsArchiveModal } from '../components/NewsComposerModal';
 import { trAiInsight, trArticle, trArticleCategory } from '../i18n/translations';
 import { PageId, VendorId } from '../types/platform';
 
@@ -87,11 +90,14 @@ export const VendorDailyPage: React.FC = () => {
     selectedVendorFilter,
     setActiveArticle,
     setInspectVendorId,
+    openNewsComposer,
+    currentUser,
     dateRange,
     setDateRange,
     language,
   } = usePlatform();
 
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const isKo = language === 'ko';
 
   const displayedVendors =
@@ -171,9 +177,22 @@ export const VendorDailyPage: React.FC = () => {
   ];
 
   const pendingWarnings = aiInsights.slice(0, 3).map((w) => trAiInsight(w, language));
-  const topNews = articles.slice(0, 3).map((a) => ({ raw: a, tr: trArticle(a, language) }));
+  const publishedArticles = articles
+    .filter((a) => (a.publishStatus ?? 'Published') === 'Published')
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  const pendingReviewCount = articles.filter((a) => a.publishStatus === 'Pending Review').length;
+  const topNews = publishedArticles.slice(0, 3).map((a) => ({ raw: a, tr: trArticle(a, language) }));
+  const leadArticle = publishedArticles[0] || articles[0];
 
-  const tickerItems = isKo
+  const dynamicAlerts = publishedArticles
+    .filter((a) => a.sourceType === 'Auto-Dispatch' || a.pinned)
+    .slice(0, 2)
+    .map((a) => {
+      const trA = trArticle(a, language);
+      return { label: trA.headline, page: a.linkedPage, vendor: a.vendorId as VendorId | 'ALL' };
+    });
+
+  const baseTickerItems = isKo
     ? [
         { label: '신모델 라인 셋업 진행 중 (8건 중 6건 정상 일정)', page: 'new-model' as PageId, vendor: 'ALL' as const },
         { label: 'HSTEC 핵심 설비 3대 예방보전 완료', page: 'eqm' as PageId, vendor: 'HSTEC' as VendorId },
@@ -188,6 +207,8 @@ export const VendorDailyPage: React.FC = () => {
         { label: 'KTECH điều chuyển Laser Alignment Rig cho Line CNC ON3', page: 'eqm' as PageId, vendor: 'KTECH' as VendorId },
         { label: 'DAAL tăng cường 14 kỹ thuật viên vận hành CNC ca đêm', page: 'manpower' as PageId, vendor: 'DAAL' as VendorId },
       ];
+
+  const tickerItems = [...dynamicAlerts, ...baseTickerItems];
 
   return (
     <div className="space-y-4">
@@ -249,7 +270,26 @@ export const VendorDailyPage: React.FC = () => {
                 : 'Số liệu mô phỏng kiểm thử (DEMO DATA) — Sẵn sàng đồng bộ VOMS PRO / ETMS PRO / GMES'}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {pendingReviewCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setActivePage('control-tower')}
+                className="px-2 py-0.5 bg-[#FEF3C7] border border-[#D97706] text-[#B45309] text-xs font-bold cursor-pointer"
+              >
+                {pendingReviewCount} {isKo ? '건 승인 대기' : 'tin chờ duyệt'}
+              </button>
+            )}
+            {currentUser.canCreate && (
+              <button
+                type="button"
+                onClick={() => openNewsComposer()}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-[#B91C1C] text-white text-xs font-bold hover:bg-[#991B1B] cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>{isKo ? '뉴스 발행' : 'Đăng bản tin'}</span>
+              </button>
+            )}
             <select
               aria-label={isKo ? '벤더 선택' : 'Lọc theo Vendor trên trang nhất'}
               value={selectedVendorFilter}
@@ -301,11 +341,11 @@ export const VendorDailyPage: React.FC = () => {
           {/* Photo + 4 Hero KPI Cards */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
             <div
-              onClick={() => setActiveArticle(articles[0])}
+              onClick={() => leadArticle && setActiveArticle(leadArticle)}
               className="md:col-span-5 cursor-pointer group"
               role="button"
               tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && setActiveArticle(articles[0])}
+              onKeyDown={(e) => e.key === 'Enter' && leadArticle && setActiveArticle(leadArticle)}
             >
               <EditorialImage
                 src={IMAGE_ASSETS.heroSmt}
@@ -545,13 +585,25 @@ export const VendorDailyPage: React.FC = () => {
             <h3 className="font-serif-editorial text-lg font-extrabold tracking-tight uppercase text-[#14181F]">
               {isKo ? '비즈니스 뉴스' : 'BẢN TIN DOANH NGHIỆP'}
             </h3>
-            <button
-              type="button"
-              onClick={() => setActiveArticle(articles[3])}
-              className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
-            >
-              {isKo ? '자재 및 신모델 뉴스 →' : 'Tin vật tư & Model mới →'}
-            </button>
+            <div className="flex items-center gap-3">
+              {currentUser.canCreate && (
+                <button
+                  type="button"
+                  onClick={() => openNewsComposer()}
+                  className="text-xs font-bold text-[#B91C1C] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Newspaper className="w-3.5 h-3.5" />
+                  {isKo ? '기사 쓰기' : 'Viết bài'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setArchiveOpen(true)}
+                className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
+              >
+                {isKo ? `전체 (${publishedArticles.length}) →` : `Kho tin (${publishedArticles.length}) →`}
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -718,13 +770,15 @@ export const VendorDailyPage: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setActiveArticle(articles[4])}
+          onClick={() => setArchiveOpen(true)}
           className="px-3 py-2 text-xs font-bold text-[#0B192C] hover:bg-[#F2EDE1] border-l border-[#D4CCB8] shrink-0 inline-flex items-center gap-1 cursor-pointer"
         >
           <span>{isKo ? '전체 뉴스 보기' : 'Xem tất cả tin tức'}</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </section>
+
+      <NewsArchiveModal open={archiveOpen} onClose={() => setArchiveOpen(false)} />
     </div>
   );
 };

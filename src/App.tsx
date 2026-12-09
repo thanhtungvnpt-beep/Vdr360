@@ -13,6 +13,7 @@ import {
   SettingsModal,
   VendorDossierDrawer,
 } from './components/DetailDrawers';
+import { NewsComposerModal } from './components/NewsComposerModal';
 import { VendorDailyPage } from './pages/VendorDailyPage';
 import { EqmPage } from './pages/EqmPage';
 import { QualityPage } from './pages/QualityPage';
@@ -107,6 +108,7 @@ const WorkspaceShell: React.FC = () => {
       </footer>
 
       <ArticleModal />
+      <NewsComposerModal />
       <VendorDossierDrawer />
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
       <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />

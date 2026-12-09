@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Cpu,
   Edit3,
   MessageSquare,
+  Newspaper,
   Paperclip,
+  Pin,
   Plus,
   Send,
   Trash2,
@@ -18,35 +21,50 @@ import {
   KpiEditorialBox,
   SeverityStamp,
 } from '../components/EditorialPrimitives';
-import { DEPT_LABELS_I18N, trIssue, trIssueStatus } from '../i18n/translations';
+import {
+  DEPT_LABELS_I18N,
+  trArticle,
+  trArticleCategory,
+  trIssue,
+  trIssueStatus,
+} from '../i18n/translations';
 import { DepartmentId, IssueRecord, SeverityLevel, VendorId } from '../types/platform';
 
 export const IssueCenterPage: React.FC = () => {
   const {
     vendors,
     issues,
+    articles,
     selectedVendorFilter,
     addIssue,
     updateIssue,
     deleteIssue,
     addIssueComment,
     escalateIssue,
+    openNewsComposer,
+    updateArticle,
+    deleteArticle,
+    generateAiMorningBrief,
+    setActiveArticle,
     setActivePage,
     currentUser,
     language,
   } = usePlatform();
 
   const isKo = language === 'ko';
+  const isAdmin = currentUser.role === 'Central Group Admin';
 
   const ISSUE_TABS = [
     { id: 'overview', label: isKo ? '종합 현황' : 'Tổng quan' },
     { id: 'all', label: isKo ? '이슈 목록' : 'Danh sách vấn đề' },
     { id: 'actions', label: isKo ? '조치 (Action)' : 'Hành động (Action)' },
     { id: 'overdue', label: isKo ? '기한 초과' : 'Quá hạn' },
+    { id: 'newsroom', label: isKo ? '뉴스룸 (출판)' : 'Tòa soạn (Newsroom)' },
     { id: 'reports', label: isKo ? '보고서' : 'Báo cáo' },
   ];
 
   const [subTab, setSubTab] = useState('overview');
+  const [newsStatusFilter, setNewsStatusFilter] = useState<'ALL' | 'Pending Review' | 'Published' | 'Draft'>('ALL');
   const [deptFilter, setDeptFilter] = useState<DepartmentId | 'ALL'>('ALL');
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
@@ -269,6 +287,230 @@ export const IssueCenterPage: React.FC = () => {
         </div>
       )}
 
+      {subTab === 'newsroom' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-[#D4CCB8] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-serif-editorial text-lg font-bold text-[#14181F]">
+                {isKo
+                  ? 'VENDOR DAILY 뉴스룸 — 기사 승인 및 발행 관제'
+                  : 'TÒA SOẠN VENDOR DAILY — Kiểm duyệt, Tự động phát tin & Xuất bản'}
+              </h2>
+              <p className="text-xs text-[#475569] mt-0.5">
+                {isKo
+                  ? '자동 속보(Auto-Dispatch), AI 모닝 브리핑 및 벤더/부서별 제출 기사를 통합 관리합니다.'
+                  : 'Quản lý tập trung tin tự động từ sự cố (Auto-Dispatch), bản tin tổng hợp AI và bài viết do các Vendor/Trưởng bộ phận gửi lên.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {currentUser.canCreate && (
+                <button
+                  type="button"
+                  onClick={() => openNewsComposer()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#B91C1C] text-white text-xs font-bold hover:bg-[#991B1B] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {isKo ? '새 기사 작성' : 'Soạn bản tin mới'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => generateAiMorningBrief()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
+              >
+                <Cpu className="w-3.5 h-3.5 text-[#FDE68A]" />
+                {isKo ? 'AI 일일 브리핑 생성' : 'AI Tổng hợp bản tin đầu ca'}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs">
+            <div className="bg-white border border-[#D4CCB8] p-3">
+              <div className="text-[#475569] font-semibold uppercase text-[10px]">
+                {isKo ? '발행 완료 (Published)' : 'Đã xuất bản (Published)'}
+              </div>
+              <div className="text-xl font-black font-mono-data text-[#15803D] mt-0.5">
+                {articles.filter((a) => (a.publishStatus ?? 'Published') === 'Published').length}
+              </div>
+            </div>
+            <div className="bg-white border border-[#D4CCB8] p-3">
+              <div className="text-[#475569] font-semibold uppercase text-[10px]">
+                {isKo ? '승인 대기 (Pending)' : 'Chờ tòa soạn duyệt'}
+              </div>
+              <div className="text-xl font-black font-mono-data text-[#D97706] mt-0.5">
+                {articles.filter((a) => a.publishStatus === 'Pending Review').length}
+              </div>
+            </div>
+            <div className="bg-white border border-[#D4CCB8] p-3">
+              <div className="text-[#475569] font-semibold uppercase text-[10px]">
+                {isKo ? '자동 발행 (Auto-Dispatch)' : 'Tự động từ sự cố'}
+              </div>
+              <div className="text-xl font-black font-mono-data text-[#0B192C] mt-0.5">
+                {articles.filter((a) => a.sourceType === 'Auto-Dispatch').length}
+              </div>
+            </div>
+            <div className="bg-white border border-[#D4CCB8] p-3">
+              <div className="text-[#475569] font-semibold uppercase text-[10px]">
+                {isKo ? '초안 (Draft)' : 'Bản nháp (Draft)'}
+              </div>
+              <div className="text-xl font-black font-mono-data text-[#64748B] mt-0.5">
+                {articles.filter((a) => a.publishStatus === 'Draft').length}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#D4CCB8]">
+            <div className="px-4 py-2.5 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'ALL', label: isKo ? '전체' : 'Tất cả' },
+                    { id: 'Pending Review', label: isKo ? '승인 대기' : 'Chờ duyệt' },
+                    { id: 'Published', label: isKo ? '발행됨' : 'Đã xuất bản' },
+                    { id: 'Draft', label: isKo ? '초안' : 'Nháp' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setNewsStatusFilter(f.id)}
+                    className={`px-2.5 py-1 font-semibold cursor-pointer ${
+                      newsStatusFilter === f.id
+                        ? 'bg-[#0B192C] text-white'
+                        : 'bg-white border border-[#D4CCB8] text-[#334155]'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] text-[#64748B]">
+                {isAdmin
+                  ? isKo
+                    ? '총괄 관리자: 기사 승인 및 1면 고정 가능'
+                    : 'Central Admin: Có quyền duyệt đăng & ghim trang nhất'
+                  : isKo
+                    ? `현재 역할 (${currentUser.role})`
+                    : `Vai trò hiện tại (${currentUser.role})`}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                    <th className="py-2 px-3 text-left">{isKo ? '분류 / 출처' : 'Chuyên mục / Nguồn'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '제목 및 요약' : 'Tiêu đề & Tóm tắt'}</th>
+                    <th className="py-2 px-3 text-left">Vendor</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '작성자' : 'Tác giả'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '작업' : 'Thao tác'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5DEC9]">
+                  {articles
+                    .filter((a) => {
+                      const st = a.publishStatus ?? 'Published';
+                      if (newsStatusFilter !== 'ALL' && st !== newsStatusFilter) return false;
+                      if (selectedVendorFilter !== 'ALL' && a.vendorId !== selectedVendorFilter) return false;
+                      return true;
+                    })
+                    .map((raw) => {
+                      const art = trArticle(raw, language);
+                      const st = raw.publishStatus ?? 'Published';
+                      return (
+                        <tr key={art.id} className="hover:bg-[#FAF7F0]">
+                          <td className="py-2.5 px-3">
+                            <div className="font-bold text-[#14181F]">
+                              {trArticleCategory(art.category, language)}
+                            </div>
+                            <div className="text-[10px] font-mono-data text-[#64748B]">
+                              {raw.sourceType || 'Editorial'}
+                              {raw.pinned ? ' · PINNED' : ''}
+                            </div>
+                          </td>
+                          <td
+                            onClick={() => setActiveArticle(raw)}
+                            className="py-2.5 px-3 max-w-md cursor-pointer"
+                          >
+                            <div className="font-serif-editorial font-bold text-[#14181F] hover:text-[#B91C1C]">
+                              {art.headline}
+                            </div>
+                            <div className="text-[11px] text-[#475569] line-clamp-1">{art.summary}</div>
+                          </td>
+                          <td className="py-2.5 px-3 font-bold">{art.vendorId}</td>
+                          <td className="py-2.5 px-3 text-[11px] text-[#475569]">
+                            <div>{art.author}</div>
+                            <div className="font-mono-data text-[10px]">{art.date}</div>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                st === 'Published'
+                                  ? 'bg-[#DCFCE7] text-[#15803D]'
+                                  : st === 'Pending Review'
+                                    ? 'bg-[#FEF3C7] text-[#B45309]'
+                                    : 'bg-[#E2E8F0] text-[#475569]'
+                              }`}
+                            >
+                              {st}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {isAdmin && st !== 'Published' && (
+                                <button
+                                  type="button"
+                                  onClick={() => updateArticle(raw.id, { publishStatus: 'Published' })}
+                                  className="px-2 py-1 bg-[#15803D] text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  {isKo ? '승인' : 'Duyệt đăng'}
+                                </button>
+                              )}
+                              {isAdmin && st === 'Published' && (
+                                <button
+                                  type="button"
+                                  onClick={() => updateArticle(raw.id, { pinned: !raw.pinned })}
+                                  className={`px-2 py-1 border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                                    raw.pinned
+                                      ? 'bg-[#B91C1C] text-white border-[#B91C1C]'
+                                      : 'bg-white border-[#D4CCB8] text-[#14181F]'
+                                  }`}
+                                >
+                                  <Pin className="w-3 h-3" />
+                                  {raw.pinned ? (isKo ? '고정해제' : 'Bỏ ghim') : isKo ? '고정' : 'Ghim'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setActiveArticle(raw)}
+                                className="px-2 py-1 border border-[#D4CCB8] bg-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                {isKo ? '읽기' : 'Đọc'}
+                              </button>
+                              {currentUser.canDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => deleteArticle(raw.id)}
+                                  className="p-1 text-[#B91C1C] hover:text-[#7F1D1D] cursor-pointer"
+                                  title={isKo ? '삭제' : 'Xóa'}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subTab !== 'newsroom' && (
       <div className="bg-white border border-[#D4CCB8]">
         <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
           <h3 className="font-serif-editorial text-base font-bold">
@@ -364,6 +606,7 @@ export const IssueCenterPage: React.FC = () => {
           </table>
         </div>
       </div>
+      )}
 
       {/* DEEP ISSUE DETAIL CASE FILE DRAWER */}
       {activeIssue && (
@@ -569,6 +812,31 @@ export const IssueCenterPage: React.FC = () => {
                         ? '해결 완료 승인'
                         : 'Xác nhận đã giải quyết'}
                   </button>
+                  {currentUser.canCreate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openNewsComposer({
+                          category: activeIssue.severity === 'Cao' ? 'RỦI RO' : 'CẢNH BÁO',
+                          vendorId: activeIssue.vendorId,
+                          department: activeIssue.department,
+                          linkedPage: 'control-tower',
+                          sourceType: 'Escalated Record',
+                          headline: `${activeIssue.vendorId} (${activeIssue.id}): ${activeIssue.title}`,
+                          summary: `${activeIssue.description} — Phụ trách: ${activeIssue.owner} (Hạn: ${activeIssue.deadline}).`,
+                          fullText: [
+                            `Bản tin được trích xuất từ hồ sơ sự cố ${activeIssue.id} tại ${activeIssue.vendorId} (${activeIssue.department}).`,
+                            `Nguyên nhân gốc: ${activeIssue.rootCause}. Phương án khắc phục: ${activeIssue.action}.`,
+                          ],
+                        });
+                        setSelectedIssueId(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#0B192C] text-white hover:bg-[#1E3A5F] cursor-pointer"
+                    >
+                      <Newspaper className="w-3.5 h-3.5 text-[#FDE68A]" />
+                      {isKo ? '1면 뉴스로 발행' : 'Đưa lên Vendor Daily'}
+                    </button>
+                  )}
                 </div>
               )}
 

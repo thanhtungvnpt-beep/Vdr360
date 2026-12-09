@@ -140,14 +140,25 @@ const ARTICLE_KO: Record<
 export function trArticle(art: NewsArticle, lang: Language): NewsArticle {
   if (lang === 'vi') return art;
   const ko = ARTICLE_KO[art.id];
-  if (!ko) return art;
-  return {
-    ...art,
-    headline: ko.headline,
-    summary: ko.summary,
-    author: ko.author,
-    fullText: ko.fullText,
-  };
+  if (ko) {
+    return {
+      ...art,
+      headline: ko.headline,
+      summary: ko.summary,
+      author: ko.author,
+      fullText: ko.fullText,
+    };
+  }
+  if (art.koHeadline || art.koSummary || art.koFullText) {
+    return {
+      ...art,
+      headline: art.koHeadline || art.headline,
+      summary: art.koSummary || art.summary,
+      author: art.koAuthor || art.author,
+      fullText: art.koFullText && art.koFullText.length > 0 ? art.koFullText : art.fullText,
+    };
+  }
+  return art;
 }
 
 export function trArticleCategory(cat: NewsArticle['category'], lang: Language): string {

@@ -292,6 +292,13 @@ export interface NewsArticle {
   author: string;
   imageUrl?: string;
   linkedPage: PageId;
+  publishStatus?: 'Published' | 'Pending Review' | 'Draft';
+  sourceType?: 'Editorial' | 'Auto-Dispatch' | 'AI Brief' | 'Escalated Record';
+  pinned?: boolean;
+  koHeadline?: string;
+  koSummary?: string;
+  koFullText?: string[];
+  koAuthor?: string;
 }
 
 export interface AiInsight {

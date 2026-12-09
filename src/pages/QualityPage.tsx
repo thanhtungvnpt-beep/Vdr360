@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
+  Newspaper,
   Plus,
   Trash2,
   X,
@@ -43,6 +44,7 @@ export const QualityPage: React.FC = () => {
     deleteNcr,
     updateCapa,
     updateIsoRecord,
+    openNewsComposer,
     setActivePage,
     currentUser,
     language,
@@ -770,22 +772,52 @@ export const QualityPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedNcrId(null)}
-                  className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
-                >
-                  {isKo ? '닫기' : 'Đóng'}
-                </button>
-                {currentUser.canEdit && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                {currentUser.canCreate ? (
                   <button
-                    type="submit"
-                    className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                    type="button"
+                    onClick={() => {
+                      openNewsComposer({
+                        category: 'CHẤT LƯỢNG',
+                        vendorId: selectedNcr.vendorId,
+                        department: 'Quality',
+                        linkedPage: 'quality',
+                        imageUrl: IMAGE_ASSETS.qualityLab,
+                        sourceType: 'Escalated Record',
+                        headline: `Chất lượng (${selectedNcr.vendorId}): ${selectedNcr.id} — ${selectedNcr.defectType}`,
+                        summary: `Phát hiện ${selectedNcr.defectQty} sản phẩm lỗi trên ${selectedNcr.lineCode}. Tình trạng: ${ncrEditStatus}.`,
+                        fullText: [
+                          `Báo cáo 8D cho phiếu ${selectedNcr.id} tại ${selectedNcr.vendorId} (Line ${selectedNcr.lineCode}).`,
+                          `Nguyên nhân gốc: ${ncrEditCause}. Hành động khắc phục: ${ncrEditAction}.`,
+                        ],
+                      });
+                      setSelectedNcrId(null);
+                    }}
+                    className="px-3 py-1.5 bg-[#F2EDE1] border border-[#0B192C] text-[#0B192C] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    {isKo ? '8D 저장' : 'Lưu hồ sơ 8D'}
+                    <Newspaper className="w-3.5 h-3.5" />
+                    {isKo ? '품질 뉴스 발행' : 'Phát hành bản tin QA'}
                   </button>
+                ) : (
+                  <span />
                 )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedNcrId(null)}
+                    className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
+                  >
+                    {isKo ? '닫기' : 'Đóng'}
+                  </button>
+                  {currentUser.canEdit && (
+                    <button
+                      type="submit"
+                      className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                    >
+                      {isKo ? '8D 저장' : 'Lưu hồ sơ 8D'}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </form>

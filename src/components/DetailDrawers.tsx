@@ -7,10 +7,12 @@ import {
   CheckCircle2,
   Database,
   ExternalLink,
+  Pin,
   Printer,
   RefreshCw,
   Search,
   Shield,
+  Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -50,14 +52,18 @@ export const ArticleModal: React.FC = () => {
     setActivePage,
     setSelectedVendorFilter,
     setInspectVendorId,
+    updateArticle,
+    deleteArticle,
+    currentUser,
     language,
   } = usePlatform();
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
 
   if (!activeArticle) return null;
   const isKo = language === 'ko';
-  const art = trArticle(activeArticle, language);
-  const currentIdx = articles.findIndex((a) => a.id === activeArticle.id);
+  const liveArticle = articles.find((a) => a.id === activeArticle.id) || activeArticle;
+  const art = trArticle(liveArticle, language);
+  const currentIdx = articles.findIndex((a) => a.id === liveArticle.id);
   const prevArt = currentIdx > 0 ? articles[currentIdx - 1] : null;
   const nextArt = currentIdx >= 0 && currentIdx < articles.length - 1 ? articles[currentIdx + 1] : null;
   const linkedVendor = vendors.find((v) => v.id === art.vendorId);
@@ -66,6 +72,8 @@ export const ArticleModal: React.FC = () => {
     .slice(0, 3)
     .map((i) => trIssue(i, language));
   const isBookmarked = bookmarkedIds.includes(art.id);
+  const isAdmin = currentUser.role === 'Central Group Admin';
+  const status = liveArticle.publishStatus ?? 'Published';
 
   const openDepartment = () => {
     setSelectedVendorFilter(art.vendorId);
@@ -99,6 +107,32 @@ export const ArticleModal: React.FC = () => {
             <span className="text-[#FDE68A] hidden sm:inline font-mono-data">DEMO DATA</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            {isAdmin && status !== 'Published' && (
+              <button
+                type="button"
+                onClick={() => updateArticle(liveArticle.id, { publishStatus: 'Published' })}
+                className="px-2 py-1 text-[11px] font-bold bg-[#15803D] text-white inline-flex items-center gap-1 cursor-pointer"
+              >
+                <CheckCircle2 className="w-3 h-3" />
+                <span>{isKo ? '발행 승인' : 'Duyệt xuất bản'}</span>
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => updateArticle(liveArticle.id, { pinned: !liveArticle.pinned })}
+                className={`px-2 py-1 text-[11px] font-semibold border inline-flex items-center gap-1 cursor-pointer ${
+                  liveArticle.pinned
+                    ? 'bg-[#B91C1C] text-white border-[#B91C1C]'
+                    : 'border-[#334155] text-[#CBD5E1] hover:text-white'
+                }`}
+              >
+                <Pin className="w-3 h-3" />
+                <span className="hidden sm:inline">
+                  {liveArticle.pinned ? (isKo ? '고정 해제' : 'Bỏ ghim') : isKo ? '1면 고정' : 'Ghim'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -123,6 +157,19 @@ export const ArticleModal: React.FC = () => {
               <Printer className="w-3 h-3" />
               <span className="hidden sm:inline">{isKo ? '인쇄' : 'In'}</span>
             </button>
+            {currentUser.canDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  deleteArticle(liveArticle.id);
+                  setActiveArticle(null);
+                }}
+                className="p-1 text-[#FCA5A5] hover:text-white cursor-pointer"
+                title={isKo ? '기사 삭제' : 'Xóa bản tin'}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveArticle(null)}
@@ -144,6 +191,18 @@ export const ArticleModal: React.FC = () => {
               <span className="font-mono-data">{art.date}</span>
               <span>·</span>
               <span>{art.author}</span>
+              {liveArticle.sourceType && (
+                <>
+                  <span>·</span>
+                  <span className="text-[#0B192C] uppercase text-[11px]">{liveArticle.sourceType}</span>
+                </>
+              )}
+              {status !== 'Published' && (
+                <>
+                  <span>·</span>
+                  <span className="text-[#B45309] uppercase text-[11px] font-bold">{status}</span>
+                </>
+              )}
             </div>
 
             <h2 className="editorial-headline text-2xl md:text-3xl font-extrabold text-[#14181F] leading-tight">
