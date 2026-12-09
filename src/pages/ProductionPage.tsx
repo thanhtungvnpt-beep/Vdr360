@@ -14,7 +14,7 @@ import {
   YAxis,
 } from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
-import { IMAGE_ASSETS, WEEKLY_HEALTH_TREND } from '../data/demoData';
+import { IMAGE_ASSETS } from '../data/demoData';
 import { trIssue } from '../i18n/translations';
 import {
   DepartmentHeader,
@@ -22,6 +22,11 @@ import {
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
 import { ProductionLine } from '../types/platform';
+import {
+  getDateRangeLabel,
+  getDateRangeMultiplier,
+  getTrendSeriesByRange,
+} from '../utils/kpiRollup';
 
 export const ProductionPage: React.FC = () => {
   const {
@@ -30,6 +35,7 @@ export const ProductionPage: React.FC = () => {
     issues,
     selectedVendorFilter,
     setSelectedVendorFilter,
+    dateRange,
     updateLineOutput,
     setActivePage,
     currentUser,
@@ -65,8 +71,10 @@ export const ProductionPage: React.FC = () => {
       ? lines
       : lines.filter((l) => l.vendorId === selectedVendorFilter);
 
-  const plannedTotal = filteredVendors.reduce((a, v) => a + v.plannedOutput, 0);
-  const actualTotal = filteredVendors.reduce((a, v) => a + v.actualOutput, 0);
+  const rangeMultiplier = getDateRangeMultiplier(dateRange);
+  const rangeLabel = getDateRangeLabel(dateRange, isKo);
+  const plannedTotal = filteredVendors.reduce((a, v) => a + v.plannedOutput, 0) * rangeMultiplier;
+  const actualTotal = filteredVendors.reduce((a, v) => a + v.actualOutput, 0) * rangeMultiplier;
   const achievementPct = plannedTotal ? Math.round((actualTotal / plannedTotal) * 100) : 0;
   const activeLinesCount = filteredLines.filter((l) => l.status === 'Running').length;
   const stoppedLinesCount = filteredLines.filter((l) => l.status === 'Stopped').length;
@@ -74,18 +82,18 @@ export const ProductionPage: React.FC = () => {
   const avgOee = Math.round(
     filteredVendors.reduce((a, v) => a + v.oee, 0) / Math.max(1, filteredVendors.length)
   );
+  const avgHealth = Math.round(
+    filteredVendors.reduce((a, v) => a + v.healthScore, 0) / Math.max(1, filteredVendors.length)
+  );
 
   const oeeChartData = vendors.map((v) => ({
     vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
     oee: v.oee,
-    planned: Math.round(v.plannedOutput / 1000),
-    actual: Math.round(v.actualOutput / 1000),
+    planned: Math.round((v.plannedOutput * rangeMultiplier) / 1000),
+    actual: Math.round((v.actualOutput * rangeMultiplier) / 1000),
   }));
 
-  const weeklyTrend = WEEKLY_HEALTH_TREND.map((w) => ({
-    ...w,
-    week: isKo && w.week === 'Tuần này' ? '금주' : w.week,
-  }));
+  const weeklyTrend = getTrendSeriesByRange(dateRange, avgHealth, avgOee, isKo);
 
   const openLineDrill = (line: ProductionLine) => {
     setDrillLineId(line.id);
@@ -128,13 +136,13 @@ export const ProductionPage: React.FC = () => {
         <KpiEditorialBox
           label={isKo ? '생산 계획 (Planned)' : 'Kế hoạch (Planned)'}
           value={plannedTotal.toLocaleString()}
-          sublabel={isKo ? 'pcs / 주' : 'pcs / tuần'}
+          sublabel={rangeLabel}
         />
         <KpiEditorialBox
           label={isKo ? '생산 실적 (Actual)' : 'Thực tế (Actual)'}
           value={actualTotal.toLocaleString()}
           tone="good"
-          sublabel={isKo ? '완료 수량' : 'pcs hoàn thành'}
+          sublabel={`${rangeLabel} · pcs`}
         />
         <KpiEditorialBox
           label={isKo ? '목표 달성률' : 'Đạt kế hoạch'}
@@ -431,14 +439,14 @@ export const ProductionPage: React.FC = () => {
           </div>
           <div className="bg-white border border-[#D4CCB8] p-4">
             <h3 className="font-serif-editorial text-base font-bold mb-3">
-              {isKo ? '최근 5주 그룹 OEE 추이 (%)' : 'Xu hướng OEE Group 5 tuần gần nhất (%)'}
+              {isKo ? '그룹 OEE 추이 (%)' : 'Xu hướng OEE Group (%)'} — {rangeLabel}
             </h3>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={weeklyTrend}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
-                  <XAxis dataKey="week" />
-                  <YAxis domain={[70, 100]} />
+                  <XAxis dataKey="label" />
+                  <YAxis domain={[60, 100]} />
                   <Tooltip />
                   <Line type="monotone" dataKey="oee" name="OEE %" stroke="#15803D" strokeWidth={2.5} />
                 </LineChart>

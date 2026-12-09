@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Cpu,
   Edit3,
+  Languages,
   MessageSquare,
   Newspaper,
   Paperclip,
@@ -45,6 +46,7 @@ export const IssueCenterPage: React.FC = () => {
     updateArticle,
     deleteArticle,
     generateAiMorningBrief,
+    dispatchOutboundAlert,
     setActiveArticle,
     setActivePage,
     currentUser,
@@ -85,6 +87,13 @@ export const IssueCenterPage: React.FC = () => {
   const [newSeverity, setNewSeverity] = useState<SeverityLevel>('Trung bình');
   const [newOwner, setNewOwner] = useState('Planner');
   const [newDeadline, setNewDeadline] = useState('14 Dec');
+  const [newKoTitle, setNewKoTitle] = useState('');
+  const [newKoDesc, setNewKoDesc] = useState('');
+  const [newKoCause, setNewKoCause] = useState('');
+  const [newKoAction, setNewKoAction] = useState('');
+  const [issueTranslating, setIssueTranslating] = useState(false);
+  const [issueTranslateErr, setIssueTranslateErr] = useState<string | null>(null);
+  const [dispatchBanner, setDispatchBanner] = useState<string | null>(null);
 
   const filteredIssues = issues
     .filter((i) => {
@@ -137,6 +146,38 @@ export const IssueCenterPage: React.FC = () => {
     setAttachmentName('');
   };
 
+  const handleTranslateNewIssue = async () => {
+    if (!newTitle.trim()) return;
+    setIssueTranslating(true);
+    setIssueTranslateErr(null);
+    try {
+      const res = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetLang: 'ko',
+          fields: {
+            title: newTitle.trim(),
+            description: newDesc.trim() || newTitle.trim(),
+            rootCause: newCause.trim() || 'Đang điều tra nguyên nhân',
+            action: newAction.trim() || 'Triển khai hành động khắc phục',
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const tr = data.translated || {};
+      if (tr.title) setNewKoTitle(tr.title);
+      if (tr.description) setNewKoDesc(tr.description);
+      if (tr.rootCause) setNewKoCause(tr.rootCause);
+      if (tr.action) setNewKoAction(tr.action);
+    } catch (err: unknown) {
+      setIssueTranslateErr(err instanceof Error ? err.message : 'Translation failed');
+    } finally {
+      setIssueTranslating(false);
+    }
+  };
+
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
@@ -151,11 +192,20 @@ export const IssueCenterPage: React.FC = () => {
       owner: newOwner.trim(),
       deadline: newDeadline.trim(),
       status: 'Đang xử lý',
+      koTitle: newKoTitle.trim() || undefined,
+      koDescription: newKoDesc.trim() || undefined,
+      koRootCause: newKoCause.trim() || undefined,
+      koAction: newKoAction.trim() || undefined,
     });
     setNewTitle('');
     setNewDesc('');
     setNewCause('');
     setNewAction('');
+    setNewKoTitle('');
+    setNewKoDesc('');
+    setNewKoCause('');
+    setNewKoAction('');
+    setIssueTranslateErr(null);
     setShowNewModal(false);
   };
 
@@ -321,8 +371,34 @@ export const IssueCenterPage: React.FC = () => {
                 <Cpu className="w-3.5 h-3.5 text-[#FDE68A]" />
                 {isKo ? 'AI 일일 브리핑 생성' : 'AI Tổng hợp bản tin đầu ca'}
               </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const log = await dispatchOutboundAlert(
+                    'Email Digest',
+                    'VENDOR DAILY Newsroom Morning Dispatch',
+                    selectedVendorFilter,
+                    `Published dispatches summary (${articles.filter((a) => (a.publishStatus ?? 'Published') === 'Published').length} articles).`
+                  );
+                  setDispatchBanner(
+                    isKo
+                      ? `[${log.channel}] 발송 완료 (${log.status})`
+                      : `Đã phát hành bản tin qua [${log.channel}] (${log.status})`
+                  );
+                  setTimeout(() => setDispatchBanner(null), 3500);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B192C] bg-white text-[#0B192C] text-xs font-bold hover:bg-[#F2EDE1] cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {isKo ? '일일 다이제스트 발송' : 'Gửi Digest sáng'}
+              </button>
             </div>
           </div>
+          {dispatchBanner && (
+            <div className="bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] px-4 py-2 text-xs font-semibold">
+              {dispatchBanner}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs">
             <div className="bg-white border border-[#D4CCB8] p-3">
@@ -1067,6 +1143,41 @@ export const IssueCenterPage: React.FC = () => {
                   />
                 </div>
               </div>
+              <div className="border-t border-[#E5DEC9] pt-2 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#0B192C]">
+                    {isKo ? '이중 언어 지원 (한국어 자동 번역)' : 'Song ngữ Việt ↔ Hàn (AI Auto-Translate)'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={issueTranslating || !newTitle.trim()}
+                    onClick={handleTranslateNewIssue}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B192C] text-white text-[11px] font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    <Languages className="w-3 h-3 text-[#FDE68A]" />
+                    {issueTranslating
+                      ? isKo
+                        ? '번역 중...'
+                        : 'Đang dịch...'
+                      : isKo
+                        ? 'AI 한국어 번역'
+                        : 'AI Dịch sang tiếng Hàn'}
+                  </button>
+                </div>
+                {issueTranslateErr && (
+                  <div className="bg-[#FEE2E2] border border-[#FECACA] text-[#B91C1C] px-2.5 py-1.5">
+                    {issueTranslateErr}
+                  </div>
+                )}
+                {newKoTitle && (
+                  <div className="bg-[#FAF7F0] border border-[#D4CCB8] p-2 text-[11px] space-y-0.5">
+                    <div className="font-bold text-[#14181F]">[KO] {newKoTitle}</div>
+                    {newKoCause && <div className="text-[#475569]">원인: {newKoCause}</div>}
+                    {newKoAction && <div className="text-[#475569]">조치: {newKoAction}</div>}
+                  </div>
+                )}
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"

@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import {
   Bell,
   Home,
+  Lock,
   Menu,
   Search,
   Settings,
+  Tv,
   X,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
@@ -30,8 +32,16 @@ export const GlobalNav: React.FC<{
   onOpenProfile: () => void;
   onOpenSettings: () => void;
 }> = ({ onOpenSearch, onOpenNotifications, onOpenProfile, onOpenSettings }) => {
-  const { activePage, setActivePage, notifications, currentUser, language, setLanguage } =
-    usePlatform();
+  const {
+    activePage,
+    setActivePage,
+    notifications,
+    currentUser,
+    isVendorLocked,
+    setBriefingMode,
+    language,
+    setLanguage,
+  } = usePlatform();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -130,6 +140,17 @@ export const GlobalNav: React.FC<{
 
           <button
             type="button"
+            aria-label={language === 'ko' ? 'TV 브리핑 모드' : 'Chế độ Giao ban (TV Briefing)'}
+            onClick={() => setBriefingMode(true)}
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold bg-[#162D4C] border border-[#334155] text-[#FDE68A] hover:bg-[#1E3A5F] transition-colors cursor-pointer"
+            title={language === 'ko' ? '아침 브리핑 TV 모드' : 'Mở chế độ Giao ban TV Wallboard'}
+          >
+            <Tv className="w-3.5 h-3.5" />
+            <span>TV</span>
+          </button>
+
+          <button
+            type="button"
             aria-label={language === 'ko' ? '통합 검색' : 'Tìm kiếm toàn hệ thống'}
             onClick={onOpenSearch}
             className="p-2 text-[#CBD5E1] hover:text-white hover:bg-[#1E293B] transition-colors cursor-pointer"
@@ -179,6 +200,7 @@ export const GlobalNav: React.FC<{
                   : 'Group Admin'
                 : currentUser.role.split(' ')[0]}
             </span>
+            {isVendorLocked && <Lock className="w-3 h-3 text-[#FDE68A]" />}
           </button>
 
           <button

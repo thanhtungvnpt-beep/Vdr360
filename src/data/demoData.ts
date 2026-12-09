@@ -1004,6 +1004,7 @@ export const INITIAL_AI_INSIGHTS: AiInsight[] = [
     responsiblePerson: 'Trần Quốc Bảo / EQM Lead',
     deadline: '10 Dec 2026',
     approvalStatus: 'Pending Approval',
+    actionType: 'transfer-equipment',
   },
   {
     id: 'AI-02',
@@ -1022,6 +1023,7 @@ export const INITIAL_AI_INSIGHTS: AiInsight[] = [
     responsiblePerson: 'Nguyễn Văn Hùng / Group HR',
     deadline: '13 Dec 2026',
     approvalStatus: 'Pending Approval',
+    actionType: 'transfer-manpower',
   },
   {
     id: 'AI-03',
@@ -1042,6 +1044,7 @@ export const INITIAL_AI_INSIGHTS: AiInsight[] = [
     approvalStatus: 'Approved',
     reviewedBy: 'Trần Nguyên (TN)',
     reviewedAt: '08 Dec 2026 08:00',
+    actionType: 'schedule-pm',
   },
   {
     id: 'AI-04',
@@ -1060,6 +1063,7 @@ export const INITIAL_AI_INSIGHTS: AiInsight[] = [
     responsiblePerson: 'Lee Jung-Woo / QA Lead',
     deadline: '11 Dec 2026',
     approvalStatus: 'Pending Approval',
+    actionType: 'advance-capa',
   },
 ];
 

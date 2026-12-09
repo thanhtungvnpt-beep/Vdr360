@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, FileSpreadsheet, Printer } from 'lucide-react';
+import { Download, FileSpreadsheet, Printer, Send } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -13,15 +13,20 @@ import {
   YAxis,
 } from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
-import { WEEKLY_HEALTH_TREND } from '../data/demoData';
 import {
   DepartmentHeader,
   KpiEditorialBox,
   StatusLabel,
 } from '../components/EditorialPrimitives';
+import {
+  getDateRangeLabel,
+  getDateRangeMultiplier,
+  getTrendSeriesByRange,
+} from '../utils/kpiRollup';
 
 export const ReportsPage: React.FC = () => {
-  const { vendors, issues, selectedVendorFilter, language } = usePlatform();
+  const { vendors, issues, selectedVendorFilter, dateRange, dispatchOutboundAlert, language } =
+    usePlatform();
   const isKo = language === 'ko';
 
   const REPORT_TABS = [
@@ -45,6 +50,15 @@ export const ReportsPage: React.FC = () => {
     selectedVendorFilter === 'ALL'
       ? issues
       : issues.filter((i) => i.vendorId === selectedVendorFilter);
+  const rangeMultiplier = getDateRangeMultiplier(dateRange);
+  const rangeLabel = getDateRangeLabel(dateRange, isKo);
+  const avgHealth = Math.round(
+    filteredVendors.reduce((a, v) => a + v.healthScore, 0) / Math.max(1, filteredVendors.length)
+  );
+  const avgOee = Math.round(
+    filteredVendors.reduce((a, v) => a + v.oee, 0) / Math.max(1, filteredVendors.length)
+  );
+  const rangeTrend = getTrendSeriesByRange(dateRange, avgHealth, avgOee, isKo);
 
   const exportExcel = () => {
     const rowsXml = filteredVendors
@@ -56,8 +70,8 @@ export const ReportsPage: React.FC = () => {
         <Cell><Data ss:Type="Number">${v.healthScore}</Data></Cell>
         <Cell><Data ss:Type="String">${v.status}</Data></Cell>
         <Cell><Data ss:Type="Number">${v.oee}</Data></Cell>
-        <Cell><Data ss:Type="Number">${v.plannedOutput}</Data></Cell>
-        <Cell><Data ss:Type="Number">${v.actualOutput}</Data></Cell>
+        <Cell><Data ss:Type="Number">${v.plannedOutput * rangeMultiplier}</Data></Cell>
+        <Cell><Data ss:Type="Number">${v.actualOutput * rangeMultiplier}</Data></Cell>
         <Cell><Data ss:Type="Number">${v.defectRate}</Data></Cell>
         <Cell><Data ss:Type="Number">${v.manpowerActual}</Data></Cell>
         <Cell><Data ss:Type="Number">${v.manpowerPlanned}</Data></Cell>
@@ -194,7 +208,28 @@ export const ReportsPage: React.FC = () => {
         activeSubTab={subTab}
         onSubTabChange={setSubTab}
         rightActions={
-          <div className="no-print flex items-center gap-2">
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const log = await dispatchOutboundAlert(
+                  'Email Digest',
+                  `Executive Report (${rangeLabel}) — Avg Health ${avgHealth}%`,
+                  selectedVendorFilter,
+                  `${filteredVendors.length} vendors · ${filteredIssues.filter((i) => i.status !== 'Đã giải quyết').length} open issues`
+                );
+                setExportNotice(
+                  isKo
+                    ? `[${log.channel}] 경영 보고서 발송 완료 (${log.status})`
+                    : `Đã phát hành Executive Digest qua [${log.channel}] (${log.status})!`
+                );
+                setTimeout(() => setExportNotice(null), 3500);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#1E3A5F] text-white text-xs font-semibold hover:bg-[#0B192C] cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5 text-[#FDE68A]" />
+              {isKo ? 'Digest 발송' : 'Gửi Digest'}
+            </button>
             <button
               type="button"
               onClick={exportExcel}
@@ -233,7 +268,7 @@ export const ReportsPage: React.FC = () => {
         <KpiEditorialBox
           label={isKo ? '보고서 유형' : 'Loại báo cáo'}
           value={REPORT_TABS.find((t) => t.id === subTab)?.label || ''}
-          sublabel="08 Dec 2026"
+          sublabel={rangeLabel}
         />
         <KpiEditorialBox label={isKo ? '대상 벤더 수' : 'Vendor trong phạm vi'} value={filteredVendors.length} sublabel="DEMO DATA" />
         <KpiEditorialBox
@@ -295,10 +330,10 @@ export const ReportsPage: React.FC = () => {
                   <Bar dataKey="resolved" name={isKo ? '해결됨' : 'Đã xử lý'} fill="#15803D" />
                 </BarChart>
               ) : (
-                <LineChart data={WEEKLY_HEALTH_TREND}>
+                <LineChart data={rangeTrend}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
-                  <XAxis dataKey="week" tick={{ fontSize: 11 }} />
-                  <YAxis domain={[70, 100]} tick={{ fontSize: 11 }} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                  <YAxis domain={[60, 100]} tick={{ fontSize: 11 }} />
                   <Tooltip />
                   <Legend />
                   <Line type="monotone" dataKey="health" name="Group Health %" stroke="#15803D" strokeWidth={2.5} />
@@ -316,7 +351,7 @@ export const ReportsPage: React.FC = () => {
             {isKo ? '7개 벤더 경영 스코어카드' : 'Bảng Tổng hợp Điều hành 7 Vendor'} (
             {REPORT_TABS.find((t) => t.id === subTab)?.label})
           </h3>
-          <span className="text-[11px] font-mono-data text-[#64748B]">DEMO DATA · 08 Dec 2026</span>
+          <span className="text-[11px] font-mono-data text-[#64748B]">DEMO DATA · {rangeLabel}</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -343,7 +378,8 @@ export const ReportsPage: React.FC = () => {
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono-data">{v.oee}%</td>
                   <td className="py-2.5 px-3 text-right font-mono-data">
-                    {v.actualOutput.toLocaleString()} / {v.plannedOutput.toLocaleString()}
+                    {(v.actualOutput * rangeMultiplier).toLocaleString()} /{' '}
+                    {(v.plannedOutput * rangeMultiplier).toLocaleString()}
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono-data">{v.defectRate.toFixed(2)}%</td>
                   <td className="py-2.5 px-3 text-right font-mono-data">

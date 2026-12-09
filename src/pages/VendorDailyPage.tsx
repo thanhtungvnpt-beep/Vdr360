@@ -14,6 +14,7 @@ import {
   Plus,
   ShieldCheck,
   Sun,
+  Tv,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -29,11 +30,12 @@ import {
   YAxis,
 } from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
-import { IMAGE_ASSETS, WEEKLY_HEALTH_TREND } from '../data/demoData';
+import { IMAGE_ASSETS } from '../data/demoData';
 import { EditorialImage, StatusLabel } from '../components/EditorialPrimitives';
 import { NewsArchiveModal } from '../components/NewsComposerModal';
 import { trAiInsight, trArticle, trArticleCategory } from '../i18n/translations';
 import { PageId, VendorId } from '../types/platform';
+import { getDateRangeLabel, getTrendSeriesByRange } from '../utils/kpiRollup';
 
 const FactoryEngravingLeft: React.FC = () => (
   <svg
@@ -92,6 +94,8 @@ export const VendorDailyPage: React.FC = () => {
     setInspectVendorId,
     openNewsComposer,
     currentUser,
+    isVendorLocked,
+    setBriefingMode,
     dateRange,
     setDateRange,
     language,
@@ -126,10 +130,11 @@ export const VendorDailyPage: React.FC = () => {
     { name: isKo ? '위험' : 'Rủi ro', value: riskCount, color: '#DC2626' },
   ];
 
-  const trendData = WEEKLY_HEALTH_TREND.map((item) => ({
-    ...item,
-    weekLabel: item.week === 'Tuần này' && isKo ? '금주' : item.week,
-  }));
+  const avgOee = Math.round(
+    displayedVendors.reduce((acc, v) => acc + v.oee, 0) /
+      Math.max(1, displayedVendors.length)
+  );
+  const trendData = getTrendSeriesByRange(dateRange, avgHealth, avgOee, isKo);
 
   const prodRate = Math.round(
     (displayedVendors.reduce((a, v) => a + v.actualOutput, 0) /
@@ -290,13 +295,24 @@ export const VendorDailyPage: React.FC = () => {
                 <span>{isKo ? '뉴스 발행' : 'Đăng bản tin'}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setBriefingMode(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-[#0B192C] text-[#FDE68A] text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
+            >
+              <Tv className="w-3 h-3" />
+              <span>{isKo ? 'TV 브리핑' : 'Giao ban TV'}</span>
+            </button>
             <select
               aria-label={isKo ? '벤더 선택' : 'Lọc theo Vendor trên trang nhất'}
+              disabled={isVendorLocked}
               value={selectedVendorFilter}
               onChange={(e) => setSelectedVendorFilter(e.target.value as VendorId | 'ALL')}
-              className="bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-0.5 text-xs font-semibold text-[#14181F] cursor-pointer"
+              className="bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-0.5 text-xs font-semibold text-[#14181F] cursor-pointer disabled:bg-[#FEF3C7] disabled:cursor-not-allowed"
             >
-              <option value="ALL">{isKo ? '전체 7개 벤더' : 'Tất cả 7 Vendor'}</option>
+              {!isVendorLocked && (
+                <option value="ALL">{isKo ? '전체 7개 벤더' : 'Tất cả 7 Vendor'}</option>
+              )}
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.id}
@@ -420,7 +436,7 @@ export const VendorDailyPage: React.FC = () => {
                 <div className="sm:col-span-7">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs font-bold text-[#14181F]">
-                      {isKo ? '그룹 건강도 추이 (7개 벤더)' : 'Xu hướng sức khỏe Group (7 Vendor)'}
+                      {isKo ? '그룹 건강도 추이' : 'Xu hướng sức khỏe Group'} ({getDateRangeLabel(dateRange, isKo)})
                     </span>
                     <span className="px-1.5 py-0.5 bg-[#15803D] text-white text-[11px] font-bold font-mono-data">
                       {avgHealth}%
@@ -429,7 +445,7 @@ export const VendorDailyPage: React.FC = () => {
                   <div className="h-28 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={trendData} margin={{ top: 8, right: 12, left: -24, bottom: 0 }}>
-                        <XAxis dataKey="weekLabel" tick={{ fontSize: 10, fill: '#475569' }} />
+                        <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#475569' }} />
                         <YAxis domain={[60, 100]} tick={{ fontSize: 10, fill: '#475569' }} />
                         <Tooltip
                           contentStyle={{

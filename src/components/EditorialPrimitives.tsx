@@ -116,8 +116,15 @@ export const DepartmentHeader: React.FC<{
   onSubTabChange,
   rightActions,
 }) => {
-  const { selectedVendorFilter, setSelectedVendorFilter, dateRange, setDateRange, vendors, language } =
-    usePlatform();
+  const {
+    selectedVendorFilter,
+    setSelectedVendorFilter,
+    isVendorLocked,
+    dateRange,
+    setDateRange,
+    vendors,
+    language,
+  } = usePlatform();
   const isKo = language === 'ko';
 
   return (
@@ -164,15 +171,31 @@ export const DepartmentHeader: React.FC<{
         </nav>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-1">
+          <div
+            className={`flex items-center gap-1.5 border px-2 py-1 ${
+              isVendorLocked
+                ? 'bg-[#FEF3C7] border-[#D97706]'
+                : 'bg-[#FAF7F0] border-[#D4CCB8]'
+            }`}
+            title={
+              isVendorLocked
+                ? isKo
+                  ? `RBAC 권한이 ${selectedVendorFilter} 벤더로 고정됨`
+                  : `Phạm vi tài khoản được khóa riêng cho ${selectedVendorFilter}`
+                : undefined
+            }
+          >
             <Filter className="w-3.5 h-3.5 text-[#475569]" />
             <select
               aria-label={isKo ? '벤더 필터' : 'Filter by vendor'}
+              disabled={isVendorLocked}
               value={selectedVendorFilter}
               onChange={(e) => setSelectedVendorFilter(e.target.value as VendorId | 'ALL')}
-              className="text-xs font-semibold bg-transparent text-[#14181F] focus:outline-none cursor-pointer"
+              className="text-xs font-semibold bg-transparent text-[#14181F] focus:outline-none cursor-pointer disabled:cursor-not-allowed"
             >
-              <option value="ALL">{isKo ? '전체 7개 벤더' : 'Tất cả 7 Vendor'}</option>
+              {!isVendorLocked && (
+                <option value="ALL">{isKo ? '전체 7개 벤더' : 'Tất cả 7 Vendor'}</option>
+              )}
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.id}

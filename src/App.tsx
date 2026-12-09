@@ -14,6 +14,7 @@ import {
   VendorDossierDrawer,
 } from './components/DetailDrawers';
 import { NewsComposerModal } from './components/NewsComposerModal';
+import { BriefingModeOverlay, CsvImportModal } from './components/EnterpriseModals';
 import { VendorDailyPage } from './pages/VendorDailyPage';
 import { EqmPage } from './pages/EqmPage';
 import { QualityPage } from './pages/QualityPage';
@@ -31,6 +32,7 @@ const WorkspaceShell: React.FC = () => {
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [csvOpen, setCsvOpen] = useState(false);
   const isKo = language === 'ko';
 
   const renderPage = () => {
@@ -113,7 +115,13 @@ const WorkspaceShell: React.FC = () => {
       <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
       <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />
       <ProfileAndRbacModal open={profileOpen} onClose={() => setProfileOpen(false)} />
-      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onOpenCsvImport={() => setCsvOpen(true)}
+      />
+      <CsvImportModal open={csvOpen} onClose={() => setCsvOpen(false)} />
+      <BriefingModeOverlay />
     </div>
   );
 };

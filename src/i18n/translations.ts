@@ -253,8 +253,17 @@ const ISSUE_KO: Record<string, { title: string; description: string; rootCause: 
 export function trIssue(iss: IssueRecord, lang: Language): IssueRecord {
   if (lang === 'vi') return iss;
   const ko = ISSUE_KO[iss.id];
-  if (!ko) return iss;
-  return { ...iss, ...ko };
+  if (ko) return { ...iss, ...ko };
+  if (iss.koTitle || iss.koDescription || iss.koRootCause || iss.koAction) {
+    return {
+      ...iss,
+      title: iss.koTitle || iss.title,
+      description: iss.koDescription || iss.description,
+      rootCause: iss.koRootCause || iss.rootCause,
+      action: iss.koAction || iss.action,
+    };
+  }
+  return iss;
 }
 
 const AI_KO: Record<

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   FileEdit,
+  Languages,
   Newspaper,
   Pin,
   Send,
@@ -71,6 +72,9 @@ export const NewsComposerModal: React.FC = () => {
   const [koBodyText, setKoBodyText] = useState('');
   const [pinned, setPinned] = useState(false);
   const [showKoFields, setShowKoFields] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
+  const [translateSuccess, setTranslateSuccess] = useState(false);
 
   useEffect(() => {
     if (!isNewsComposerOpen) return;
@@ -97,9 +101,63 @@ export const NewsComposerModal: React.FC = () => {
     );
     setPinned(Boolean(newsComposerPreset?.pinned));
     setShowKoFields(Boolean(newsComposerPreset?.koHeadline || isKo));
+    setTranslateError(null);
+    setTranslateSuccess(false);
   }, [isNewsComposerOpen, newsComposerPreset, currentUser, isKo]);
 
   if (!isNewsComposerOpen) return null;
+
+  const handleAiTranslate = async (targetLang: 'ko' | 'vi') => {
+    setTranslating(true);
+    setTranslateError(null);
+    setTranslateSuccess(false);
+    try {
+      const sourceFields =
+        targetLang === 'ko'
+          ? {
+              headline: headline.trim() || 'Tin điều hành',
+              summary: summary.trim() || headline.trim(),
+              body: bodyText.trim() || summary.trim() || headline.trim(),
+            }
+          : {
+              headline: koHeadline.trim() || '운영 뉴스',
+              summary: koSummary.trim() || koHeadline.trim(),
+              body: koBodyText.trim() || koSummary.trim() || koHeadline.trim(),
+            };
+
+      const res = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: sourceFields, targetLang }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      const tr = data.translated || {};
+      if (targetLang === 'ko') {
+        if (tr.headline) setKoHeadline(tr.headline);
+        if (tr.summary) setKoSummary(tr.summary);
+        if (tr.body) setKoBodyText(tr.body);
+        setShowKoFields(true);
+      } else {
+        if (tr.headline) setHeadline(tr.headline);
+        if (tr.summary) setSummary(tr.summary);
+        if (tr.body) setBodyText(tr.body);
+      }
+      setTranslateSuccess(true);
+    } catch (err: unknown) {
+      setTranslateError(
+        err instanceof Error
+          ? err.message
+          : isKo
+            ? 'AI 번역 서버에 연결할 수 없습니다.'
+            : 'Không thể kết nối dịch vụ AI dịch thuật.'
+      );
+    } finally {
+      setTranslating(false);
+    }
+  };
 
   const IMAGE_CHOICES = [
     { label: isKo ? 'SMT 자동화 라인' : 'Dây chuyền SMT tự động', url: IMAGE_ASSETS.heroSmt },
@@ -264,24 +322,53 @@ export const NewsComposerModal: React.FC = () => {
 
           {/* Vietnamese Primary Copy */}
           <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
-            <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
               <span className="font-bold uppercase tracking-wider text-[#0B192C]">
                 {isKo ? '기사 본문 (베트남어 / 기본)' : 'Nội dung bản tin (Tiếng Việt)'}
               </span>
-              <button
-                type="button"
-                onClick={() => setShowKoFields((v) => !v)}
-                className="text-[11px] font-semibold text-[#0B192C] underline cursor-pointer"
-              >
-                {showKoFields
-                  ? isKo
-                    ? '한국어 입력 닫기'
-                    : 'Ẩn phần tiếng Hàn'
-                  : isKo
-                    ? '+ 한국어 번역 추가'
-                    : '+ Thêm bản tiếng Hàn (KO)'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={translating || (!headline.trim() && !summary.trim() && !bodyText.trim())}
+                  onClick={() => handleAiTranslate('ko')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B192C] text-white text-[11px] font-bold hover:bg-[#1E3A5F] disabled:opacity-40 cursor-pointer"
+                >
+                  <Languages className="w-3.5 h-3.5 text-[#FDE68A]" />
+                  {translating
+                    ? isKo
+                      ? '번역 중...'
+                      : 'Đang dịch AI...'
+                    : isKo
+                      ? 'AI 번역 VI → KO'
+                      : 'AI Dịch sang tiếng Hàn (KO)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowKoFields((v) => !v)}
+                  className="text-[11px] font-semibold text-[#0B192C] underline cursor-pointer"
+                >
+                  {showKoFields
+                    ? isKo
+                      ? '한국어 입력 닫기'
+                      : 'Ẩn phần tiếng Hàn'
+                    : isKo
+                      ? '+ 한국어 입력 열기'
+                      : '+ Mở ô tiếng Hàn (KO)'}
+                </button>
+              </div>
             </div>
+            {translateError && (
+              <div className="bg-[#FEE2E2] border border-[#FECACA] text-[#B91C1C] px-3 py-2 text-xs">
+                {translateError}
+              </div>
+            )}
+            {translateSuccess && (
+              <div className="bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] px-3 py-1.5 text-xs font-semibold">
+                {isKo
+                  ? 'Gemini AI 이중 언어 번역이 완료되었습니다.'
+                  : 'Gemini AI đã tự động dịch song ngữ Việt ↔ Hàn thành công!'}
+              </div>
+            )}
             <div>
               <label className="block font-bold mb-1">
                 {isKo ? '제목 (Headline)' : 'Tiêu đề bài báo (Headline)'} *
@@ -335,8 +422,19 @@ export const NewsComposerModal: React.FC = () => {
           {/* Optional Korean Bilingual Fields */}
           {showKoFields && (
             <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
-              <div className="font-bold uppercase tracking-wider text-[#0B192C] border-b border-[#E5DEC9] pb-2">
-                {isKo ? '한국어 동시 발행 (KO)' : 'Phiên bản song ngữ tiếng Hàn (Tùy chọn)'}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+                <span className="font-bold uppercase tracking-wider text-[#0B192C]">
+                  {isKo ? '한국어 동시 발행 (KO)' : 'Phiên bản song ngữ tiếng Hàn (KO)'}
+                </span>
+                <button
+                  type="button"
+                  disabled={translating || (!koHeadline.trim() && !koSummary.trim() && !koBodyText.trim())}
+                  onClick={() => handleAiTranslate('vi')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#0B192C] bg-[#FAF7F0] text-[#0B192C] text-[11px] font-semibold hover:bg-[#F2EDE1] disabled:opacity-40 cursor-pointer"
+                >
+                  <Languages className="w-3 h-3" />
+                  {isKo ? 'AI 번역 KO → VI' : 'AI Dịch ngược KO → VI'}
+                </button>
               </div>
               <div>
                 <label className="block font-bold mb-1">한국어 제목</label>

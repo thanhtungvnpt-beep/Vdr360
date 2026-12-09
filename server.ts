@@ -1,14 +1,27 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const WORKSPACE_STORE_FILE = path.resolve(__dirname, '.vendor360-workspace.json');
+
+let sharedWorkspaceState: { updatedAt: string; updatedBy: string; payload: unknown } | null = null;
+
+try {
+  if (fs.existsSync(WORKSPACE_STORE_FILE)) {
+    const raw = fs.readFileSync(WORKSPACE_STORE_FILE, 'utf-8');
+    sharedWorkspaceState = JSON.parse(raw);
+  }
+} catch {
+  sharedWorkspaceState = null;
+}
 
 const app = express();
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '5mb' }));
 
 function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -24,6 +37,123 @@ function getGeminiClient() {
     },
   });
 }
+
+// Shared multi-user workspace sync (memory + local file persistence)
+app.get('/api/workspace', (_req, res) => {
+  if (!sharedWorkspaceState) {
+    return res.json({ exists: false, state: null });
+  }
+  return res.json({ exists: true, ...sharedWorkspaceState });
+});
+
+app.post('/api/workspace', (req, res) => {
+  const { payload, updatedBy } = req.body as { payload?: unknown; updatedBy?: string };
+  if (!payload || typeof payload !== 'object') {
+    return res.status(400).json({ error: 'Invalid workspace payload' });
+  }
+  sharedWorkspaceState = {
+    updatedAt: new Date().toISOString(),
+    updatedBy: updatedBy || 'System',
+    payload,
+  };
+  try {
+    fs.writeFileSync(WORKSPACE_STORE_FILE, JSON.stringify(sharedWorkspaceState), 'utf-8');
+  } catch {
+    // non-fatal if filesystem is read-only
+  }
+  return res.json({ ok: true, updatedAt: sharedWorkspaceState.updatedAt });
+});
+
+// Bilingual VI <-> KO manufacturing translation via Gemini
+app.post('/api/translate', async (req, res) => {
+  try {
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
+      });
+    }
+
+    const { targetLang, fields } = req.body as {
+      targetLang?: 'ko' | 'vi';
+      fields?: Record<string, string>;
+    };
+
+    if (!fields || typeof fields !== 'object') {
+      return res.status(400).json({ error: 'Missing fields to translate' });
+    }
+
+    const dest = targetLang === 'vi' ? 'Vietnamese' : 'Korean (한국어)';
+    const keys = Object.keys(fields);
+    const properties: Record<string, { type: Type }> = {};
+    keys.forEach((k) => {
+      properties[k] = { type: Type.STRING };
+    });
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `Translate the following manufacturing operations JSON values accurately into ${dest}. Preserve all machine codes (e.g., CNC-KTC-014), Vendor IDs (KHV, DAAL, DREAM TECH, KTECH, HSTEC, HOJEONG, HOJEONG VINA), NCR/CAPA IDs, and numerical metrics verbatim:\n${JSON.stringify(fields, null, 2)}`,
+      config: {
+        systemInstruction:
+          'You are a bilingual Vietnamese-Korean manufacturing operations translator specializing in SMT, CNC, EQM, Quality (NCR/CAPA/8D), Manpower, Material, and New Model management.',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties,
+          required: keys,
+        },
+      },
+    });
+
+    const translated = JSON.parse((response.text ?? '{}').trim());
+    return res.json({ translated });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Translation failed';
+    return res.status(500).json({ error: message });
+  }
+});
+
+// Outbound Webhook & Daily Digest Dispatcher
+app.post('/api/dispatch-alert', async (req, res) => {
+  const { channel, title, summary, vendor, webhookUrl, recipient } = req.body as {
+    channel?: string;
+    title?: string;
+    summary?: string;
+    vendor?: string;
+    webhookUrl?: string;
+    recipient?: string;
+  };
+
+  if (channel === 'Webhook' && webhookUrl && /^https?:\/\//i.test(webhookUrl.trim())) {
+    try {
+      const hookRes = await fetch(webhookUrl.trim(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: `[VENDOR 360° · ${vendor || 'GROUP'}] ${title}\n${summary || ''}`,
+          source: 'VENDOR 360° – VENDOR DAILY',
+          vendor: vendor || 'ALL',
+          timestamp: new Date().toISOString(),
+        }),
+      });
+      return res.json({
+        ok: hookRes.ok,
+        status: hookRes.ok ? 'Delivered' : 'Simulated',
+        httpStatus: hookRes.status,
+      });
+    } catch {
+      return res.json({ ok: true, status: 'Simulated', note: 'Webhook unreachable from sandbox; logged locally.' });
+    }
+  }
+
+  return res.json({
+    ok: true,
+    status: 'Simulated',
+    channel,
+    recipient: recipient || 'Group Operations',
+    timestamp: new Date().toISOString(),
+  });
+});
 
 app.post('/api/ai-advisor', async (req, res) => {
   try {

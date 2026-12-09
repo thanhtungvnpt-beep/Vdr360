@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   IMAGE_ASSETS,
   INITIAL_AI_INSIGHTS,
@@ -23,6 +23,7 @@ import {
 } from '../data/demoData';
 import {
   AiInsight,
+  AlertChannelSettings,
   AuditLogEntry,
   CapaRecord,
   DateRangePreset,
@@ -39,6 +40,7 @@ import {
   NewModelProject,
   NewsArticle,
   NotificationItem,
+  OutboundDispatchLog,
   PageId,
   ProductionLine,
   SkillShortageRow,
@@ -46,9 +48,42 @@ import {
   Vendor,
   VendorId,
 } from '../types/platform';
+import { recomputeVendorsFromOperations } from '../utils/kpiRollup';
 
-const STORAGE_KEY = 'vendor360_demo_state_v3';
+const STORAGE_KEY = 'vendor360_demo_state_v4';
 const LANG_STORAGE_KEY = 'vendor360_lang_v1';
+
+const DEFAULT_ALERT_CHANNELS: AlertChannelSettings = {
+  emailRecipients: 'board@outsourcing-group.vn, qa-lead@outsourcing-group.vn',
+  zaloOaEnabled: true,
+  kakaoWorkEnabled: true,
+  webhookUrl: '',
+  dailyDigestTime: '07:30',
+  autoDispatchCritical: true,
+};
+
+const INITIAL_DISPATCH_LOGS: OutboundDispatchLog[] = [
+  {
+    id: 'dsp-1',
+    channel: 'Email Digest',
+    title: 'VENDOR DAILY #018 — 07:30 Executive Morning Edition',
+    targetVendor: 'ALL',
+    recipient: 'board@outsourcing-group.vn',
+    timestamp: '08 Dec 2026 07:30',
+    status: 'Delivered',
+  },
+  {
+    id: 'dsp-2',
+    channel: 'KakaoWork',
+    title: 'KTECH CNC-KTC-014 Breakdown & CNC ON3 Schedule Alert',
+    targetVendor: 'KTECH',
+    recipient: 'Korea HQ Ops Channel',
+    timestamp: '08 Dec 2026 06:20',
+    status: 'Delivered',
+  },
+];
+
+export type CsvImportDataset = 'lines' | 'materials' | 'manpower';
 
 interface PersistedState {
   vendors: Vendor[];
@@ -69,20 +104,12 @@ interface PersistedState {
   aiInsights: AiInsight[];
   notifications: NotificationItem[];
   auditLogs: AuditLogEntry[];
+  alertChannels: AlertChannelSettings;
+  dispatchLogs: OutboundDispatchLog[];
   currentUserId: string;
 }
 
-function loadInitialState(): PersistedState {
-  if (typeof window !== 'undefined') {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        return JSON.parse(raw) as PersistedState;
-      }
-    } catch {
-      // ignore corrupted storage
-    }
-  }
+function getDefaultPersistedState(): PersistedState {
   return {
     vendors: INITIAL_VENDORS,
     lines: INITIAL_LINES,
@@ -102,8 +129,31 @@ function loadInitialState(): PersistedState {
     aiInsights: INITIAL_AI_INSIGHTS,
     notifications: INITIAL_NOTIFICATIONS,
     auditLogs: INITIAL_AUDIT_LOGS,
+    alertChannels: DEFAULT_ALERT_CHANNELS,
+    dispatchLogs: INITIAL_DISPATCH_LOGS,
     currentUserId: INITIAL_USERS[0].id,
   };
+}
+
+function loadInitialState(): PersistedState {
+  const defaults = getDefaultPersistedState();
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PersistedState>;
+        return {
+          ...defaults,
+          ...parsed,
+          alertChannels: parsed.alertChannels || defaults.alertChannels,
+          dispatchLogs: parsed.dispatchLogs || defaults.dispatchLogs,
+        };
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+  }
+  return defaults;
 }
 
 interface PlatformContextValue extends PersistedState {
@@ -113,8 +163,11 @@ interface PlatformContextValue extends PersistedState {
   setActivePage: (page: PageId) => void;
   selectedVendorFilter: VendorId | 'ALL';
   setSelectedVendorFilter: (v: VendorId | 'ALL') => void;
+  isVendorLocked: boolean;
   dateRange: DateRangePreset;
   setDateRange: (d: DateRangePreset) => void;
+  briefingMode: boolean;
+  setBriefingMode: (b: boolean) => void;
   activeArticle: NewsArticle | null;
   setActiveArticle: (a: NewsArticle | null) => void;
   inspectVendorId: VendorId | null;
@@ -144,8 +197,14 @@ interface PlatformContextValue extends PersistedState {
   updateManpowerDept: (vendorId: VendorId, actual: number) => void;
   updateMaterial: (id: string, patch: Partial<MaterialRecord>) => void;
   addMaterial: (mat: Omit<MaterialRecord, 'id'>) => void;
-  updateNewModelStage: (projectId: string, stageIdx: number, progressPct: number, status: NewModelProject['stages'][number]['status']) => void;
+  updateNewModelStage: (
+    projectId: string,
+    stageIdx: number,
+    progressPct: number,
+    status: NewModelProject['stages'][number]['status']
+  ) => void;
   reviewAiInsight: (id: string, decision: 'Approved' | 'Rejected' | 'Executed after Approval') => void;
+  executeAiInsightAction: (id: string) => string;
   addAiInsight: (insight: AiInsight) => void;
   // Newsroom & Editorial Workflow
   isNewsComposerOpen: boolean;
@@ -159,6 +218,19 @@ interface PlatformContextValue extends PersistedState {
   updateArticle: (id: string, patch: Partial<NewsArticle>) => void;
   deleteArticle: (id: string) => boolean;
   generateAiMorningBrief: () => NewsArticle;
+  // Multi-user Server Sync, CSV Importer & Outbound Alerts
+  lastSyncedAt: string | null;
+  syncStatus: 'idle' | 'syncing' | 'synced' | 'offline';
+  syncFromServer: () => Promise<boolean>;
+  pushToServer: () => Promise<boolean>;
+  applyCsvImport: (dataset: CsvImportDataset, rows: Record<string, string>[]) => number;
+  updateAlertChannels: (patch: Partial<AlertChannelSettings>) => void;
+  dispatchOutboundAlert: (
+    channel: OutboundDispatchLog['channel'],
+    title: string,
+    targetVendor: VendorId | 'ALL',
+    summary?: string
+  ) => Promise<OutboundDispatchLog>;
   resetDemoData: () => void;
 }
 
@@ -174,12 +246,57 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return 'vi';
   });
   const [activePage, setActivePage] = useState<PageId>('vendor-daily');
-  const [selectedVendorFilter, setSelectedVendorFilter] = useState<VendorId | 'ALL'>('ALL');
+  const [selectedVendorFilter, setSelectedVendorFilterRaw] = useState<VendorId | 'ALL'>(() => {
+    const initialUser =
+      INITIAL_USERS.find((u) => u.id === loadInitialState().currentUserId) || INITIAL_USERS[0];
+    return initialUser.vendorScope !== 'ALL' ? initialUser.vendorScope : 'ALL';
+  });
   const [dateRange, setDateRange] = useState<DateRangePreset>('today');
+  const [briefingMode, setBriefingMode] = useState(false);
   const [activeArticle, setActiveArticle] = useState<NewsArticle | null>(null);
   const [inspectVendorId, setInspectVendorId] = useState<VendorId | null>(null);
   const [isNewsComposerOpen, setIsNewsComposerOpen] = useState(false);
   const [newsComposerPreset, setNewsComposerPreset] = useState<Partial<NewsArticle> | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
+  const skipNextBroadcastRef = useRef(false);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+
+  const currentUser =
+    INITIAL_USERS.find((u) => u.id === state.currentUserId) || INITIAL_USERS[0];
+  const isVendorLocked = currentUser.vendorScope !== 'ALL';
+
+  const setSelectedVendorFilter = (v: VendorId | 'ALL') => {
+    if (currentUser.vendorScope !== 'ALL') {
+      setSelectedVendorFilterRaw(currentUser.vendorScope);
+      return;
+    }
+    setSelectedVendorFilterRaw(v);
+  };
+
+  // Real-time Dynamic Vendor KPI & Health Score Rollup
+  const computedVendors = useMemo(
+    () =>
+      recomputeVendorsFromOperations(state.vendors, {
+        lines: state.lines,
+        equipment: state.equipment,
+        ncrs: state.ncrs,
+        manpowerDepts: state.manpowerDepts,
+        materials: state.materials,
+        newModels: state.newModels,
+        issues: state.issues,
+      }),
+    [
+      state.vendors,
+      state.lines,
+      state.equipment,
+      state.ncrs,
+      state.manpowerDepts,
+      state.materials,
+      state.newModels,
+      state.issues,
+    ]
+  );
 
   const openNewsComposer = (preset?: Partial<NewsArticle>) => {
     setNewsComposerPreset(preset || null);
@@ -196,31 +313,126 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       window.localStorage.setItem(LANG_STORAGE_KEY, lang);
     } catch {
-      // ignore storage errors
+      // ignore
     }
   };
 
+  // Multi-tab BroadcastChannel sync
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel('vendor360_sync');
+    channelRef.current = ch;
+    ch.onmessage = (ev) => {
+      if (ev.data?.type === 'STATE_SYNC' && ev.data?.payload) {
+        skipNextBroadcastRef.current = true;
+        setState((prev) => ({
+          ...prev,
+          ...(ev.data.payload as PersistedState),
+          currentUserId: prev.currentUserId, // keep local user session isolated per tab!
+        }));
+      }
+    };
+    return () => {
+      ch.close();
+      channelRef.current = null;
+    };
+  }, []);
+
+  // Persist locally & broadcast + debounced push to Express server store
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // ignore storage quota errors
     }
-  }, [state]);
 
-  const currentUser =
-    INITIAL_USERS.find((u) => u.id === state.currentUserId) || INITIAL_USERS[0];
+    if (skipNextBroadcastRef.current) {
+      skipNextBroadcastRef.current = false;
+    } else if (channelRef.current) {
+      const { currentUserId: _ignore, ...sharedPayload } = state;
+      channelRef.current.postMessage({ type: 'STATE_SYNC', payload: sharedPayload });
+    }
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const { currentUserId: _ignore, ...sharedPayload } = state;
+        const res = await fetch('/api/workspace', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload: sharedPayload, updatedBy: currentUser.name }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setLastSyncedAt(data.updatedAt || new Date().toISOString());
+          setSyncStatus('synced');
+        }
+      } catch {
+        setSyncStatus('offline');
+      }
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [state, currentUser.name]);
+
+  const syncFromServer = async (): Promise<boolean> => {
+    setSyncStatus('syncing');
+    try {
+      const res = await fetch('/api/workspace');
+      if (!res.ok) {
+        setSyncStatus('offline');
+        return false;
+      }
+      const data = await res.json();
+      if (data.exists && data.payload) {
+        skipNextBroadcastRef.current = true;
+        setState((prev) => ({
+          ...prev,
+          ...(data.payload as Partial<PersistedState>),
+          currentUserId: prev.currentUserId,
+        }));
+        setLastSyncedAt(data.updatedAt || new Date().toISOString());
+      }
+      setSyncStatus('synced');
+      return true;
+    } catch {
+      setSyncStatus('offline');
+      return false;
+    }
+  };
+
+  const pushToServer = async (): Promise<boolean> => {
+    setSyncStatus('syncing');
+    try {
+      const { currentUserId: _ignore, ...sharedPayload } = state;
+      const res = await fetch('/api/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: sharedPayload, updatedBy: currentUser.name }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLastSyncedAt(data.updatedAt || new Date().toISOString());
+        setSyncStatus('synced');
+        return true;
+      }
+      setSyncStatus('offline');
+      return false;
+    } catch {
+      setSyncStatus('offline');
+      return false;
+    }
+  };
 
   const appendLog = (prev: PersistedState, action: string, target: string): AuditLogEntry[] => {
     const entry: AuditLogEntry = {
-      id: `log-${Date.now()}`,
+      id: `log-${Date.now()}-${Math.floor(Math.random() * 100)}`,
       timestamp: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
       user: currentUser.name,
       role: currentUser.role,
       action,
       target,
     };
-    return [entry, ...prev.auditLogs].slice(0, 50);
+    return [entry, ...prev.auditLogs].slice(0, 60);
   };
 
   const switchUser = (userId: string) => {
@@ -230,9 +442,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
     const targetUser = INITIAL_USERS.find((u) => u.id === userId);
     if (targetUser && targetUser.vendorScope !== 'ALL') {
-      setSelectedVendorFilter(targetUser.vendorScope);
+      setSelectedVendorFilterRaw(targetUser.vendorScope);
     } else {
-      setSelectedVendorFilter('ALL');
+      setSelectedVendorFilterRaw('ALL');
     }
   };
 
@@ -290,10 +502,24 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
           : null;
 
+      const autoDispatchLog: OutboundDispatchLog | null =
+        issue.severity === 'Cao' && prev.alertChannels.autoDispatchCritical
+          ? {
+              id: `dsp-${Date.now()}`,
+              channel: prev.alertChannels.kakaoWorkEnabled ? 'KakaoWork' : 'Zalo OA',
+              title: `Auto Alert ${newIssue.id}: ${issue.title}`,
+              targetVendor: issue.vendorId,
+              recipient: prev.alertChannels.kakaoWorkEnabled ? 'Korea HQ Ops' : 'VN Ops Zalo Group',
+              timestamp: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
+              status: 'Simulated',
+            }
+          : null;
+
       return {
         ...prev,
         issues: [newIssue, ...prev.issues],
         articles: autoArticle ? [autoArticle, ...prev.articles] : prev.articles,
+        dispatchLogs: autoDispatchLog ? [autoDispatchLog, ...prev.dispatchLogs] : prev.dispatchLogs,
         auditLogs: appendLog(prev, `Tạo vấn đề ${newIssue.id}`, `${newIssue.vendorId} · ${newIssue.department}`),
       };
     });
@@ -387,6 +613,21 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
         : null;
 
+      const autoLog: OutboundDispatchLog | null =
+        target && prev.alertChannels.autoDispatchCritical
+          ? {
+              id: `dsp-esc-${Date.now()}`,
+              channel: prev.alertChannels.zaloOaEnabled ? 'Zalo OA' : 'Email Digest',
+              title: `ESCALATED ${target.id} (${target.vendorId}): ${target.title}`,
+              targetVendor: target.vendorId,
+              recipient: prev.alertChannels.zaloOaEnabled
+                ? 'VN Factory Directors'
+                : prev.alertChannels.emailRecipients,
+              timestamp: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
+              status: 'Simulated',
+            }
+          : null;
+
       return {
         ...prev,
         issues: prev.issues.map((item) =>
@@ -403,6 +644,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             : item
         ),
         articles: autoArticle ? [autoArticle, ...prev.articles] : prev.articles,
+        dispatchLogs: autoLog ? [autoLog, ...prev.dispatchLogs] : prev.dispatchLogs,
         notifications: target
           ? [
               {
@@ -458,6 +700,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return {
         ...prev,
         maintenanceEvents: [{ ...ev, id }, ...prev.maintenanceEvents],
+        equipment:
+          ev.type === 'CM'
+            ? prev.equipment.map((eq) =>
+                eq.id === ev.machineId ? { ...eq, status: 'Breakdown' } : eq
+              )
+            : prev.equipment,
         articles: autoArticle ? [autoArticle, ...prev.articles] : prev.articles,
         auditLogs: appendLog(prev, `Tạo phiếu ${id}`, `${ev.vendorId} · ${ev.machineCode}`),
       };
@@ -465,11 +713,21 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const updateMaintenanceEvent: PlatformContextValue['updateMaintenanceEvent'] = (id, patch) => {
-    setState((prev) => ({
-      ...prev,
-      maintenanceEvents: prev.maintenanceEvents.map((m) => (m.id === id ? { ...m, ...patch } : m)),
-      auditLogs: appendLog(prev, `Cập nhật bảo trì ${id}`, patch.repairStatus || 'EQM'),
-    }));
+    setState((prev) => {
+      const targetEv = prev.maintenanceEvents.find((m) => m.id === id);
+      const nextEqm =
+        targetEv && patch.repairStatus === 'Completed'
+          ? prev.equipment.map((eq) =>
+              eq.id === targetEv.machineId ? { ...eq, status: 'Running' as const } : eq
+            )
+          : prev.equipment;
+      return {
+        ...prev,
+        maintenanceEvents: prev.maintenanceEvents.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+        equipment: nextEqm,
+        auditLogs: appendLog(prev, `Cập nhật bảo trì ${id}`, patch.repairStatus || 'EQM'),
+      };
+    });
   };
 
   const updateEquipment: PlatformContextValue['updateEquipment'] = (id, patch) => {
@@ -585,7 +843,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               ...l,
               actualQty,
               status,
-              oee: Math.min(99, Math.round((actualQty / Math.max(1, l.plannedQty)) * 100)),
+              oee:
+                status === 'Stopped'
+                  ? Math.max(40, Math.round((actualQty / Math.max(1, l.plannedQty)) * 80))
+                  : Math.min(99, Math.round((actualQty / Math.max(1, l.plannedQty)) * 100)),
             }
           : l
       ),
@@ -600,9 +861,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         m.vendorId === vendorId
           ? { ...m, actual, shortage: Math.max(0, m.planned - actual) }
           : m
-      ),
-      vendors: prev.vendors.map((v) =>
-        v.id === vendorId ? { ...v, manpowerActual: actual } : v
       ),
       auditLogs: appendLog(prev, `Cập nhật nhân lực ${vendorId}`, `Thực tế: ${actual}`),
     }));
@@ -670,6 +928,142 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ),
       auditLogs: appendLog(prev, `AI Governance: ${decision} (${id})`, 'AI Advisor'),
     }));
+  };
+
+  // Real One-Click AI Execution Engine
+  const executeAiInsightAction = (id: string): string => {
+    if (!currentUser.canApproveAI) return '';
+    const target = state.aiInsights.find((ins) => ins.id === id);
+    if (!target) return '';
+
+    const nowStamp = '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5);
+    let summaryNote = '';
+
+    setState((prev) => {
+      let nextTransfers = prev.transfers;
+      let nextManpower = prev.manpowerDepts;
+      let nextEquipment = prev.equipment;
+      let nextCapas = prev.capas;
+      let nextNcrs = prev.ncrs;
+      let nextIssues = prev.issues;
+      let nextMro = prev.mroParts;
+
+      if (target.actionType === 'transfer-equipment') {
+        const newTr: EquipmentTransfer = {
+          id: `TRF-${303 + prev.transfers.length}`,
+          machineCode: 'CNC-BACKUP-01',
+          machineName: 'Fanuc Robodrill Alpha-D21 (Block B)',
+          fromVendor: 'KHV',
+          toVendor: 'KTECH',
+          reason: `AI-01 Auto-Execute: Dự phòng Line KTC-L03 (${target.title})`,
+          transferDate: '2026-12-09',
+          status: 'Approved',
+        };
+        nextTransfers = [newTr, ...prev.transfers];
+        nextMro = prev.mroParts.map((p) =>
+          p.partCode === 'BRG-7014C' ? { ...p, purchaseStatus: 'In Transit', etaDate: '2026-12-10' } : p
+        );
+        summaryNote = `Đã tạo lệnh điều chuyển ${newTr.id} (KHV → KTECH) & kích hoạt vận chuyển khẩn vòng bi 7014C.`;
+      } else if (target.actionType === 'transfer-manpower') {
+        nextManpower = prev.manpowerDepts.map((m) => {
+          if (m.vendorId === 'HOJEONG VINA') {
+            const act = Math.max(m.planned, m.actual - 14);
+            return { ...m, actual: act, shortage: Math.max(0, m.planned - act) };
+          }
+          if (m.vendorId === 'DAAL') {
+            const act = m.actual + 14;
+            return { ...m, actual: act, shortage: Math.max(0, m.planned - act) };
+          }
+          return m;
+        });
+        summaryNote = 'Đã điều động +14 kỹ thuật viên từ HOJEONG VINA sang DAAL và cập nhật nhân lực thực tế (412/432).';
+      } else if (target.actionType === 'schedule-pm') {
+        nextEquipment = prev.equipment.map((eq) =>
+          eq.machineCode === 'AOI-HST-003'
+            ? { ...eq, pmStatus: 'Completed', status: 'Running', lastPmDate: '2026-12-08' }
+            : eq
+        );
+        summaryNote = 'Đã xác nhận hoàn tất lịch bảo dưỡng AOI-HST-003 tại HSTEC và khôi phục trạng thái Running.';
+      } else if (target.actionType === 'advance-capa') {
+        nextCapas = prev.capas.map((c) =>
+          c.id === 'CAPA-113' ? { ...c, completionPct: 100, status: 'Completed' } : c
+        );
+        nextNcrs = prev.ncrs.map((n) =>
+          n.id === 'NCR-409' ? { ...n, status: 'Verified' } : n
+        );
+        summaryNote = 'Đã nghiệm thu CAPA-113 (100%) và chuyển NCR-409 sang trạng thái Verified tại HOJEONG.';
+      } else {
+        const nextNum = prev.issues.length + 15;
+        const createdIssue: IssueRecord = {
+          id: `I-0${nextNum}`,
+          vendorId: target.affectedVendor,
+          department: target.department,
+          title: `[AI Action] ${target.title}`,
+          description: target.predictionOrHypothesis,
+          severity: target.riskLevel,
+          rootCause: target.verifiedFacts[0] || target.supportingData,
+          action: target.recommendedAction,
+          owner: target.responsiblePerson,
+          deadline: target.deadline,
+          status: 'Đang xử lý',
+          escalated: target.riskLevel === 'Cao',
+          history: [{ timestamp: nowStamp, actor: currentUser.name, note: `Tự động tạo từ phê duyệt ${target.id}` }],
+          comments: [],
+          attachments: [],
+        };
+        nextIssues = [createdIssue, ...prev.issues];
+        summaryNote = `Đã tự động lập phiếu hành động ${createdIssue.id} trên Control Tower cho ${target.affectedVendor}.`;
+      }
+
+      const autoNews: NewsArticle = {
+        id: `art-ai-exec-${Date.now()}`,
+        category: 'TÍCH CỰC',
+        department: target.department,
+        vendorId: target.affectedVendor,
+        headline: `Thực thi AI (${target.affectedVendor}): ${target.id} đã được ${currentUser.name} phê duyệt`,
+        summary: summaryNote,
+        fullText: [
+          `Quyết định AI ${target.id} đã được phê duyệt và thực thi trực tiếp vào lúc ${nowStamp}.`,
+          summaryNote,
+        ],
+        koHeadline: `[AI 실행 완료] ${target.affectedVendor}: ${target.id} 조치 자동 반영`,
+        koSummary: summaryNote,
+        koFullText: [`${nowStamp}에 ${currentUser.name}님이 ${target.id} 제안을 승인하여 시스템에 즉시 실행되었습니다.`, summaryNote],
+        date: '08 Dec 2026',
+        author: 'AI Execution Engine',
+        koAuthor: 'AI 자동 실행 엔진',
+        imageUrl: IMAGE_ASSETS.heroSmt,
+        linkedPage: 'ai-advisor',
+        publishStatus: 'Published',
+        sourceType: 'Auto-Dispatch',
+      };
+
+      return {
+        ...prev,
+        transfers: nextTransfers,
+        manpowerDepts: nextManpower,
+        equipment: nextEquipment,
+        capas: nextCapas,
+        ncrs: nextNcrs,
+        issues: nextIssues,
+        mroParts: nextMro,
+        articles: [autoNews, ...prev.articles],
+        aiInsights: prev.aiInsights.map((ins) =>
+          ins.id === id
+            ? {
+                ...ins,
+                approvalStatus: 'Executed after Approval',
+                reviewedBy: currentUser.name,
+                reviewedAt: nowStamp,
+                executionSummary: summaryNote,
+              }
+            : ins
+        ),
+        auditLogs: appendLog(prev, `AI Execute: ${target.id}`, summaryNote.slice(0, 60)),
+      };
+    });
+
+    return summaryNote;
   };
 
   const addAiInsight = (insight: AiInsight) => {
@@ -758,10 +1152,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const generateAiMorningBrief = (): NewsArticle => {
     const avgHealth = Math.round(
-      state.vendors.reduce((acc, v) => acc + v.healthScore, 0) / Math.max(1, state.vendors.length)
+      computedVendors.reduce((acc, v) => acc + v.healthScore, 0) / Math.max(1, computedVendors.length)
     );
-    const riskVendor = [...state.vendors].sort((a, b) => a.healthScore - b.healthScore)[0];
-    const topVendor = [...state.vendors].sort((a, b) => b.healthScore - a.healthScore)[0];
+    const riskVendor = [...computedVendors].sort((a, b) => a.healthScore - b.healthScore)[0];
+    const topVendor = [...computedVendors].sort((a, b) => b.healthScore - a.healthScore)[0];
     const openCount = state.issues.filter((i) => i.status !== 'Đã giải quyết').length;
     const criticalCount = state.issues.filter(
       (i) => i.severity === 'Cao' && i.status !== 'Đã giải quyết'
@@ -771,7 +1165,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const brief: NewsArticle = {
       id: `art-ai-${Date.now()}`,
-      category: riskVendor && riskVendor.healthScore < 70 ? 'CẢNH BÁO' : 'TÍCH CỰC',
+      category: riskVendor && riskVendor.healthScore < 72 ? 'CẢNH BÁO' : 'TÍCH CỰC',
       department: 'Production',
       vendorId: riskVendor?.id || 'KTECH',
       headline: `[AI Morning Brief] Điểm sức khỏe Group đạt ${avgHealth}% — ${topVendor?.id} dẫn đầu, cần tập trung xử lý ${riskVendor?.id}`,
@@ -779,7 +1173,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       fullText: [
         `Bản tin tổng hợp tự động lúc ${new Date().toTimeString().slice(0, 5)} từ dữ liệu đồng bộ VOMS PRO, ETMS PRO và GMES trên 7 nhà máy Vendor.`,
         `Điểm sáng điều hành: ${topVendor?.id} tiếp tục dẫn đầu với Health Score ${topVendor?.healthScore}% và OEE ${topVendor?.oee}%, duy trì kỷ luật vận hành ổn định.`,
-        `Điểm nghẽn ưu tiên: ${riskVendor?.id} đang ở mức ${riskVendor?.healthScore}% (${riskVendor?.status}) với ${breakdownCount} thiết bị Breakdown toàn Group và ${openNcrCount} hồ sơ NCR chưa đóng. Ban điều hành đề nghị rà soát trực tiếp tại Control Tower trước 14:00.`,
+        `Điểm nghẽn ưu tiên: ${riskVendor?.id} đang ở mức ${riskVendor?.healthScore}% (${riskVendor?.status}) với ${breakdownCount} thiết bị Breakdown và ${openNcrCount} hồ sơ NCR chưa đóng. Ban điều hành đề nghị rà soát trực tiếp tại Control Tower trước 14:00.`,
       ],
       koHeadline: `[AI 모닝 브리핑] 그룹 건강도 ${avgHealth}% — ${topVendor?.id} 선두, ${riskVendor?.id} 집중 관리 필요`,
       koSummary: `전체 미결 이슈 ${openCount}건(긴급 ${criticalCount}건), 설비 고장 ${breakdownCount}대, NCR ${openNcrCount}건이 실시간 집계되었습니다.`,
@@ -805,45 +1199,165 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return brief;
   };
 
+  // Bulk CSV Importer for VOMS PRO / ETMS PRO / GMES
+  const applyCsvImport = (dataset: CsvImportDataset, rows: Record<string, string>[]): number => {
+    if (rows.length === 0) return 0;
+    let applied = 0;
+
+    setState((prev) => {
+      let nextLines = [...prev.lines];
+      let nextMaterials = [...prev.materials];
+      let nextManpower = [...prev.manpowerDepts];
+
+      if (dataset === 'lines') {
+        rows.forEach((r) => {
+          const code = (r.lineCode || r.line_code || '').trim();
+          const actual = Number(r.actualQty || r.actual_qty || 0);
+          const statusRaw = (r.status || '').trim();
+          const status: ProductionLine['status'] =
+            statusRaw === 'Stopped' || statusRaw === 'Test / Setup' ? statusRaw : 'Running';
+          const idx = nextLines.findIndex((l) => l.lineCode.toLowerCase() === code.toLowerCase());
+          if (idx >= 0 && !Number.isNaN(actual)) {
+            const target = nextLines[idx];
+            nextLines[idx] = {
+              ...target,
+              actualQty: actual,
+              status,
+              oee: Math.min(99, Math.round((actual / Math.max(1, target.plannedQty)) * 100)),
+            };
+            applied += 1;
+          }
+        });
+      } else if (dataset === 'materials') {
+        rows.forEach((r) => {
+          const code = (r.materialCode || r.material_code || '').trim();
+          const avail = Number(r.availableQty || r.available_qty || 0);
+          const idx = nextMaterials.findIndex(
+            (m) => m.materialCode.toLowerCase() === code.toLowerCase()
+          );
+          if (idx >= 0 && !Number.isNaN(avail)) {
+            const m = nextMaterials[idx];
+            const shortageQty = Math.max(0, m.demandQty - avail);
+            nextMaterials[idx] = {
+              ...m,
+              availableQty: avail,
+              shortageQty,
+              purchaseStatus: shortageQty === 0 ? 'Sufficient' : m.purchaseStatus,
+            };
+            applied += 1;
+          }
+        });
+      } else if (dataset === 'manpower') {
+        rows.forEach((r) => {
+          const vId = (r.vendorId || r.vendor || '').trim().toUpperCase();
+          const actual = Number(r.actual || r.manpower_actual || 0);
+          const idx = nextManpower.findIndex((m) => m.vendorId.toUpperCase() === vId);
+          if (idx >= 0 && !Number.isNaN(actual)) {
+            const m = nextManpower[idx];
+            nextManpower[idx] = { ...m, actual, shortage: Math.max(0, m.planned - actual) };
+            applied += 1;
+          }
+        });
+      }
+
+      return {
+        ...prev,
+        lines: nextLines,
+        materials: nextMaterials,
+        manpowerDepts: nextManpower,
+        auditLogs: appendLog(prev, `Import CSV (${dataset})`, `${applied} dòng cập nhật`),
+      };
+    });
+
+    return applied;
+  };
+
+  const updateAlertChannels = (patch: Partial<AlertChannelSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      alertChannels: { ...prev.alertChannels, ...patch },
+      auditLogs: appendLog(prev, 'Cập nhật kênh cảnh báo', 'Alert Channels'),
+    }));
+  };
+
+  const dispatchOutboundAlert = async (
+    channel: OutboundDispatchLog['channel'],
+    title: string,
+    targetVendor: VendorId | 'ALL',
+    summary?: string
+  ): Promise<OutboundDispatchLog> => {
+    let status: OutboundDispatchLog['status'] = 'Simulated';
+    const recipient =
+      channel === 'Email Digest'
+        ? state.alertChannels.emailRecipients
+        : channel === 'Webhook'
+          ? state.alertChannels.webhookUrl || 'Webhook URL'
+          : channel === 'KakaoWork'
+            ? 'Korea HQ Ops Channel'
+            : 'VN Factory Zalo OA';
+
+    try {
+      const res = await fetch('/api/dispatch-alert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel,
+          title,
+          summary,
+          vendor: targetVendor,
+          webhookUrl: state.alertChannels.webhookUrl,
+          recipient,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.status === 'Delivered') status = 'Delivered';
+      }
+    } catch {
+      status = 'Simulated';
+    }
+
+    const log: OutboundDispatchLog = {
+      id: `dsp-${Date.now()}`,
+      channel,
+      title,
+      targetVendor,
+      recipient,
+      timestamp: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
+      status,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      dispatchLogs: [log, ...prev.dispatchLogs].slice(0, 30),
+      auditLogs: appendLog(prev, `Phát tin qua ${channel}`, title.slice(0, 48)),
+    }));
+    return log;
+  };
+
   const resetDemoData = () => {
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(STORAGE_KEY);
     }
-    setState({
-      vendors: INITIAL_VENDORS,
-      lines: INITIAL_LINES,
-      equipment: INITIAL_EQUIPMENT,
-      maintenanceEvents: INITIAL_MAINTENANCE_EVENTS,
-      mroParts: INITIAL_MRO_PARTS,
-      transfers: INITIAL_TRANSFERS,
-      ncrs: INITIAL_NCRS,
-      capas: INITIAL_CAPAS,
-      isoRecords: INITIAL_ISO,
-      manpowerDepts: INITIAL_MANPOWER_DEPTS,
-      skillShortages: INITIAL_SKILL_SHORTAGES,
-      materials: INITIAL_MATERIALS,
-      newModels: INITIAL_NEW_MODELS,
-      issues: INITIAL_ISSUES,
-      articles: INITIAL_ARTICLES,
-      aiInsights: INITIAL_AI_INSIGHTS,
-      notifications: INITIAL_NOTIFICATIONS,
-      auditLogs: INITIAL_AUDIT_LOGS,
-      currentUserId: INITIAL_USERS[0].id,
-    });
+    setState(getDefaultPersistedState());
   };
 
   return (
     <PlatformContext.Provider
       value={{
         ...state,
+        vendors: computedVendors,
         language,
         setLanguage,
         activePage,
         setActivePage,
         selectedVendorFilter,
         setSelectedVendorFilter,
+        isVendorLocked,
         dateRange,
         setDateRange,
+        briefingMode,
+        setBriefingMode,
         activeArticle,
         setActiveArticle,
         inspectVendorId,
@@ -874,6 +1388,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addMaterial,
         updateNewModelStage,
         reviewAiInsight,
+        executeAiInsightAction,
         addAiInsight,
         isNewsComposerOpen,
         newsComposerPreset,
@@ -883,6 +1398,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateArticle,
         deleteArticle,
         generateAiMorningBrief,
+        lastSyncedAt,
+        syncStatus,
+        syncFromServer,
+        pushToServer,
+        applyCsvImport,
+        updateAlertChannels,
+        dispatchOutboundAlert,
         resetDemoData,
       }}
     >

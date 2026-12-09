@@ -5,12 +5,16 @@ import {
   Bell,
   Bookmark,
   CheckCircle2,
+  Cloud,
   Database,
   ExternalLink,
+  FileSpreadsheet,
+  Lock,
   Pin,
   Printer,
   RefreshCw,
   Search,
+  Send,
   Shield,
   Trash2,
   UserCheck,
@@ -1143,7 +1147,7 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
   open,
   onClose,
 }) => {
-  const { currentUser, users, switchUser, auditLogs, language } = usePlatform();
+  const { currentUser, users, switchUser, auditLogs, isVendorLocked, language } = usePlatform();
   if (!open) return null;
   const isKo = language === 'ko';
 
@@ -1168,8 +1172,8 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
         </div>
 
         <div className="p-5 space-y-5">
-          <div className="bg-white border border-[#D4CCB8] p-4">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#475569] mb-2">
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-2.5">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#475569]">
               {isKo ? '현재 활성 계정' : 'Tài khoản đang hoạt động'}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1182,6 +1186,16 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                 <strong>{currentUser.departmentScope}</strong>
               </div>
             </div>
+            {isVendorLocked && (
+              <div className="bg-[#FEF3C7] border border-[#D97706] px-3 py-2 text-xs text-[#92400E] flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isKo
+                    ? `엄격한 벤더 격리 활성화: 본 계정은 ${currentUser.vendorScope} 데이터만 조회/수정할 수 있습니다.`
+                    : `Cách ly dữ liệu nghiêm ngặt (RBAC Lock): Bộ lọc Vendor bị khóa cố định vào ${currentUser.vendorScope}.`}
+                </span>
+              </div>
+            )}
           </div>
 
           <div>
@@ -1236,29 +1250,84 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
   );
 };
 
-export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = ({
-  open,
-  onClose,
-}) => {
-  const { resetDemoData, language, setLanguage } = usePlatform();
+export const SettingsModal: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  onOpenCsvImport?: () => void;
+}> = ({ open, onClose, onOpenCsvImport }) => {
+  const {
+    resetDemoData,
+    language,
+    setLanguage,
+    syncStatus,
+    lastSyncedAt,
+    syncFromServer,
+    pushToServer,
+    alertChannels,
+    updateAlertChannels,
+    dispatchLogs,
+    dispatchOutboundAlert,
+  } = usePlatform();
   const [resetDone, setResetDone] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [dispatchBusy, setDispatchBusy] = useState(false);
 
   if (!open) return null;
   const isKo = language === 'ko';
 
+  const handlePull = async () => {
+    const ok = await syncFromServer();
+    setSyncNotice(
+      ok
+        ? isKo
+          ? '서버에서 최신 워크스페이스 상태를 동기화했습니다.'
+          : 'Đã kéo dữ liệu đồng bộ mới nhất từ Server!'
+        : isKo
+          ? '서버에 아직 저장된 상태가 없거나 오프라인입니다.'
+          : 'Không thể đồng bộ từ Server lúc này.'
+    );
+    setTimeout(() => setSyncNotice(null), 3000);
+  };
+
+  const handlePush = async () => {
+    const ok = await pushToServer();
+    setSyncNotice(
+      ok
+        ? isKo
+          ? '현재 워크스페이스를 서버에 저장했습니다.'
+          : 'Đã đẩy trạng thái hiện tại lên Server cho các tab/thiết bị khác!'
+        : isKo
+          ? '서버 저장에 실패했습니다.'
+          : 'Đẩy dữ liệu lên Server thất bại.'
+    );
+    setTimeout(() => setSyncNotice(null), 3000);
+  };
+
+  const handleTestDispatch = async () => {
+    setDispatchBusy(true);
+    const channel = alertChannels.webhookUrl.trim() ? 'Webhook' : 'Email Digest';
+    await dispatchOutboundAlert(
+      channel,
+      `VENDOR DAILY Executive Digest (${alertChannels.dailyDigestTime})`,
+      'ALL',
+      'Snapshot synchronized across 7 Vendors (VOMS/ETMS/GMES).'
+    );
+    setDispatchBusy(false);
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
       <div
-        className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-lg w-full shadow-2xl"
+        className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+        <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between sticky top-0 z-10">
           <div className="flex items-center gap-2 text-sm font-bold">
             <Database className="w-4 h-4" />
             <span>
               {isKo
-                ? '언어, 시스템 연동 및 데모 데이터 설정'
-                : 'Cấu hình Ngôn ngữ, Tích hợp & Dữ liệu Mẫu (DEMO DATA)'}
+                ? '시스템 설정 · 서버 동기화 · CSV 가져오기 · 외부 알림'
+                : 'Cấu hình Hệ thống, Đồng bộ Server, CSV Import & Kênh cảnh báo'}
             </span>
           </div>
           <button type="button" onClick={onClose} className="text-[#CBD5E1] hover:text-white cursor-pointer">
@@ -1266,8 +1335,9 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
-          <div className="bg-white border border-[#D4CCB8] p-4 flex items-center justify-between text-xs">
+        <div className="p-5 space-y-4 text-xs">
+          {/* Language Switch */}
+          <div className="bg-white border border-[#D4CCB8] p-4 flex items-center justify-between">
             <div>
               <div className="font-bold text-[#14181F]">
                 {isKo ? '표시 언어 (Language)' : 'Ngôn ngữ hiển thị (Language)'}
@@ -1298,36 +1368,175 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
             </div>
           </div>
 
-          <div className="bg-white border border-[#D4CCB8] p-4 space-y-2.5 text-xs">
-            <div className="font-bold uppercase tracking-wider text-[#475569]">
-              {isKo ? '운영 시스템 API 연동 준비 상태' : 'Kiến trúc sẵn sàng kết nối hệ thống vận hành'}
-            </div>
-            {[
-              { sys: 'VOMS PRO', desc: 'Vendor Operations & Manpower Sync API', state: 'API Adapter Ready (Demo Mode)' },
-              { sys: 'ETMS PRO', desc: 'Equipment Tracking & PM/CM Telemetry', state: 'API Adapter Ready (Demo Mode)' },
-              { sys: 'GMES', desc: 'Global Manufacturing Execution & Quality Gate', state: 'API Adapter Ready (Demo Mode)' },
-            ].map((item) => (
-              <div
-                key={item.sys}
-                className="flex items-center justify-between border-t border-[#E5DEC9] pt-2"
-              >
-                <div>
-                  <div className="font-bold text-[#14181F]">{item.sys}</div>
-                  <div className="text-[#64748B]">{item.desc}</div>
-                </div>
-                <span className="inline-flex items-center gap-1 text-[#15803D] font-semibold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  {item.state}
+          {/* Multi-User Server Sync & CSV Importer */}
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+              <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-[#0B192C]">
+                <Cloud className="w-4 h-4" />
+                <span>
+                  {isKo ? '다중 탭/서버 동기화 & VOMS CSV 가져오기' : 'Đồng bộ Đa phiên Server & Nhập dữ liệu CSV'}
                 </span>
               </div>
-            ))}
+              <span className="font-mono-data text-[11px] text-[#15803D] font-bold">
+                {syncStatus.toUpperCase()} {lastSyncedAt ? `· ${lastSyncedAt.slice(11, 19)}` : ''}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePull}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white font-semibold hover:bg-[#1E3A5F] cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                {isKo ? '서버에서 가져오기' : 'Kéo dữ liệu từ Server'}
+              </button>
+              <button
+                type="button"
+                onClick={handlePush}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B192C] bg-white text-[#0B192C] font-semibold hover:bg-[#F2EDE1] cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                {isKo ? '서버에 저장하기' : 'Đẩy dữ liệu lên Server'}
+              </button>
+              {onOpenCsvImport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenCsvImport();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#15803D] text-white font-bold hover:bg-[#166534] cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  {isKo ? 'CSV 대량 가져오기' : 'Mở Trình nhập CSV (Lines/VT/NL)'}
+                </button>
+              )}
+            </div>
+            {syncNotice && (
+              <div className="bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] px-3 py-1.5 font-semibold">
+                {syncNotice}
+              </div>
+            )}
           </div>
 
-          <div className="bg-[#FEF3C7] border border-[#FDE68A] p-3 text-xs text-[#92400E]">
+          {/* Outbound Alert Channels & Daily Digest */}
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+              <span className="font-bold uppercase tracking-wider text-[#0B192C]">
+                {isKo ? '외부 알림 채널 & 일일 경영 다이제스트' : 'Kênh Cảnh báo Ra ngoài & Bản tin Sáng (Daily Digest)'}
+              </span>
+              <button
+                type="button"
+                disabled={dispatchBusy}
+                onClick={handleTestDispatch}
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white font-bold hover:bg-[#991B1B] cursor-pointer"
+              >
+                <Send className="w-3 h-3" />
+                {dispatchBusy
+                  ? isKo
+                    ? '발송 중...'
+                    : 'Đang gửi...'
+                  : isKo
+                    ? '테스트 알림 발송'
+                    : 'Gửi thử Digest / Webhook'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold mb-1 text-[#334155]">
+                  {isKo ? '이메일 수신자 (Email Digest)' : 'Danh sách Email nhận Digest sáng'}
+                </label>
+                <input
+                  type="text"
+                  value={alertChannels.emailRecipients}
+                  onChange={(e) => updateAlertChannels({ emailRecipients: e.target.value })}
+                  className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-mono-data"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1 text-[#334155]">
+                  {isKo ? '일일 다이제스트 발송 시각' : 'Giờ phát hành Digest hằng ngày'}
+                </label>
+                <input
+                  type="text"
+                  value={alertChannels.dailyDigestTime}
+                  onChange={(e) => updateAlertChannels({ dailyDigestTime: e.target.value })}
+                  className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-mono-data"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-bold mb-1 text-[#334155]">
+                Webhook URL (Slack / Teams / Lark / Custom HTTPS)
+              </label>
+              <input
+                type="url"
+                value={alertChannels.webhookUrl}
+                onChange={(e) => updateAlertChannels({ webhookUrl: e.target.value })}
+                placeholder="https://hooks.slack.com/services/..."
+                className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-mono-data"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alertChannels.zaloOaEnabled}
+                  onChange={(e) => updateAlertChannels({ zaloOaEnabled: e.target.checked })}
+                  className="accent-[#0B192C]"
+                />
+                <span>Zalo OA (VN Factory Leads)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alertChannels.kakaoWorkEnabled}
+                  onChange={(e) => updateAlertChannels({ kakaoWorkEnabled: e.target.checked })}
+                  className="accent-[#0B192C]"
+                />
+                <span>KakaoWork (Korea HQ Ops)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alertChannels.autoDispatchCritical}
+                  onChange={(e) => updateAlertChannels({ autoDispatchCritical: e.target.checked })}
+                  className="accent-[#B91C1C]"
+                />
+                <span>{isKo ? '긴급 이슈 발생 시 자동 발송' : 'Tự động gửi khi có sự cố Cao'}</span>
+              </label>
+            </div>
+
+            {/* Dispatch History */}
+            <div className="border-t border-[#E5DEC9] pt-2.5">
+              <div className="text-[10px] font-bold uppercase text-[#64748B] mb-1.5">
+                {isKo ? `최근 발송 이력 (${dispatchLogs.length})` : `Nhật ký gửi cảnh báo gần nhất (${dispatchLogs.length})`}
+              </div>
+              <div className="max-h-28 overflow-y-auto divide-y divide-[#E5DEC9] border border-[#E5DEC9]">
+                {dispatchLogs.slice(0, 6).map((log) => (
+                  <div key={log.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="truncate">
+                      <span className="font-bold text-[#0B192C]">[{log.channel}]</span>{' '}
+                      <span className="text-[#14181F]">{log.title}</span>
+                    </div>
+                    <div className="shrink-0 font-mono-data text-[#15803D] font-bold">
+                      {log.status} · {log.timestamp.slice(-5)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-[#FEF3C7] border border-[#FDE68A] p-3 text-[#92400E]">
             <strong>DEMO DATA:</strong>{' '}
             {isKo
-              ? '표시되는 모든 수치는 UI 검증용 데모 데이터이며 브라우저 로컬 스토리지에 저장됩니다.'
-              : 'Toàn bộ số liệu hiển thị là dữ liệu mô phỏng phục vụ kiểm thử. Mọi chỉnh sửa được lưu cục bộ.'}
+              ? '표시되는 모든 수치는 UI 검증용 데모 데이터이며 로컬 및 Express 워크스페이스와 동기화됩니다.'
+              : 'Toàn bộ số liệu hiển thị là dữ liệu mô phỏng phục vụ kiểm thử, đồng bộ qua localStorage & BroadcastChannel/Server.'}
           </div>
 
           <div className="flex items-center justify-between pt-2">
@@ -1338,13 +1547,13 @@ export const SettingsModal: React.FC<{ open: boolean; onClose: () => void }> = (
                 setResetDone(true);
                 setTimeout(() => setResetDone(false), 2500);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#B91C1C] text-white font-semibold hover:bg-[#991B1B] cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               {isKo ? '기본 DEMO 데이터 초기화' : 'Khôi phục dữ liệu DEMO mặc định'}
             </button>
             {resetDone && (
-              <span className="text-xs font-semibold text-[#15803D]">
+              <span className="font-semibold text-[#15803D]">
                 {isKo ? '초기화 완료!' : 'Đã khôi phục!'}
               </span>
             )}

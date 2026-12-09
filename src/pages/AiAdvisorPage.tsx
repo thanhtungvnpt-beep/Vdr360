@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cpu,
+  Play,
   Send,
   ShieldCheck,
   XCircle,
@@ -27,6 +28,7 @@ export const AiAdvisorPage: React.FC = () => {
     aiInsights,
     selectedVendorFilter,
     reviewAiInsight,
+    executeAiInsightAction,
     addAiInsight,
     currentUser,
     language,
@@ -74,6 +76,7 @@ export const AiAdvisorPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [executionNotice, setExecutionNotice] = useState<string | null>(null);
 
   const filteredInsights = (
     selectedVendorFilter === 'ALL'
@@ -222,6 +225,22 @@ export const AiAdvisorPage: React.FC = () => {
         <KpiEditorialBox label={isKo ? '승인 및 실행' : 'Đã phê duyệt thực thi'} value={approvedCount} tone="good" />
         <KpiEditorialBox label={isKo ? '반려 / 보관' : 'Từ chối / Lưu trữ'} value={rejectedCount} />
       </div>
+
+      {executionNotice && (
+        <div className="bg-[#DCFCE7] border-2 border-[#15803D] text-[#15803D] px-4 py-3 text-xs font-semibold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{executionNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setExecutionNotice(null)}
+            className="text-[11px] underline cursor-pointer"
+          >
+            {isKo ? '닫기' : 'Đóng'}
+          </button>
+        </div>
+      )}
 
       {/* LIVE AI QUERY BAR */}
       <div className="bg-white border-2 border-[#0B192C] p-4 space-y-3">
@@ -401,6 +420,13 @@ export const AiAdvisorPage: React.FC = () => {
               </div>
             </div>
 
+            {ins.executionSummary && (
+              <div className="bg-[#DCFCE7] border border-[#BBF7D0] px-3 py-2 text-xs text-[#15803D] font-semibold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{ins.executionSummary}</span>
+              </div>
+            )}
+
             <div className="pt-2 border-t border-[#E5DEC9] flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="text-[#475569] font-mono-data">
                 {isKo ? '담당:' : 'Phụ trách:'}{' '}
@@ -414,7 +440,7 @@ export const AiAdvisorPage: React.FC = () => {
               </div>
 
               {currentUser.canApproveAI ? (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={ins.approvalStatus === 'Approved' || ins.approvalStatus === 'Executed after Approval'}
@@ -422,15 +448,19 @@ export const AiAdvisorPage: React.FC = () => {
                     className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#15803D] text-white font-semibold hover:bg-[#166534] disabled:opacity-40 cursor-pointer"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    {isKo ? '승인 (Approve)' : 'Phê duyệt (Approve)'}
+                    {isKo ? '승인만' : 'Phê duyệt'}
                   </button>
                   <button
                     type="button"
                     disabled={ins.approvalStatus === 'Executed after Approval'}
-                    onClick={() => reviewAiInsight(ins.id, 'Executed after Approval')}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#0B192C] text-white font-semibold hover:bg-[#1E3A5F] disabled:opacity-40 cursor-pointer"
+                    onClick={() => {
+                      const summary = executeAiInsightAction(ins.id);
+                      setExecutionNotice(summary);
+                    }}
+                    className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-[#0B192C] text-white font-bold hover:bg-[#1E3A5F] disabled:opacity-40 cursor-pointer"
                   >
-                    {isKo ? '실행 확정' : 'Xác nhận thực thi'}
+                    <Play className="w-3.5 h-3.5 text-[#FDE68A]" />
+                    {isKo ? '승인 및 자동 실행 (1-Click)' : 'Phê duyệt & Thực thi tự động'}
                   </button>
                   <button
                     type="button"

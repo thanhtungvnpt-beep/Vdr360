@@ -278,6 +278,10 @@ export interface IssueRecord {
   history: { timestamp: string; actor: string; note: string }[];
   comments: IssueComment[];
   attachments: string[];
+  koTitle?: string;
+  koDescription?: string;
+  koRootCause?: string;
+  koAction?: string;
 }
 
 export interface NewsArticle {
@@ -317,6 +321,27 @@ export interface AiInsight {
   approvalStatus: 'Pending Approval' | 'Approved' | 'Rejected' | 'Executed after Approval';
   reviewedBy?: string;
   reviewedAt?: string;
+  actionType?: 'transfer-manpower' | 'transfer-equipment' | 'schedule-pm' | 'advance-capa';
+  executionSummary?: string;
+}
+
+export interface AlertChannelSettings {
+  emailRecipients: string;
+  zaloOaEnabled: boolean;
+  kakaoWorkEnabled: boolean;
+  webhookUrl: string;
+  dailyDigestTime: string;
+  autoDispatchCritical: boolean;
+}
+
+export interface OutboundDispatchLog {
+  id: string;
+  channel: 'Email Digest' | 'Zalo OA' | 'KakaoWork' | 'Webhook';
+  title: string;
+  targetVendor: VendorId | 'ALL';
+  recipient: string;
+  timestamp: string;
+  status: 'Delivered' | 'Simulated';
 }
 
 export interface NotificationItem {
