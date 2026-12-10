@@ -13,6 +13,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const WORKSPACE_STORE_FILE = path.resolve(__dirname, '.vendor360-workspace.json');
 const AUTH_STORE_FILE = path.resolve(__dirname, '.vendor360-auth.json');
+const UPLOADS_DIR = path.resolve(__dirname, '.vendor360-uploads');
+
+try {
+  if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  }
+} catch {
+  // ignore read-only fs
+}
 
 // Session signing key (never written to disk, falls back to random ephemeral 32 bytes)
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -27,8 +36,26 @@ interface StoredCredential {
   hash: string;
 }
 
+interface DynamicUserRecord {
+  id: string;
+  name: string;
+  initials: string;
+  email: string;
+  role: string;
+  vendorScope: string;
+  departmentScope: string;
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  canApproveAI: boolean;
+  active: boolean;
+}
+
 interface AuthStore {
   adminClaimed: boolean;
+  strictLoginGate?: boolean;
+  disabledUserIds?: string[];
+  dynamicUsers?: Record<string, DynamicUserRecord>;
   credentials: Record<string, StoredCredential>;
 }
 
@@ -164,16 +191,49 @@ const KNOWN_ROLES: Record<
   },
 };
 
-let authStore: AuthStore = { adminClaimed: false, credentials: {} };
+let authStore: AuthStore = {
+  adminClaimed: false,
+  strictLoginGate: false,
+  disabledUserIds: [],
+  dynamicUsers: {},
+  credentials: {},
+};
 try {
   if (fs.existsSync(AUTH_STORE_FILE)) {
     const parsed = JSON.parse(fs.readFileSync(AUTH_STORE_FILE, 'utf-8')) as AuthStore;
     if (parsed && typeof parsed.credentials === 'object') {
-      authStore = parsed;
+      authStore = {
+        adminClaimed: Boolean(parsed.adminClaimed),
+        strictLoginGate: Boolean(parsed.strictLoginGate),
+        disabledUserIds: Array.isArray(parsed.disabledUserIds) ? parsed.disabledUserIds : [],
+        dynamicUsers: parsed.dynamicUsers && typeof parsed.dynamicUsers === 'object' ? parsed.dynamicUsers : {},
+        credentials: parsed.credentials,
+      };
     }
   }
 } catch {
-  authStore = { adminClaimed: false, credentials: {} };
+  authStore = {
+    adminClaimed: false,
+    strictLoginGate: false,
+    disabledUserIds: [],
+    dynamicUsers: {},
+    credentials: {},
+  };
+}
+
+function getEffectiveUserMeta(userId: string) {
+  if (KNOWN_ROLES[userId]) return KNOWN_ROLES[userId];
+  const dyn = authStore.dynamicUsers?.[userId];
+  if (dyn) {
+    return {
+      name: dyn.name,
+      email: dyn.email,
+      role: dyn.role,
+      vendorScope: dyn.vendorScope,
+      departmentScope: dyn.departmentScope,
+    };
+  }
+  return null;
 }
 
 function saveAuthStore() {
@@ -445,7 +505,10 @@ app.get('/api/auth/status', (req, res) => {
     authConfigured: isAuthActive(),
     adminClaimed: authStore.adminClaimed,
     envPasscodeActive: isEnvPasscodeActive(),
+    strictLoginGate: Boolean(authStore.strictLoginGate && isAuthActive()),
     configuredUserIds: Object.keys(authStore.credentials),
+    disabledUserIds: authStore.disabledUserIds || [],
+    dynamicUsers: Object.values(authStore.dynamicUsers || {}),
     session: claims
       ? {
           userId: claims.userId,
@@ -501,9 +564,12 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(400).json({ error: 'Missing userId or password.' });
   }
 
-  const roleMeta = KNOWN_ROLES[userId];
+  const roleMeta = getEffectiveUserMeta(userId);
   if (!roleMeta) {
     return res.status(401).json({ error: 'Unknown user account.' });
+  }
+  if ((authStore.disabledUserIds || []).includes(userId)) {
+    return res.status(403).json({ error: 'This account has been deactivated by Central Group Admin.' });
   }
 
   // Env passcode takes precedence for Central Group Admin
@@ -530,11 +596,11 @@ app.post('/api/auth/login', (req, res) => {
 
   const token = signSessionToken({
     userId: cred.userId,
-    role: cred.role,
-    vendorScope: cred.vendorScope,
-    departmentScope: cred.departmentScope,
+    role: roleMeta.role,
+    vendorScope: roleMeta.vendorScope,
+    departmentScope: roleMeta.departmentScope,
   });
-  return res.json({ ok: true, token, userId: cred.userId, role: cred.role });
+  return res.json({ ok: true, token, userId: cred.userId, role: roleMeta.role });
 });
 
 app.post('/api/auth/set-user-password', (req, res) => {
@@ -543,13 +609,13 @@ app.post('/api/auth/set-user-password', (req, res) => {
     return res.status(403).json({ error: 'Only Central Group Admin can provision user passwords.' });
   }
   const { userId, password } = req.body as { userId?: string; password?: string };
-  if (!userId || !KNOWN_ROLES[userId]) {
+  const meta = userId ? getEffectiveUserMeta(userId) : null;
+  if (!userId || !meta) {
     return res.status(400).json({ error: 'Invalid target user.' });
   }
   if (!password || password.trim().length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   }
-  const meta = KNOWN_ROLES[userId];
   const { salt, hash } = hashPassword(password.trim());
   authStore.credentials[userId] = {
     userId,
@@ -562,6 +628,222 @@ app.post('/api/auth/set-user-password', (req, res) => {
   };
   saveAuthStore();
   return res.json({ ok: true, userId });
+});
+
+app.post('/api/auth/change-password', (req, res) => {
+  const claims = verifyBearerToken(req);
+  if (!claims) {
+    return res.status(401).json({ error: 'Authentication required.' });
+  }
+  const { currentPassword, newPassword } = req.body as {
+    currentPassword?: string;
+    newPassword?: string;
+  };
+  if (!currentPassword || !newPassword || newPassword.trim().length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+  }
+  if (claims.userId === 'u-admin' && isEnvPasscodeActive()) {
+    return res.status(409).json({
+      error: 'Admin password is managed by ADMIN_ACCESS_PASSCODE secret in Settings > Secrets.',
+    });
+  }
+  const cred = authStore.credentials[claims.userId];
+  if (!cred || !verifyPasswordHash(currentPassword, cred.salt, cred.hash)) {
+    return res.status(401).json({ error: 'Current password is incorrect.' });
+  }
+  const { salt, hash } = hashPassword(newPassword.trim());
+  authStore.credentials[claims.userId] = { ...cred, salt, hash };
+  saveAuthStore();
+  return res.json({ ok: true });
+});
+
+app.post('/api/auth/users', (req, res) => {
+  const claims = verifyBearerToken(req);
+  if (!claims || claims.role !== 'Central Group Admin') {
+    return res.status(403).json({ error: 'Only Central Group Admin can create accounts.' });
+  }
+  const body = req.body as {
+    name?: string;
+    email?: string;
+    tier?: 'Vendor Manager' | 'Line/QA Clerk' | 'Department Lead';
+    vendorId?: string;
+    departmentScope?: string;
+    password?: string;
+  };
+  const name = body.name?.trim();
+  const email = body.email?.trim();
+  const vendorId = body.vendorId?.trim() || 'KHV';
+  const tier = body.tier || 'Vendor Manager';
+  const departmentScope = body.departmentScope?.trim() || 'ALL';
+  const password = body.password?.trim();
+
+  if (!name || !email || !password || password.length < 6) {
+    return res.status(400).json({ error: 'Name, email, and password (min 6 chars) are required.' });
+  }
+  const allowedVendors = ['KHV', 'DAAL', 'DREAM TECH', 'KTECH', 'HSTEC', 'HOJEONG', 'HOJEONG VINA'];
+  if (tier !== 'Department Lead' && !allowedVendors.includes(vendorId)) {
+    return res.status(400).json({ error: 'Invalid vendorId.' });
+  }
+
+  const userId = `u-dyn-${crypto.randomBytes(4).toString('hex')}`;
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('') || 'US';
+
+  const role =
+    tier === 'Department Lead'
+      ? departmentScope === 'EQM'
+        ? 'EQM Department Lead'
+        : departmentScope === 'Quality'
+          ? 'Quality Assurance Lead'
+          : 'Production Planner'
+      : `${tier} (${vendorId})`;
+
+  const vendorScope = tier === 'Department Lead' ? 'ALL' : vendorId;
+  const isClerk = tier === 'Line/QA Clerk';
+
+  const newUser: DynamicUserRecord = {
+    id: userId,
+    name,
+    initials,
+    email,
+    role,
+    vendorScope,
+    departmentScope: tier === 'Department Lead' ? departmentScope : isClerk ? departmentScope : 'ALL',
+    canCreate: !isClerk,
+    canEdit: !isClerk,
+    canDelete: false,
+    canApproveAI: tier === 'Department Lead',
+    active: true,
+  };
+
+  authStore.dynamicUsers = authStore.dynamicUsers || {};
+  authStore.dynamicUsers[userId] = newUser;
+
+  const { salt, hash } = hashPassword(password);
+  authStore.credentials[userId] = {
+    userId,
+    email: newUser.email,
+    role: newUser.role,
+    vendorScope: newUser.vendorScope,
+    departmentScope: newUser.departmentScope,
+    salt,
+    hash,
+  };
+  saveAuthStore();
+  broadcastSse('auth_updated', { userId });
+  return res.json({ ok: true, user: newUser });
+});
+
+app.patch('/api/auth/users/:userId', (req, res) => {
+  const claims = verifyBearerToken(req);
+  if (!claims || claims.role !== 'Central Group Admin') {
+    return res.status(403).json({ error: 'Only Central Group Admin can modify account status.' });
+  }
+  const { userId } = req.params;
+  if (userId === 'u-admin') {
+    return res.status(400).json({ error: 'Cannot deactivate primary Central Group Admin.' });
+  }
+  if (!getEffectiveUserMeta(userId)) {
+    return res.status(404).json({ error: 'User not found.' });
+  }
+  const { active } = req.body as { active?: boolean };
+  if (typeof active === 'boolean') {
+    const disabled = new Set(authStore.disabledUserIds || []);
+    if (active) disabled.delete(userId);
+    else disabled.add(userId);
+    authStore.disabledUserIds = Array.from(disabled);
+    if (authStore.dynamicUsers?.[userId]) {
+      authStore.dynamicUsers[userId].active = active;
+    }
+    saveAuthStore();
+    broadcastSse('auth_updated', { userId, active });
+  }
+  return res.json({ ok: true, disabledUserIds: authStore.disabledUserIds });
+});
+
+app.put('/api/auth/settings', (req, res) => {
+  const claims = verifyBearerToken(req);
+  if (!claims || claims.role !== 'Central Group Admin') {
+    return res.status(403).json({ error: 'Only Central Group Admin can toggle Login Gate.' });
+  }
+  const { strictLoginGate } = req.body as { strictLoginGate?: boolean };
+  if (typeof strictLoginGate === 'boolean') {
+    if (strictLoginGate && !isAuthActive()) {
+      return res.status(400).json({ error: 'Claim Admin password first before enabling Login Gate.' });
+    }
+    authStore.strictLoginGate = strictLoginGate;
+    saveAuthStore();
+    broadcastSse('auth_updated', { strictLoginGate });
+  }
+  return res.json({ ok: true, strictLoginGate: Boolean(authStore.strictLoginGate) });
+});
+
+// ---------- SECURE EVIDENCE & FIELD PHOTO UPLOADS ----------
+const ALLOWED_UPLOAD_MIME: Record<string, { ext: string }> = {
+  'image/png': { ext: 'png' },
+  'image/jpeg': { ext: 'jpg' },
+  'image/webp': { ext: 'webp' },
+  'application/pdf': { ext: 'pdf' },
+};
+
+app.post('/api/uploads', (req, res) => {
+  if (isAuthActive() && !verifyBearerToken(req)) {
+    return res.status(401).json({ error: 'Authentication required to upload files.' });
+  }
+  const { filename, mimeType, base64Data } = req.body as {
+    filename?: string;
+    mimeType?: string;
+    base64Data?: string;
+  };
+  if (!mimeType || !ALLOWED_UPLOAD_MIME[mimeType] || !base64Data) {
+    return res.status(400).json({ error: 'Allowed formats: PNG, JPG, WEBP, PDF (max 3 MB).' });
+  }
+
+  const stripped = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+  const buf = Buffer.from(stripped, 'base64');
+  if (buf.length === 0 || buf.length > 3 * 1024 * 1024) {
+    return res.status(400).json({ error: 'File size must be between 1 byte and 3 MB.' });
+  }
+
+  const ext = ALLOWED_UPLOAD_MIME[mimeType].ext;
+  const fileId = crypto.randomUUID();
+  const safeStoredName = `${fileId}.${ext}`;
+  const targetPath = path.resolve(UPLOADS_DIR, safeStoredName);
+  if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+    return res.status(400).json({ error: 'Invalid upload path.' });
+  }
+
+  try {
+    fs.writeFileSync(targetPath, buf);
+    const displayName = (filename || `evidence.${ext}`).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    return res.json({
+      ok: true,
+      id: fileId,
+      name: displayName,
+      mimeType,
+      url: `/api/uploads/${safeStoredName}`,
+    });
+  } catch {
+    return res.status(500).json({ error: 'Failed to store uploaded file.' });
+  }
+});
+
+app.get('/api/uploads/:fileName', (req, res) => {
+  const { fileName } = req.params;
+  if (!/^[a-f0-9-]+\.(png|jpg|jpeg|webp|pdf)$/i.test(fileName)) {
+    return res.status(400).json({ error: 'Invalid file identifier.' });
+  }
+  const resolvedPath = path.resolve(UPLOADS_DIR, fileName);
+  if (!resolvedPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolvedPath)) {
+    return res.status(404).json({ error: 'File not found.' });
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  return res.sendFile(resolvedPath);
 });
 
 // ---------- REAL-TIME SSE STREAM ----------

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Download, FileSpreadsheet, Languages, Printer, Send } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Award, Download, FileSpreadsheet, Languages, Printer, Send } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -27,12 +27,24 @@ import {
 import { DEPT_LABELS_I18N, trArticle, trIssue, trStatus } from '../i18n/translations';
 
 export const ReportsPage: React.FC = () => {
-  const { vendors, issues, articles, selectedVendorFilter, dateRange, dispatchOutboundAlert, language } =
-    usePlatform();
+  const {
+    vendors,
+    issues,
+    articles,
+    shipments,
+    auditLogs,
+    ncrs,
+    selectedVendorFilter,
+    dateRange,
+    dispatchOutboundAlert,
+    setInspectVendorId,
+    language,
+  } = usePlatform();
   const isKo = language === 'ko';
 
   const REPORT_TABS = [
     { id: 'daily', label: isKo ? '일일 보고서' : 'Daily Report' },
+    { id: 'scorecard', label: isKo ? '벤더 스코어카드 · SLA' : 'Scorecard & SLA' },
     { id: 'weekly', label: isKo ? '주간 보고서' : 'Weekly Report' },
     { id: 'monthly', label: isKo ? '월간 보고서' : 'Monthly Report' },
     { id: 'vendor-comp', label: isKo ? '벤더 비교' : 'Vendor Comparison' },
@@ -42,6 +54,7 @@ export const ReportsPage: React.FC = () => {
   ];
 
   const [subTab, setSubTab] = useState('daily');
+  const [weightPreset, setWeightPreset] = useState<'standard' | 'delivery' | 'quality'>('standard');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [bilingualPrint, setBilingualPrint] = useState(false);
 
@@ -178,6 +191,84 @@ export const ReportsPage: React.FC = () => {
     setTimeout(() => setExportNotice(null), 3500);
   };
 
+  const exportAuditCsv = () => {
+    const header = ['Timestamp', 'User', 'Role', 'Action', 'Target'].join(',');
+    const lines = auditLogs.map((log) =>
+      [
+        `"${log.timestamp.replace(/"/g, '""')}"`,
+        `"${log.user.replace(/"/g, '""')}"`,
+        `"${log.role.replace(/"/g, '""')}"`,
+        `"${log.action.replace(/"/g, '""')}"`,
+        `"${log.target.replace(/"/g, '""')}"`,
+      ].join(',')
+    );
+    const csv = '\uFEFF' + [header, ...lines].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `VENDOR_360_AUDIT_LOG_2026-12-08.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setExportNotice(
+      isKo
+        ? `감사 로그 CSV (${a.download}) 내보내기 완료!`
+        : `Đã xuất Nhật ký Audit (${a.download}) thành công!`
+    );
+    setTimeout(() => setExportNotice(null), 3500);
+  };
+
+  const weights =
+    weightPreset === 'delivery'
+      ? { oee: 20, quality: 20, otd: 35, manpower: 10, newModel: 15 }
+      : weightPreset === 'quality'
+        ? { oee: 20, quality: 35, otd: 20, manpower: 15, newModel: 10 }
+        : { oee: 25, quality: 25, otd: 20, manpower: 15, newModel: 15 };
+
+  const scorecardRows = useMemo(() => {
+    return filteredVendors
+      .map((v) => {
+        const vShipments = shipments.filter((s) => s.vendorId === v.id);
+        const otdScore =
+          vShipments.length > 0
+            ? Math.round(vShipments.reduce((acc, s) => acc + s.otdPct, 0) / vShipments.length)
+            : Math.min(100, Math.round((v.actualOutput / Math.max(1, v.plannedOutput)) * 100));
+        const qualityScore = Math.max(40, Math.round(100 - v.defectRate * 18));
+        const manpowerScore = Math.min(
+          100,
+          Math.round((v.manpowerActual / Math.max(1, v.manpowerPlanned)) * 100)
+        );
+        const newModelScore = v.newModelProgress;
+        const openNcrCount = ncrs.filter((n) => n.vendorId === v.id && n.status !== 'Closed').length;
+        const openCriticalIssues = issues.filter(
+          (i) => i.vendorId === v.id && i.status !== 'Đã giải quyết' && i.severity === 'Cao'
+        ).length;
+        const totalScore = Math.round(
+          (v.oee * weights.oee +
+            qualityScore * weights.quality +
+            otdScore * weights.otd +
+            manpowerScore * weights.manpower +
+            newModelScore * weights.newModel) /
+            100
+        );
+        const tier: 'A' | 'B' | 'C' = totalScore >= 87 ? 'A' : totalScore >= 76 ? 'B' : 'C';
+        return {
+          vendor: v,
+          otdScore,
+          qualityScore,
+          manpowerScore,
+          newModelScore,
+          openNcrCount,
+          openCriticalIssues,
+          totalScore,
+          tier,
+        };
+      })
+      .sort((a, b) => b.totalScore - a.totalScore);
+  }, [filteredVendors, shipments, ncrs, issues, weights]);
+
   const compChartData = filteredVendors.map((v) => ({
     vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
     Health: v.healthScore,
@@ -248,6 +339,14 @@ export const ReportsPage: React.FC = () => {
             >
               <Download className="w-3.5 h-3.5" />
               CSV
+            </button>
+            <button
+              type="button"
+              onClick={exportAuditCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-1 border border-[#0B192C] bg-white text-[#0B192C] text-xs font-semibold hover:bg-[#F2EDE1] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {isKo ? '감사 로그 CSV' : 'Audit Log (.csv)'}
             </button>
             <button
               type="button"
@@ -447,6 +546,156 @@ export const ReportsPage: React.FC = () => {
         </div>
       ) : (
         <>
+
+      {subTab === 'scorecard' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-[#D4CCB8] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Award className="w-5 h-5 text-[#B91C1C] shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-serif-editorial text-lg font-bold text-[#14181F]">
+                  {isKo
+                    ? 'QBR 월간·분기 벤더 종합 스코어카드 & SLA 등급 평가'
+                    : 'VENDOR SCORECARD & XẾP HẠNG SLA ĐỊNH KỲ (QBR)'}
+                </h3>
+                <p className="text-xs text-[#475569] mt-0.5">
+                  {isKo
+                    ? `가중치 기준: OEE ${weights.oee}% · 품질 ${weights.quality}% · OTD 출하 ${weights.otd}% · 인력 ${weights.manpower}% · 신모델 ${weights.newModel}%`
+                    : `Trọng số đánh giá: OEE ${weights.oee}% · Chất lượng ${weights.quality}% · Giao hàng OTD ${weights.otd}% · Nhân lực ${weights.manpower}% · Model mới ${weights.newModel}%`}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {(
+                [
+                  { id: 'standard', label: isKo ? '표준 QBR' : 'Chuẩn QBR' },
+                  { id: 'delivery', label: isKo ? '납기 OTD 우선 (35%)' : 'Ưu tiên OTD (35%)' },
+                  { id: 'quality', label: isKo ? '품질 Zero-Defect (35%)' : 'Ưu tiên Chất lượng (35%)' },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setWeightPreset(preset.id)}
+                  className={`px-3 py-1.5 font-semibold border cursor-pointer ${
+                    weightPreset === preset.id
+                      ? 'bg-[#0B192C] text-white border-[#0B192C]'
+                      : 'bg-[#FAF7F0] text-[#14181F] border-[#D4CCB8] hover:border-[#0B192C]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(['A', 'B', 'C'] as const).map((tierKey) => {
+              const list = scorecardRows.filter((r) => r.tier === tierKey);
+              return (
+                <div key={tierKey} className="bg-white border border-[#D4CCB8] p-3.5 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold uppercase tracking-wider text-[#0B192C]">
+                      Tier {tierKey} {tierKey === 'A' ? '(≥ 87)' : tierKey === 'B' ? '(76–86)' : '(< 76)'}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 font-mono-data font-bold ${
+                        tierKey === 'A'
+                          ? 'bg-[#DCFCE7] text-[#15803D]'
+                          : tierKey === 'B'
+                            ? 'bg-[#FEF3C7] text-[#B45309]'
+                            : 'bg-[#FEE2E2] text-[#B91C1C]'
+                      }`}
+                    >
+                      {list.length} {isKo ? '개사' : 'Vendor'}
+                    </span>
+                  </div>
+                  <div className="text-[#475569]">
+                    {tierKey === 'A'
+                      ? isKo
+                        ? '신규 물량(+15%) 우선 배정 및 우수 협력사 포상 대상'
+                        : 'Ưu tiên tăng +15% sản lượng PO & thưởng đối tác chiến lược'
+                      : tierKey === 'B'
+                        ? isKo
+                          ? '현행 물량 유지, 병목 공정 주간 점검'
+                          : 'Duy trì phân bổ PO hiện tại, rà soát điểm nghẽn hàng tuần'
+                        : isKo
+                          ? '신규 PO 동결 권고 — 긴급 CAPA 개선 회의 소집'
+                          : 'Khuyến nghị tạm dừng tăng PO — Họp CAPA khắc phục SLA khẩn'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="bg-white border border-[#D4CCB8]">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                    <th className="py-2 px-3 text-left">{isKo ? '순위' : 'Hạng'}</th>
+                    <th className="py-2 px-3 text-left">Vendor</th>
+                    <th className="py-2 px-3 text-center">Tier</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '종합 점수' : 'Điểm QBR'}</th>
+                    <th className="py-2 px-3 text-right">OEE ({weights.oee}%)</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '품질' : 'CL'} ({weights.quality}%)</th>
+                    <th className="py-2 px-3 text-right">OTD ({weights.otd}%)</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '인력' : 'NL'} ({weights.manpower}%)</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '신모델' : 'NM'} ({weights.newModel}%)</th>
+                    <th className="py-2 px-3 text-left">{isKo ? 'PO 배정 권고' : 'Khuyến nghị điều phối PO'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5DEC9]">
+                  {scorecardRows.map((row, idx) => (
+                    <tr
+                      key={row.vendor.id}
+                      onClick={() => setInspectVendorId(row.vendor.id)}
+                      className="hover:bg-[#FAF7F0] cursor-pointer"
+                    >
+                      <td className="py-2.5 px-3 font-mono-data font-bold text-[#64748B]">#{idx + 1}</td>
+                      <td className="py-2.5 px-3 font-bold text-[#0B192C]">{row.vendor.id}</td>
+                      <td className="py-2.5 px-3 text-center">
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            row.tier === 'A'
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : row.tier === 'B'
+                                ? 'bg-[#FEF3C7] text-[#B45309]'
+                                : 'bg-[#FEE2E2] text-[#B91C1C]'
+                          }`}
+                        >
+                          TIER {row.tier}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data font-black text-sm text-[#14181F]">
+                        {row.totalScore}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{row.vendor.oee}%</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{row.qualityScore}%</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{row.otdScore}%</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{row.manpowerScore}%</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{row.newModelScore}%</td>
+                      <td className="py-2.5 px-3 text-[#475569]">
+                        {row.tier === 'A'
+                          ? isKo
+                            ? '+15% 물량 배정 적합'
+                            : 'Tăng +15% đơn hàng mới'
+                          : row.tier === 'B'
+                            ? isKo
+                              ? `유지 (NCR ${row.openNcrCount}건 추적)`
+                              : `Giữ mức ổn định (${row.openNcrCount} NCR mở)`
+                            : isKo
+                              ? `CAPA 시정 필수 (긴급 ${row.openCriticalIssues}건)`
+                              : `Yêu cầu CAPA khẩn (${row.openCriticalIssues} sự cố Cao)`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <KpiEditorialBox

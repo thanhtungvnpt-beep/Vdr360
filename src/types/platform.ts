@@ -54,6 +54,7 @@ export interface UserProfile {
   canEdit: boolean;
   canDelete: boolean;
   canApproveAI: boolean;
+  active?: boolean;
 }
 
 export interface Vendor {
@@ -264,6 +265,15 @@ export interface IssueComment {
   text: string;
 }
 
+export interface EvidenceFile {
+  id: string;
+  name: string;
+  url: string;
+  mimeType: string;
+  uploadedAt: string;
+  uploadedBy: string;
+}
+
 export interface IssueRecord {
   id: string;
   vendorId: VendorId;
@@ -277,9 +287,13 @@ export interface IssueRecord {
   deadline: string;
   status: 'Đang xử lý' | 'Quá hạn' | 'Kế hoạch' | 'Đã giải quyết';
   escalated: boolean;
+  openedAtIso?: string;
+  slaHours?: number;
+  autoEscalated?: boolean;
   history: { timestamp: string; actor: string; note: string }[];
   comments: IssueComment[];
   attachments: string[];
+  evidenceFiles?: EvidenceFile[];
   koTitle?: string;
   koDescription?: string;
   koRootCause?: string;
@@ -364,4 +378,34 @@ export interface AuditLogEntry {
   role: UserRole;
   action: string;
   target: string;
+}
+
+export interface ShiftHandoverRecord {
+  id: string;
+  vendorId: VendorId;
+  date: string;
+  shiftTransition: 'Day → Night' | 'Night → Day';
+  outgoingLead: string;
+  incomingLead: string;
+  linesRunningSummary: string;
+  openBreakdowns: string;
+  pendingMroParts: string;
+  qualityHolds: string;
+  notes: string;
+  status: 'Pending Sign-off' | 'Signed Off';
+  signedOffAt?: string;
+}
+
+export interface CustomerOrderShipment {
+  id: string;
+  poNumber: string;
+  customer: string;
+  vendorId: VendorId;
+  lineCode: string;
+  modelName: string;
+  orderQty: number;
+  shippedQty: number;
+  dueDate: string;
+  status: 'On Track' | 'At Risk' | 'Delayed' | 'Shipped';
+  otdPct: number;
 }

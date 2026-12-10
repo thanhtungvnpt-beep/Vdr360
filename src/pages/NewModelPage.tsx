@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, ChevronRight, Newspaper, X } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Lock, Newspaper, Plus, X } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
 import { IMAGE_ASSETS } from '../data/demoData';
@@ -8,12 +8,23 @@ import {
   EditorialImage,
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
-import { NewModelProject } from '../types/platform';
+import { NewModelProject, VendorId } from '../types/platform';
+
+const ALL_VENDORS: VendorId[] = [
+  'KHV',
+  'DAAL',
+  'DREAM TECH',
+  'KTECH',
+  'HSTEC',
+  'HOJEONG',
+  'HOJEONG VINA',
+];
 
 export const NewModelPage: React.FC = () => {
   const {
     newModels,
     selectedVendorFilter,
+    addNewModelProject,
     updateNewModelStage,
     openNewsComposer,
     setActivePage,
@@ -35,6 +46,24 @@ export const NewModelPage: React.FC = () => {
 
   const [subTab, setSubTab] = useState('overview');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  const [newProjectCode, setNewProjectCode] = useState('');
+  const [newProjectName, setNewProjectName] = useState('');
+  const [newVendorId, setNewVendorId] = useState<VendorId>(
+    currentUser.vendorScope === 'ALL' ? 'KHV' : currentUser.vendorScope
+  );
+  const [newLineCode, setNewLineCode] = useState('');
+  const [newBlockName, setNewBlockName] = useState('Block A1');
+  const [newDeadline, setNewDeadline] = useState('2027-01-20');
+  const [newOwner, setNewOwner] = useState(currentUser.name);
+
+  const canUpdateProgress = currentUser.canEdit;
+  const canCreateOrApprove = currentUser.canCreate && currentUser.canEdit;
+
+  const canEditProject = (proj: NewModelProject) =>
+    canUpdateProgress && (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === proj.vendorId);
 
   const filteredProjects =
     selectedVendorFilter === 'ALL'
@@ -71,17 +100,66 @@ export const NewModelPage: React.FC = () => {
     { name: 'Remaining', value: 100 - overallPrep, color: '#E2E8F0' },
   ];
 
-  // Keep selectedProject synced with live context updates
   const liveSelected = selectedProjectId
     ? newModels.find((p) => p.id === selectedProjectId) || null
     : null;
 
   const trOverallStatus = (s: NewModelProject['overallStatus']) => {
-    if (!isKo) return s;
+    if (!isKo) {
+      if (s === 'Completed') return 'Completed (Mass Prod)';
+      return s;
+    }
     if (s === 'On Schedule') return '정상 진행';
     if (s === 'Acceleration Required') return '가속 필요';
     if (s === 'Delayed') return '지연';
-    return '완료';
+    return '완료 (양산 이관)';
+  };
+
+  const getStatusBadgeClass = (s: NewModelProject['overallStatus']) => {
+    if (s === 'Completed') return 'bg-[#0B192C] text-white';
+    if (s === 'On Schedule') return 'bg-[#DCFCE7] text-[#15803D]';
+    if (s === 'Acceleration Required') return 'bg-[#FEF3C7] text-[#B45309]';
+    return 'bg-[#FEE2E2] text-[#B91C1C]';
+  };
+
+  const handleOpenCreateModal = () => {
+    setNewVendorId(
+      currentUser.vendorScope === 'ALL'
+        ? selectedVendorFilter === 'ALL'
+          ? 'KHV'
+          : selectedVendorFilter
+        : currentUser.vendorScope
+    );
+    setNewProjectCode('');
+    setNewProjectName('');
+    setNewLineCode('');
+    setNewBlockName('Block A1');
+    setNewDeadline('2027-01-20');
+    setNewOwner(currentUser.name);
+    setIsCreateOpen(true);
+  };
+
+  const handleCreateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canCreateOrApprove || !newProjectCode.trim() || !newProjectName.trim() || !newLineCode.trim()) {
+      return;
+    }
+    addNewModelProject({
+      projectCode: newProjectCode,
+      projectName: newProjectName,
+      vendorId: newVendorId,
+      lineCode: newLineCode,
+      blockName: newBlockName,
+      deadline: newDeadline,
+      owner: newOwner,
+    });
+    setIsCreateOpen(false);
+    setSaveNotice(
+      isKo
+        ? `신규 프로젝트 ${newProjectCode.trim().toUpperCase()} 등록 완료 (감사 로그 기록됨)`
+        : `Đã khởi tạo dự án Model mới ${newProjectCode.trim().toUpperCase()} (đã ghi Audit Log).`
+    );
+    setTimeout(() => setSaveNotice(null), 3500);
   };
 
   return (
@@ -100,7 +178,40 @@ export const NewModelPage: React.FC = () => {
           if (t === 'reports') setActivePage('reports');
           else setSubTab(t);
         }}
+        rightActions={
+          canCreateOrApprove ? (
+            <button
+              type="button"
+              onClick={handleOpenCreateModal}
+              className="px-3 py-1.5 bg-[#0B192C] hover:bg-[#142947] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {isKo ? '신규 프로젝트 등록' : 'Tạo dự án Model mới'}
+            </button>
+          ) : undefined
+        }
       />
+
+      {/* Governance & Permission Guard Notice */}
+      <div className="bg-[#F2EDE1] border border-[#D4CCB8] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 text-[#14181F]">
+          {!canCreateOrApprove && <Lock className="w-3.5 h-3.5 text-[#B91C1C] shrink-0" />}
+          <span>
+            {canCreateOrApprove
+              ? isKo
+                ? `권한 확인 (${currentUser.role}): 신규 프로젝트 등록, 6단계 진척 수정 및 100% 완료 승인 가능.`
+                : `Phân quyền (${currentUser.role}): Được tạo dự án mới, cập nhật tiến độ và ký chốt 100% Completed từng giai đoạn.`
+              : isKo
+                ? `권한 제한 (${currentUser.role}): 일일 진척률(0~99%) 및 지연 위험 보고만 가능하며, 100% 완료 확정·신규 등록은 Vendor Manager / Group Admin 전용입니다.`
+                : `Phân quyền (${currentUser.role}): Chỉ cập nhật tiến độ thực tế (0–99%) và cảnh báo chậm; chốt 100% Completed & tạo dự án mới khóa cho Vendor Manager / Group Admin.`}
+          </span>
+        </div>
+        {saveNotice && (
+          <span className="font-semibold text-[#15803D] bg-[#DCFCE7] px-2.5 py-0.5">
+            {saveNotice}
+          </span>
+        )}
+      </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <KpiEditorialBox
@@ -126,7 +237,7 @@ export const NewModelPage: React.FC = () => {
         <KpiEditorialBox
           label={isKo ? '셋업 완료 라인' : 'Line hoàn thành'}
           value={completedCount}
-          sublabel={isKo ? '양산 이관 대기' : 'Chờ bàn giao Mass Prod'}
+          sublabel={isKo ? '양산 이관 대기' : 'Sẵn sàng Mass Prod'}
         />
       </div>
 
@@ -140,8 +251,8 @@ export const NewModelPage: React.FC = () => {
               </span>
               <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
                 {isKo
-                  ? `신모델 현황: ${filteredProjects.length}개 중 ${onScheduleCount}개 정상 진행, ${accelCount}개 가속 필요`
-                  : `Tiến độ Model mới: ${onScheduleCount}/${filteredProjects.length} dự án đúng kế hoạch, ${accelCount} dự án cần tăng tốc`}
+                  ? `신모델 현황: ${filteredProjects.length}개 중 ${onScheduleCount}개 정상 진행, ${accelCount + delayedCount}개 집중 관리`
+                  : `Tiến độ Model mới: ${onScheduleCount}/${filteredProjects.length} dự án đúng kế hoạch, ${accelCount + delayedCount} dự án cần bám sát`}
               </h2>
               <EditorialImage
                 src={IMAGE_ASSETS.newModelSetup}
@@ -227,7 +338,8 @@ export const NewModelPage: React.FC = () => {
                 );
                 const assemblyPct = proj.stages[4]?.progressPct ?? 0;
                 const testPct = proj.stages[5]?.progressPct ?? 0;
-                const isRisk = proj.overallStatus === 'Acceleration Required';
+                const isRisk =
+                  proj.overallStatus === 'Acceleration Required' || proj.overallStatus === 'Delayed';
                 return (
                   <button
                     key={proj.id}
@@ -294,6 +406,91 @@ export const NewModelPage: React.FC = () => {
         </div>
       )}
 
+      {/* DEDICATED 6-STAGE LINE PROGRESS MATRIX */}
+      {subTab === 'line-progress' && (
+        <div className="bg-white border border-[#D4CCB8]">
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
+            <h3 className="font-serif-editorial text-base font-bold">
+              {isKo
+                ? '라인별 6단계 종합 진척 매트릭스 (행 클릭 시 수정)'
+                : 'Ma trận tiến độ đủ 6 giai đoạn theo từng Line (Nhấp dòng để cập nhật)'}
+            </h3>
+            <span className="text-[11px] font-mono-data text-[#64748B]">
+              {filteredProjects.length} {isKo ? '개 라인' : 'dây chuyền'}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                  <th className="py-2 px-3 text-left">{isKo ? '프로젝트 / 라인' : 'Dự án / Line'}</th>
+                  <th className="py-2 px-2 text-center">1. Machine</th>
+                  <th className="py-2 px-2 text-center">2. JIG</th>
+                  <th className="py-2 px-2 text-center">3. MRO</th>
+                  <th className="py-2 px-2 text-center">4. SET/PBA</th>
+                  <th className="py-2 px-2 text-center">5. Assembly</th>
+                  <th className="py-2 px-2 text-center">6. Test Run</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '평균' : 'TB 6 bước'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5DEC9]">
+                {filteredProjects.map((p) => {
+                  const overallAvg = Math.round(
+                    p.stages.reduce((acc, st) => acc + st.progressPct, 0) / Math.max(1, p.stages.length)
+                  );
+                  return (
+                    <tr
+                      key={p.id}
+                      onClick={() => setSelectedProjectId(p.id)}
+                      className="hover:bg-[#FAF7F0] cursor-pointer"
+                    >
+                      <td className="py-2.5 px-3">
+                        <div className="font-bold text-[#0B192C]">{p.projectCode}</div>
+                        <div className="text-[11px] text-[#64748B]">
+                          {p.vendorId} · {p.lineCode}
+                        </div>
+                      </td>
+                      {p.stages.map((st) => (
+                        <td key={st.stage} className="py-2.5 px-2 min-w-[84px]">
+                          <div className="text-center font-mono-data font-bold text-[11px]">
+                            {st.progressPct}%
+                          </div>
+                          <div className="h-1.5 bg-[#E2E8F0] mt-1">
+                            <div
+                              className="h-full"
+                              style={{
+                                width: `${st.progressPct}%`,
+                                backgroundColor:
+                                  st.status === 'Completed'
+                                    ? '#15803D'
+                                    : st.status === 'Delayed' || st.status === 'At Risk'
+                                      ? '#DC2626'
+                                      : '#0B192C',
+                              }}
+                            />
+                          </div>
+                        </td>
+                      ))}
+                      <td className="py-2.5 px-3 text-right font-mono-data font-black text-[#0B192C]">
+                        {overallAvg}%
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(p.overallStatus)}`}
+                        >
+                          {trOverallStatus(p.overallStatus)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* DEDICATED 4-QUADRANT PREPARATION MATRIX */}
       {subTab === 'preparation' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -339,7 +536,11 @@ export const NewModelPage: React.FC = () => {
       {(subTab === 'assembly' || subTab === 'deadline') && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {filteredProjects
-            .filter((p) => (subTab === 'deadline' ? p.overallStatus !== 'On Schedule' : true))
+            .filter((p) =>
+              subTab === 'deadline'
+                ? p.overallStatus === 'Delayed' || p.overallStatus === 'Acceleration Required'
+                : true
+            )
             .map((p) => (
               <div
                 key={p.id}
@@ -361,11 +562,7 @@ export const NewModelPage: React.FC = () => {
                 <div className="text-right space-y-1">
                   <div className="font-mono-data font-bold text-[#B91C1C]">Deadline: {p.deadline}</div>
                   <span
-                    className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase ${
-                      p.overallStatus === 'On Schedule'
-                        ? 'bg-[#DCFCE7] text-[#15803D]'
-                        : 'bg-[#FEE2E2] text-[#B91C1C]'
-                    }`}
+                    className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(p.overallStatus)}`}
                   >
                     {trOverallStatus(p.overallStatus)}
                   </span>
@@ -375,69 +572,201 @@ export const NewModelPage: React.FC = () => {
         </div>
       )}
 
-      {/* PORTFOLIO & STAGE MATRIX TABLE */}
-      <div className="bg-white border border-[#D4CCB8]">
-        <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
-          <h3 className="font-serif-editorial text-base font-bold">
-            {isKo
-              ? '신모델 프로젝트 포트폴리오 (Project → Vendor → Line → Block)'
-              : 'Danh mục Dự án Model mới (Project → Vendor → Line → Block)'}
-          </h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                <th className="py-2 px-3 text-left">{isKo ? '프로젝트' : 'Dự án'}</th>
-                <th className="py-2 px-3 text-left">{isKo ? '벤더 / 라인 / 블록' : 'Vendor / Line / Block'}</th>
-                <th className="py-2 px-3 text-right">Machine</th>
-                <th className="py-2 px-3 text-right">JIG</th>
-                <th className="py-2 px-3 text-right">MRO</th>
-                <th className="py-2 px-3 text-right">SET/PBA</th>
-                <th className="py-2 px-3 text-left">{isKo ? '마감일' : 'Deadline'}</th>
-                <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
-                <th className="py-2 px-3 text-right">{isKo ? '6단계 상세' : '6 Giai đoạn'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E5DEC9]">
-              {filteredProjects.map((p) => (
-                <tr
-                  key={p.id}
-                  onClick={() => setSelectedProjectId(p.id)}
-                  className="hover:bg-[#FAF7F0] cursor-pointer"
-                >
-                  <td className="py-2.5 px-3">
-                    <div className="font-bold text-[#0B192C]">{p.projectCode}</div>
-                    <div className="text-[11px] text-[#475569]">{p.projectName}</div>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <strong>{p.vendorId}</strong> · {p.lineCode} · {p.blockName}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.machinePct}%</td>
-                  <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.jigPct}%</td>
-                  <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.mroPct}%</td>
-                  <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.setPbaPct}%</td>
-                  <td className="py-2.5 px-3 font-mono-data">{p.deadline}</td>
-                  <td className="py-2.5 px-3">
-                    <span
-                      className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        p.overallStatus === 'On Schedule'
-                          ? 'bg-[#DCFCE7] text-[#15803D]'
-                          : 'bg-[#FEE2E2] text-[#B91C1C]'
-                      }`}
-                    >
-                      {trOverallStatus(p.overallStatus)}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <ChevronRight className="w-4 h-4 inline text-[#475569]" />
-                  </td>
+      {/* PORTFOLIO & STAGE MATRIX TABLE (Shown on Overview and Project Portfolio) */}
+      {(subTab === 'overview' || subTab === 'portfolio') && (
+        <div className="bg-white border border-[#D4CCB8]">
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between gap-2">
+            <h3 className="font-serif-editorial text-base font-bold">
+              {isKo
+                ? '신모델 프로젝트 포트폴리오 (Project → Vendor → Line → Block)'
+                : 'Danh mục Dự án Model mới (Project → Vendor → Line → Block)'}
+            </h3>
+            {canCreateOrApprove && (
+              <button
+                type="button"
+                onClick={handleOpenCreateModal}
+                className="px-2.5 py-1 bg-[#0B192C] hover:bg-[#142947] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                {isKo ? '신규 등록' : 'Tạo dự án mới'}
+              </button>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                  <th className="py-2 px-3 text-left">{isKo ? '프로젝트' : 'Dự án'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더 / 라인 / 블록' : 'Vendor / Line / Block'}</th>
+                  <th className="py-2 px-3 text-right">Machine</th>
+                  <th className="py-2 px-3 text-right">JIG</th>
+                  <th className="py-2 px-3 text-right">MRO</th>
+                  <th className="py-2 px-3 text-right">SET/PBA</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '마감일' : 'Deadline'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '6단계 상세' : '6 Giai đoạn'}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#E5DEC9]">
+                {filteredProjects.map((p) => (
+                  <tr
+                    key={p.id}
+                    onClick={() => setSelectedProjectId(p.id)}
+                    className="hover:bg-[#FAF7F0] cursor-pointer"
+                  >
+                    <td className="py-2.5 px-3">
+                      <div className="font-bold text-[#0B192C]">{p.projectCode}</div>
+                      <div className="text-[11px] text-[#475569]">{p.projectName}</div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <strong>{p.vendorId}</strong> · {p.lineCode} · {p.blockName}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.machinePct}%</td>
+                    <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.jigPct}%</td>
+                    <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.mroPct}%</td>
+                    <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.setPbaPct}%</td>
+                    <td className="py-2.5 px-3 font-mono-data">{p.deadline}</td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(p.overallStatus)}`}
+                      >
+                        {trOverallStatus(p.overallStatus)}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <ChevronRight className="w-4 h-4 inline text-[#475569]" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* CREATE NEW MODEL PROJECT MODAL */}
+      {isCreateOpen && canCreateOrApprove && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setIsCreateOpen(false)}
+        >
+          <div
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-lg w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+              <h3 className="font-serif-editorial text-lg font-bold">
+                {isKo ? '신규 신모델 프로젝트 등록' : 'Khởi tạo Dự án Model Mới'}
+              </h3>
+              <button type="button" onClick={() => setIsCreateOpen(false)} className="cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateSubmit} className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold uppercase text-[#475569] mb-1">
+                    {isKo ? '프로젝트 코드 *' : 'Mã dự án *'}
+                  </label>
+                  <input
+                    required
+                    value={newProjectCode}
+                    onChange={(e) => setNewProjectCode(e.target.value)}
+                    placeholder="VD: CNC ON5"
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-[#475569] mb-1">
+                    {isKo ? '벤더 (Vendor) *' : 'Vendor *'}
+                  </label>
+                  <select
+                    value={newVendorId}
+                    disabled={currentUser.vendorScope !== 'ALL'}
+                    onChange={(e) => setNewVendorId(e.target.value as VendorId)}
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold"
+                  >
+                    {ALL_VENDORS.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold uppercase text-[#475569] mb-1">
+                  {isKo ? '프로젝트명 *' : 'Tên dự án Model *'}
+                </label>
+                <input
+                  required
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  placeholder="VD: Titanium Housing Gen-5"
+                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold uppercase text-[#475569] mb-1">
+                    {isKo ? '라인 코드 *' : 'Mã Line *'}
+                  </label>
+                  <input
+                    required
+                    value={newLineCode}
+                    onChange={(e) => setNewLineCode(e.target.value)}
+                    placeholder="VD: KHV-L06"
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-[#475569] mb-1">Block</label>
+                  <input
+                    value={newBlockName}
+                    onChange={(e) => setNewBlockName(e.target.value)}
+                    placeholder="Block A1"
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-[#475569] mb-1">Deadline</label>
+                  <input
+                    type="date"
+                    value={newDeadline}
+                    onChange={(e) => setNewDeadline(e.target.value)}
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold uppercase text-[#475569] mb-1">
+                  {isKo ? '총괄 담당자 (PIC)' : 'Phụ trách chính (PIC)'}
+                </label>
+                <input
+                  value={newOwner}
+                  onChange={(e) => setNewOwner(e.target.value)}
+                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                />
+              </div>
+              <div className="pt-2 flex justify-end gap-2 border-t border-[#D4CCB8]">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(false)}
+                  className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
+                >
+                  {isKo ? '취소' : 'Hủy'}
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-[#0B192C] text-white font-bold cursor-pointer"
+                >
+                  {isKo ? '프로젝트 생성' : 'Khởi tạo 6 giai đoạn'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* DEEP 6-STAGE LINE DRILL-DOWN MODAL WITH VISUAL PIPELINE */}
       {liveSelected && (
@@ -451,11 +780,18 @@ export const NewModelPage: React.FC = () => {
           >
             <div className="bg-[#0B192C] text-white px-5 py-3.5 flex items-center justify-between sticky top-0 z-10">
               <div>
-                <div className="text-[11px] uppercase tracking-wider text-[#94A3B8]">
-                  {liveSelected.vendorId} · {liveSelected.lineCode} · {liveSelected.blockName} · Deadline:{' '}
-                  {liveSelected.deadline}
+                <div className="text-[11px] uppercase tracking-wider text-[#94A3B8] flex items-center gap-2 flex-wrap">
+                  <span>
+                    {liveSelected.vendorId} · {liveSelected.lineCode} · {liveSelected.blockName} · Deadline:{' '}
+                    {liveSelected.deadline}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(liveSelected.overallStatus)}`}
+                  >
+                    {trOverallStatus(liveSelected.overallStatus)}
+                  </span>
                 </div>
-                <h3 className="font-serif-editorial text-lg font-bold">
+                <h3 className="font-serif-editorial text-lg font-bold mt-0.5">
                   {liveSelected.projectCode} — {liveSelected.projectName}
                 </h3>
               </div>
@@ -496,6 +832,17 @@ export const NewModelPage: React.FC = () => {
             </div>
 
             <div className="p-5 space-y-4">
+              {!canCreateOrApprove && (
+                <div className="bg-[#FEF3C7] border border-[#F59E0B] px-3 py-2 text-xs text-[#92400E] flex items-center gap-2">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isKo
+                      ? '현재 계정은 진척률 0~99% 및 지연 보고만 입력할 수 있습니다. 100% 완료 승인(Completed)은 Vendor Manager 이상 권한이 필요합니다.'
+                      : 'Tài khoản hiện tại chỉ cập nhật được tiến độ 0–99% và báo trạng thái rủi ro. Quyền chốt 100% Completed thuộc về Vendor Manager / Group Admin.'}
+                  </span>
+                </div>
+              )}
+
               {/* 6-Stage Visual Pipeline Bar */}
               <div className="bg-white border border-[#D4CCB8] p-3">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-2">
@@ -535,71 +882,89 @@ export const NewModelPage: React.FC = () => {
                       <th className="py-2 px-3 text-left">{isKo ? '담당자' : 'Phụ trách'}</th>
                       <th className="py-2 px-3 text-right">{isKo ? '진척률 %' : 'Tiến độ %'}</th>
                       <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
-                      <th className="py-2 px-3 text-right">{isKo ? '빠른 승인' : 'Xác nhận'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '완료 승인' : 'Chốt 100%'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E5DEC9]">
-                    {liveSelected.stages.map((st, idx) => (
-                      <tr key={st.stage}>
-                        <td className="py-2.5 px-3 font-semibold text-[#14181F]">{st.stage}</td>
-                        <td className="py-2.5 px-3 font-mono-data">{st.plannedDeadline}</td>
-                        <td className="py-2.5 px-3 font-mono-data text-[#475569]">{st.actualCompletion}</td>
-                        <td className="py-2.5 px-3">{st.responsiblePerson}</td>
-                        <td className="py-2.5 px-3 text-right">
-                          <input
-                            aria-label={`Progress for ${st.stage}`}
-                            type="number"
-                            min={0}
-                            max={100}
-                            disabled={!currentUser.canEdit}
-                            value={st.progressPct}
-                            onChange={(e) => {
-                              const val = Math.max(0, Math.min(100, Number(e.target.value)));
-                              updateNewModelStage(
-                                liveSelected.id,
-                                idx,
-                                val,
-                                val === 100 ? 'Completed' : st.status
-                              );
-                            }}
-                            className="w-16 border border-[#D4CCB8] px-1.5 py-0.5 text-right font-mono-data font-bold"
-                          />
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <select
-                            aria-label={`Status for ${st.stage}`}
-                            disabled={!currentUser.canEdit}
-                            value={st.status}
-                            onChange={(e) =>
-                              updateNewModelStage(
-                                liveSelected.id,
-                                idx,
-                                st.progressPct,
-                                e.target.value as typeof st.status
-                              )
-                            }
-                            className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer"
-                          >
-                            <option value="Completed">{isKo ? '완료 (Completed)' : 'Completed'}</option>
-                            <option value="On Track">{isKo ? '정상 (On Track)' : 'On Track'}</option>
-                            <option value="Delayed">{isKo ? '지연 (Delayed)' : 'Delayed'}</option>
-                            <option value="At Risk">{isKo ? '위험 (At Risk)' : 'At Risk'}</option>
-                          </select>
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          {currentUser.canEdit && st.progressPct < 100 && (
-                            <button
-                              type="button"
-                              onClick={() => updateNewModelStage(liveSelected.id, idx, 100, 'Completed')}
-                              className="px-2 py-0.5 bg-[#15803D] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    {liveSelected.stages.map((st, idx) => {
+                      const editable = canEditProject(liveSelected);
+                      return (
+                        <tr key={st.stage}>
+                          <td className="py-2.5 px-3 font-semibold text-[#14181F]">{st.stage}</td>
+                          <td className="py-2.5 px-3 font-mono-data">{st.plannedDeadline}</td>
+                          <td className="py-2.5 px-3 font-mono-data text-[#475569]">{st.actualCompletion}</td>
+                          <td className="py-2.5 px-3">{st.responsiblePerson}</td>
+                          <td className="py-2.5 px-3 text-right">
+                            <input
+                              aria-label={`Progress for ${st.stage}`}
+                              type="number"
+                              min={0}
+                              max={canCreateOrApprove ? 100 : 99}
+                              disabled={!editable}
+                              value={st.progressPct}
+                              onChange={(e) => {
+                                const raw = Number(e.target.value);
+                                if (Number.isNaN(raw)) return;
+                                const maxAllowed = canCreateOrApprove ? 100 : 99;
+                                const val = Math.max(0, Math.min(maxAllowed, Math.round(raw)));
+                                updateNewModelStage(
+                                  liveSelected.id,
+                                  idx,
+                                  val,
+                                  val === 100 && canCreateOrApprove
+                                    ? 'Completed'
+                                    : st.status === 'Completed'
+                                      ? 'On Track'
+                                      : st.status
+                                );
+                              }}
+                              className="w-16 border border-[#D4CCB8] px-1.5 py-0.5 text-right font-mono-data font-bold disabled:bg-[#F2EDE1]"
+                            />
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <select
+                              aria-label={`Status for ${st.stage}`}
+                              disabled={!editable}
+                              value={st.status}
+                              onChange={(e) =>
+                                updateNewModelStage(
+                                  liveSelected.id,
+                                  idx,
+                                  st.progressPct,
+                                  e.target.value as typeof st.status
+                                )
+                              }
+                              className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer disabled:opacity-60"
                             >
-                              <CheckCircle2 className="w-3 h-3" />
-                              100%
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                              <option value="Completed" disabled={!canCreateOrApprove}>
+                                {isKo ? '완료 (Completed)' : 'Completed'}
+                              </option>
+                              <option value="On Track">{isKo ? '정상 (On Track)' : 'On Track'}</option>
+                              <option value="Delayed">{isKo ? '지연 (Delayed)' : 'Delayed'}</option>
+                              <option value="At Risk">{isKo ? '위험 (At Risk)' : 'At Risk'}</option>
+                            </select>
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            {editable && canCreateOrApprove && st.progressPct < 100 && (
+                              <button
+                                type="button"
+                                onClick={() => updateNewModelStage(liveSelected.id, idx, 100, 'Completed')}
+                                className="px-2 py-0.5 bg-[#15803D] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                100%
+                              </button>
+                            )}
+                            {editable && !canCreateOrApprove && st.progressPct < 100 && (
+                              <span className="text-[10px] text-[#64748B] inline-flex items-center gap-1">
+                                <Lock className="w-3 h-3" />
+                                {isKo ? '관리자 승인' : 'Chờ QL chốt'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

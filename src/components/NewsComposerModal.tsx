@@ -6,6 +6,7 @@ import {
   Newspaper,
   Pin,
   Send,
+  Upload,
   X,
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
@@ -55,6 +56,7 @@ export const NewsComposerModal: React.FC = () => {
     language,
     setActiveArticle,
     getAuthHeaders,
+    uploadEvidenceFile,
   } = usePlatform();
 
   const isKo = language === 'ko';
@@ -65,6 +67,9 @@ export const NewsComposerModal: React.FC = () => {
   const [department, setDepartment] = useState<DepartmentId>('Production');
   const [linkedPage, setLinkedPage] = useState<PageId>('control-tower');
   const [imageUrl, setImageUrl] = useState<string>(IMAGE_ASSETS.heroSmt);
+  const [uploadedPhotoName, setUploadedPhotoName] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadPhotoError, setUploadPhotoError] = useState<string | null>(null);
   const [headline, setHeadline] = useState('');
   const [summary, setSummary] = useState('');
   const [bodyText, setBodyText] = useState('');
@@ -102,6 +107,8 @@ export const NewsComposerModal: React.FC = () => {
     );
     setPinned(Boolean(newsComposerPreset?.pinned));
     setShowKoFields(Boolean(newsComposerPreset?.koHeadline || isKo));
+    setUploadedPhotoName(null);
+    setUploadPhotoError(null);
     setTranslateError(null);
     setTranslateSuccess(false);
   }, [isNewsComposerOpen, newsComposerPreset, currentUser, isKo]);
@@ -468,37 +475,99 @@ export const NewsComposerModal: React.FC = () => {
           )}
 
           {/* Photo & Pin Controls */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center bg-white border border-[#D4CCB8] p-3">
-            <div>
-              <label className="block font-bold mb-1">
-                {isKo ? '현장 보도 사진 선택' : 'Ảnh hiện trường đính kèm'}
-              </label>
-              <select
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-semibold"
-              >
-                {IMAGE_CHOICES.map((img) => (
-                  <option key={img.url} value={img.url}>
-                    {img.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-4">
-              {canPublishDirect && (
-                <label className="inline-flex items-center gap-2 font-semibold text-[#14181F] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={pinned}
-                    onChange={(e) => setPinned(e.target.checked)}
-                    className="w-4 h-4 accent-[#B91C1C]"
-                  />
-                  <Pin className="w-3.5 h-3.5 text-[#B91C1C]" />
-                  <span>{isKo ? '1면 상단 고정 (Pin)' : 'Ghim lên đầu trang nhất'}</span>
+          <div className="bg-white border border-[#D4CCB8] p-3 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <div>
+                <label className="block font-bold mb-1">
+                  {isKo ? '현장 보도 사진 선택 또는 업로드' : 'Chọn ảnh mẫu hoặc tải ảnh hiện trường'}
                 </label>
-              )}
+                <select
+                  value={IMAGE_CHOICES.some((i) => i.url === imageUrl) ? imageUrl : ''}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setImageUrl(e.target.value);
+                      setUploadedPhotoName(null);
+                    }
+                  }}
+                  className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-semibold"
+                >
+                  {!IMAGE_CHOICES.some((i) => i.url === imageUrl) && (
+                    <option value="">{uploadedPhotoName || (isKo ? '업로드된 현장 사진' : 'Ảnh hiện trường đã tải lên')}</option>
+                  )}
+                  {IMAGE_CHOICES.map((img) => (
+                    <option key={img.url} value={img.url}>
+                      {img.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-4">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B192C] bg-[#FAF7F0] text-[#0B192C] font-bold hover:bg-[#F2EDE1] cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>
+                    {uploadingPhoto
+                      ? isKo
+                        ? '업로드 중...'
+                        : 'Đang tải...'
+                      : isKo
+                        ? '현장 사진 업로드'
+                        : 'Tải ảnh thật (PNG/JPG)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={uploadingPhoto}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 3 * 1024 * 1024) {
+                        setUploadPhotoError(isKo ? '최대 3MB 이미지까지 지원됩니다.' : 'Ảnh tối đa 3 MB.');
+                        return;
+                      }
+                      setUploadingPhoto(true);
+                      setUploadPhotoError(null);
+                      try {
+                        const ev = await uploadEvidenceFile(file);
+                        setImageUrl(ev.url);
+                        setUploadedPhotoName(ev.name);
+                      } catch {
+                        setUploadPhotoError(isKo ? '사진 업로드에 실패했습니다.' : 'Không thể tải ảnh lên.');
+                      } finally {
+                        setUploadingPhoto(false);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+                {canPublishDirect && (
+                  <label className="inline-flex items-center gap-2 font-semibold text-[#14181F] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pinned}
+                      onChange={(e) => setPinned(e.target.checked)}
+                      className="w-4 h-4 accent-[#B91C1C]"
+                    />
+                    <Pin className="w-3.5 h-3.5 text-[#B91C1C]" />
+                    <span>{isKo ? '1면 상단 고정 (Pin)' : 'Ghim lên đầu trang nhất'}</span>
+                  </label>
+                )}
+              </div>
             </div>
+            {uploadPhotoError && (
+              <div className="bg-[#FEE2E2] border border-[#FECACA] text-[#B91C1C] px-2.5 py-1 text-[11px]">
+                {uploadPhotoError}
+              </div>
+            )}
+            {uploadedPhotoName && (
+              <div className="flex items-center gap-3 bg-[#FAF7F0] border border-[#E5DEC9] p-2">
+                <img src={imageUrl} alt={uploadedPhotoName} className="w-16 h-12 object-cover border border-[#D4CCB8]" />
+                <div className="text-[11px]">
+                  <div className="font-bold text-[#15803D]">{isKo ? '현장 사진 업로드 완료' : 'Đã đính kèm ảnh hiện trường'}</div>
+                  <div className="font-mono-data text-[#475569]">{uploadedPhotoName}</div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Actions Footer */}

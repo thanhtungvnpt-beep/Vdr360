@@ -8,6 +8,7 @@ import {
   Clock,
   Cloud,
   Database,
+  Download,
   ExternalLink,
   FileSpreadsheet,
   KeyRound,
@@ -23,6 +24,7 @@ import {
   Shield,
   Trash2,
   UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -49,7 +51,7 @@ import {
   trIssueStatus,
   trNotification,
 } from '../i18n/translations';
-import { PageId } from '../types/platform';
+import { PageId, VendorId } from '../types/platform';
 
 export const ArticleModal: React.FC = () => {
   const {
@@ -1227,6 +1229,7 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
   const {
     currentUser,
     users,
+    vendors,
     switchUser,
     auditLogs,
     isVendorLocked,
@@ -1237,6 +1240,10 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
     claimAdminPassword,
     loginWithPassword,
     provisionUserPassword,
+    createDynamicUser,
+    toggleUserActive,
+    changeOwnPassword,
+    setStrictLoginGate,
     logoutSession,
   } = usePlatform();
 
@@ -1245,6 +1252,14 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
   const [loginPw, setLoginPw] = useState('');
   const [provUserId, setProvUserId] = useState('u-khv');
   const [provPw, setProvPw] = useState('');
+  const [curPw, setCurPw] = useState('');
+  const [newOwnPw, setNewOwnPw] = useState('');
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserTier, setNewUserTier] = useState<'Vendor Manager' | 'Line/QA Clerk' | 'Department Lead'>('Vendor Manager');
+  const [newUserVendor, setNewUserVendor] = useState<VendorId>('KHV');
+  const [newUserDept, setNewUserDept] = useState('Production');
+  const [newUserPw, setNewUserPw] = useState('');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [roleTab, setRoleTab] = useState<'all' | 'group' | 'managers' | 'clerks'>('all');
@@ -1305,6 +1320,67 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
           : `Đã cấp mật khẩu truy cập Server cho tài khoản ${provUserId}.`
       );
     }
+  };
+
+  const handleChangeOwnPw = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const ok = await changeOwnPassword(curPw, newOwnPw);
+    setBusy(false);
+    if (ok) {
+      setCurPw('');
+      setNewOwnPw('');
+      setAuthNotice(
+        isKo ? '비밀번호가 변경되었습니다.' : 'Đã đổi mật khẩu cá nhân thành công!'
+      );
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const created = await createDynamicUser({
+      name: newUserName.trim(),
+      email: newUserEmail.trim(),
+      tier: newUserTier,
+      vendorId: newUserVendor,
+      departmentScope: newUserDept,
+      password: newUserPw,
+    });
+    setBusy(false);
+    if (created) {
+      setNewUserName('');
+      setNewUserEmail('');
+      setNewUserPw('');
+      setAuthNotice(
+        isKo
+          ? `신규 계정 ${created.name} (${created.vendorScope}) 생성 완료!`
+          : `Đã tạo tài khoản mới ${created.name} (${created.vendorScope})!`
+      );
+    }
+  };
+
+  const exportAuditLogsCsv = () => {
+    const header = ['Timestamp', 'User', 'Role', 'Action', 'Target'].join(',');
+    const lines = auditLogs.map((l) =>
+      [
+        `"${l.timestamp.replace(/"/g, '""')}"`,
+        `"${l.user.replace(/"/g, '""')}"`,
+        `"${l.role.replace(/"/g, '""')}"`,
+        `"${l.action.replace(/"/g, '""')}"`,
+        `"${l.target.replace(/"/g, '""')}"`,
+      ].join(',')
+    );
+    const csv = '\uFEFF' + [header, ...lines].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'VENDOR_360_AUDIT_LOGS.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -1498,62 +1574,225 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                   </button>
                 </form>
 
-                {isAuthenticatedSession && currentUser.id === 'u-admin' && (
-                  <form
-                    onSubmit={handleProvision}
-                    className="pt-2.5 border-t border-[#E5DEC9] space-y-2"
-                  >
+                {isAuthenticatedSession && (
+                  <form onSubmit={handleChangeOwnPw} className="pt-2.5 border-t border-[#E5DEC9] space-y-2">
                     <div className="font-bold text-[#334155]">
-                      {isKo ? '관리자 전용: 7개 벤더 및 부서 담당자 비밀번호 발급' : 'Admin cấp mật khẩu cho toàn bộ 7 Vendor & Phòng ban:'}
+                      {isKo ? '내 비밀번호 변경' : 'Đổi mật khẩu cá nhân'} ({currentUser.name})
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={provUserId}
-                        onChange={(e) => setProvUserId(e.target.value)}
-                        className="border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5"
-                      >
-                        <optgroup label={isKo ? '부서장' : 'Trưởng bộ phận'}>
-                          {groupUsers
-                            .filter((u) => u.id !== 'u-admin')
-                            .map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.role} — {authStatus.configuredUserIds.includes(u.id) ? '✓ Đã cấp' : 'Chưa đặt'}
-                              </option>
-                            ))}
-                        </optgroup>
-                        <optgroup label={isKo ? '7개 벤더 관리자' : '7 Vendor Managers'}>
-                          {vendorManagers.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.role} — {authStatus.configuredUserIds.includes(u.id) ? '✓ Đã cấp' : 'Chưa đặt'}
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label={isKo ? '7개 벤더 입력 담당자' : '7 Line/QA Clerks'}>
-                          {lineClerks.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.role} — {authStatus.configuredUserIds.includes(u.id) ? '✓ Đã cấp' : 'Chưa đặt'}
-                            </option>
-                          ))}
-                        </optgroup>
-                      </select>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="password"
+                        required
+                        value={curPw}
+                        onChange={(e) => setCurPw(e.target.value)}
+                        placeholder={isKo ? '현재 비밀번호' : 'Mật khẩu hiện tại'}
+                        className="flex-1 min-w-[140px] border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5"
+                      />
                       <input
                         type="password"
                         required
                         minLength={6}
-                        value={provPw}
-                        onChange={(e) => setProvPw(e.target.value)}
+                        value={newOwnPw}
+                        onChange={(e) => setNewOwnPw(e.target.value)}
                         placeholder={isKo ? '새 비밀번호 (6자 이상)' : 'Mật khẩu mới (≥ 6 ký tự)'}
-                        className="flex-1 min-w-[160px] border border-[#D4CCB8] bg-[#FAF7F0] px-3 py-1.5"
+                        className="flex-1 min-w-[140px] border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5"
                       />
                       <button
                         type="submit"
                         disabled={busy}
-                        className="px-3 py-1.5 bg-[#15803D] text-white font-bold cursor-pointer"
+                        className="px-3 py-1.5 bg-[#0B192C] text-white font-bold cursor-pointer"
                       >
-                        {isKo ? '비밀번호 저장' : 'Cấp mật khẩu'}
+                        {isKo ? '변경' : 'Đổi mật khẩu'}
                       </button>
                     </div>
                   </form>
+                )}
+
+                {isAuthenticatedSession && currentUser.id === 'u-admin' && (
+                  <div className="pt-2.5 border-t border-[#E5DEC9] space-y-3">
+                    <div className="bg-[#FAF7F0] border border-[#D4CCB8] p-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-[#0B192C]">
+                          {isKo ? '전사 로그인 게이트 (Strict Login Gate)' : 'Bắt buộc Đăng nhập Toàn trang (Enterprise Login Gate)'}
+                        </div>
+                        <div className="text-[11px] text-[#475569]">
+                          {isKo
+                            ? '활성화 시 미인증 사용자는 대시보드 열람 전 로그인 화면이 표시됩니다.'
+                            : 'Khi bật, người dùng chưa đăng nhập sẽ phải xác thực trước khi xem dữ liệu Dashboard.'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setBusy(true);
+                          const ok = await setStrictLoginGate(!authStatus.strictLoginGate);
+                          setBusy(false);
+                          if (ok) {
+                            setAuthNotice(
+                              !authStatus.strictLoginGate
+                                ? isKo
+                                  ? '로그인 게이트가 활성화되었습니다.'
+                                  : 'Đã BẬT cổng đăng nhập bắt buộc toàn trang!'
+                                : isKo
+                                  ? '로그인 게이트가 해제되었습니다.'
+                                  : 'Đã TẮT cổng đăng nhập bắt buộc.'
+                            );
+                          }
+                        }}
+                        className={`px-3 py-1.5 font-bold cursor-pointer ${
+                          authStatus.strictLoginGate
+                            ? 'bg-[#B91C1C] text-white'
+                            : 'bg-white border border-[#0B192C] text-[#0B192C]'
+                        }`}
+                      >
+                        {authStatus.strictLoginGate
+                          ? isKo
+                            ? 'ON (게이트 활성)'
+                            : 'ĐANG BẬT (Tắt)'
+                          : isKo
+                            ? 'OFF (활성화)'
+                            : 'ĐANG TẮT (Bật Gate)'}
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleProvision} className="space-y-2">
+                      <div className="font-bold text-[#334155]">
+                        {isKo ? '관리자 전용: 7개 벤더 및 부서 담당자 비밀번호 발급' : 'Admin cấp mật khẩu cho các tài khoản hiện có:'}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={provUserId}
+                          onChange={(e) => setProvUserId(e.target.value)}
+                          className="border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5"
+                        >
+                          <optgroup label={isKo ? '부서장' : 'Trưởng bộ phận'}>
+                            {groupUsers
+                              .filter((u) => u.id !== 'u-admin')
+                              .map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.role} — {authStatus.configuredUserIds.includes(u.id) ? '✓ Đã cấp' : 'Chưa đặt'}
+                                </option>
+                              ))}
+                          </optgroup>
+                          <optgroup label={isKo ? '7개 벤더 관리자' : '7 Vendor Managers'}>
+                            {vendorManagers.map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.role} ({u.name}) — {authStatus.configuredUserIds.includes(u.id) ? '✓' : 'Chưa đặt'}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label={isKo ? '7개 벤더 입력 담당자' : '7 Line/QA Clerks'}>
+                            {lineClerks.map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.role} ({u.name}) — {authStatus.configuredUserIds.includes(u.id) ? '✓' : 'Chưa đặt'}
+                              </option>
+                            ))}
+                          </optgroup>
+                        </select>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={provPw}
+                          onChange={(e) => setProvPw(e.target.value)}
+                          placeholder={isKo ? '새 비밀번호 (6자 이상)' : 'Mật khẩu mới (≥ 6 ký tự)'}
+                          className="flex-1 min-w-[160px] border border-[#D4CCB8] bg-[#FAF7F0] px-3 py-1.5"
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="px-3 py-1.5 bg-[#15803D] text-white font-bold cursor-pointer"
+                        >
+                          {isKo ? '비밀번호 저장' : 'Cấp mật khẩu'}
+                        </button>
+                      </div>
+                    </form>
+
+                    <form onSubmit={handleCreateUser} className="pt-2 border-t border-[#E5DEC9] space-y-2">
+                      <div className="flex items-center gap-1.5 font-bold text-[#0B192C]">
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>
+                          {isKo ? '신규 직원 계정 추가 생성 (동적 RBAC)' : 'Tạo tài khoản nhân sự mới (Động cho 7 Vendor)'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          required
+                          value={newUserName}
+                          onChange={(e) => setNewUserName(e.target.value)}
+                          placeholder={isKo ? '성명 (예: 박민수)' : 'Họ tên (VD: Trần Văn Nam)'}
+                          className="border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5"
+                        />
+                        <input
+                          type="email"
+                          required
+                          value={newUserEmail}
+                          onChange={(e) => setNewUserEmail(e.target.value)}
+                          placeholder="email@vendor.vn"
+                          className="border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5"
+                        />
+                        <select
+                          value={newUserTier}
+                          onChange={(e) =>
+                            setNewUserTier(
+                              e.target.value as 'Vendor Manager' | 'Line/QA Clerk' | 'Department Lead'
+                            )
+                          }
+                          className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1.5 font-semibold"
+                        >
+                          <option value="Vendor Manager">Vendor Manager</option>
+                          <option value="Line/QA Clerk">Line/QA Clerk</option>
+                          <option value="Department Lead">Department Lead (Group)</option>
+                        </select>
+                        <select
+                          value={newUserVendor}
+                          onChange={(e) => setNewUserVendor(e.target.value as VendorId)}
+                          disabled={newUserTier === 'Department Lead'}
+                          className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1.5 font-semibold disabled:opacity-50"
+                        >
+                          {vendors.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.id}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={newUserDept}
+                          onChange={(e) => setNewUserDept(e.target.value)}
+                          className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1.5"
+                        >
+                          <option value="ALL">ALL Depts</option>
+                          <option value="Production">Production</option>
+                          <option value="EQM">EQM</option>
+                          <option value="Quality">Quality</option>
+                          <option value="Manpower">Manpower</option>
+                          <option value="Material">Material</option>
+                          <option value="New Model">New Model</option>
+                        </select>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={newUserPw}
+                          onChange={(e) => setNewUserPw(e.target.value)}
+                          placeholder={isKo ? '초기 비밀번호 (≥6자)' : 'Mật khẩu (≥ 6 ký tự)'}
+                          className="border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5"
+                        />
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={busy}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white font-bold cursor-pointer"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          {isKo ? '신규 계정 생성' : '+ Tạo tài khoản & Cấp quyền'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
                 )}
               </div>
             )}
@@ -1581,9 +1820,9 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
               <div className="flex flex-wrap border border-[#D4CCB8] bg-white text-[11px]">
                 {[
                   { id: 'all' as const, label: isKo ? `전체 (${users.length})` : `Tất cả (${users.length})` },
-                  { id: 'group' as const, label: isKo ? '그룹/부서 (4)' : 'Group (4)' },
-                  { id: 'managers' as const, label: isKo ? '벤더 관리자 (7)' : 'Vendor Mgr (7)' },
-                  { id: 'clerks' as const, label: isKo ? '현장 입력 (7)' : 'Line/QA Clerk (7)' },
+                  { id: 'group' as const, label: isKo ? `그룹/부서 (${groupUsers.length})` : `Group (${groupUsers.length})` },
+                  { id: 'managers' as const, label: isKo ? `벤더 관리자 (${vendorManagers.length})` : `Vendor Mgr (${vendorManagers.length})` },
+                  { id: 'clerks' as const, label: isKo ? `현장 입력 (${lineClerks.length})` : `Line/QA Clerk (${lineClerks.length})` },
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -1599,32 +1838,71 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
               </div>
             </div>
             <div className="grid sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-              {displayedUsers.map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => switchUser(u.id)}
-                  className={`p-3 text-left border transition-colors cursor-pointer ${
-                    u.id === currentUser.id
-                      ? 'bg-[#0B192C] text-white border-[#0B192C]'
-                      : 'bg-white text-[#14181F] border-[#D4CCB8] hover:border-[#0B192C]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="truncate pr-2">{u.role}</span>
-                    {u.id === currentUser.id && <UserCheck className="w-3.5 h-3.5 shrink-0" />}
+              {displayedUsers.map((u) => {
+                const isDisabled = u.active === false;
+                return (
+                  <div
+                    key={u.id}
+                    onClick={() => {
+                      if (!isDisabled) switchUser(u.id);
+                    }}
+                    className={`p-3 text-left border transition-colors ${
+                      isDisabled
+                        ? 'bg-[#F8FAFC] text-[#94A3B8] border-[#E2E8F0] cursor-not-allowed'
+                        : u.id === currentUser.id
+                          ? 'bg-[#0B192C] text-white border-[#0B192C] cursor-pointer'
+                          : 'bg-white text-[#14181F] border-[#D4CCB8] hover:border-[#0B192C] cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold gap-2">
+                      <span className="truncate">{u.role}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isDisabled && (
+                          <span className="px-1.5 py-0.5 bg-[#FEE2E2] text-[#B91C1C] text-[9px] uppercase">
+                            {isKo ? '잠금' : 'ĐÃ KHÓA'}
+                          </span>
+                        )}
+                        {u.id === currentUser.id && <UserCheck className="w-3.5 h-3.5" />}
+                        {isAuthenticatedSession && currentUser.id === 'u-admin' && u.id !== 'u-admin' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void toggleUserActive(u.id, isDisabled);
+                            }}
+                            className={`px-1.5 py-0.5 text-[10px] border cursor-pointer ${
+                              isDisabled
+                                ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]'
+                                : 'bg-[#FEE2E2] border-[#FECACA] text-[#B91C1C]'
+                            }`}
+                          >
+                            {isDisabled ? (isKo ? '해제' : 'Mở') : isKo ? '잠금' : 'Khóa'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-[11px] opacity-80 mt-0.5 truncate">
+                      {u.name} · {u.vendorScope} / {u.departmentScope}
+                    </div>
                   </div>
-                  <div className="text-[11px] opacity-80 mt-0.5 truncate">
-                    {u.name} · {u.vendorScope} / {u.departmentScope}
-                  </div>
-                </button>
-              ))}
+                );
+              })}
             </div>
           </div>
 
           <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-[#475569] mb-2">
-              {isKo ? '감사 로그 (최근 작업 이력)' : 'Audit Logs (Nhật ký thao tác gần nhất)'}
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+                {isKo ? '감사 로그 (최근 작업 이력)' : 'Audit Logs (Nhật ký thao tác gần nhất)'}
+              </div>
+              <button
+                type="button"
+                onClick={exportAuditLogsCsv}
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#0B192C] text-[#0B192C] text-[11px] font-bold hover:bg-[#F2EDE1] cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                {isKo ? 'CSV 내보내기' : 'Xuất CSV Audit'}
+              </button>
             </div>
             <div className="bg-white border border-[#D4CCB8] divide-y divide-[#E5DEC9] max-h-48 overflow-y-auto">
               {auditLogs.map((log) => (

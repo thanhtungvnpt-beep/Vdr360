@@ -16,6 +16,8 @@ import {
   INITIAL_NCRS,
   INITIAL_NEW_MODELS,
   INITIAL_NOTIFICATIONS,
+  INITIAL_SHIFT_HANDOVERS,
+  INITIAL_SHIPMENTS,
   INITIAL_SKILL_SHORTAGES,
   INITIAL_TRANSFERS,
   INITIAL_USERS,
@@ -26,9 +28,11 @@ import {
   AlertChannelSettings,
   AuditLogEntry,
   CapaRecord,
+  CustomerOrderShipment,
   DateRangePreset,
   EquipmentItem,
   EquipmentTransfer,
+  EvidenceFile,
   IsoComplianceRecord,
   IssueRecord,
   Language,
@@ -43,6 +47,7 @@ import {
   OutboundDispatchLog,
   PageId,
   ProductionLine,
+  ShiftHandoverRecord,
   SkillShortageRow,
   UserProfile,
   Vendor,
@@ -89,7 +94,10 @@ export interface ServerAuthStatus {
   authConfigured: boolean;
   adminClaimed: boolean;
   envPasscodeActive: boolean;
+  strictLoginGate: boolean;
   configuredUserIds: string[];
+  disabledUserIds: string[];
+  dynamicUsers: UserProfile[];
 }
 
 export interface ServerIntegrationStatus {
@@ -127,6 +135,8 @@ interface PersistedState {
   auditLogs: AuditLogEntry[];
   alertChannels: AlertChannelSettings;
   dispatchLogs: OutboundDispatchLog[];
+  shipments: CustomerOrderShipment[];
+  shiftHandovers: ShiftHandoverRecord[];
   currentUserId: string;
 }
 
@@ -152,6 +162,8 @@ function getDefaultPersistedState(): PersistedState {
     auditLogs: INITIAL_AUDIT_LOGS,
     alertChannels: DEFAULT_ALERT_CHANNELS,
     dispatchLogs: INITIAL_DISPATCH_LOGS,
+    shipments: INITIAL_SHIPMENTS,
+    shiftHandovers: INITIAL_SHIFT_HANDOVERS,
     currentUserId: INITIAL_USERS[0].id,
   };
 }
@@ -168,6 +180,8 @@ function loadInitialState(): PersistedState {
           ...parsed,
           alertChannels: parsed.alertChannels || defaults.alertChannels,
           dispatchLogs: parsed.dispatchLogs || defaults.dispatchLogs,
+          shipments: parsed.shipments || defaults.shipments,
+          shiftHandovers: parsed.shiftHandovers || defaults.shiftHandovers,
         };
       }
     } catch {
@@ -209,15 +223,31 @@ interface PlatformContextValue extends PersistedState {
   updateEquipment: (id: string, patch: Partial<EquipmentItem>) => void;
   updateMroPart: (id: string, patch: Partial<MroSparePart>) => void;
   addTransfer: (tr: Omit<EquipmentTransfer, 'id'>) => void;
+  updateTransferStatus: (id: string, status: EquipmentTransfer['status']) => void;
   addNcr: (ncr: Omit<NcrRecord, 'id'>) => void;
   updateNcr: (id: string, patch: Partial<NcrRecord>) => void;
   deleteNcr: (id: string) => boolean;
+  addCapa: (capa: Omit<CapaRecord, 'id'>) => void;
   updateCapa: (id: string, patch: Partial<CapaRecord>) => void;
   updateIsoRecord: (id: string, patch: Partial<IsoComplianceRecord>) => void;
-  updateLineOutput: (lineId: string, actualQty: number, status: ProductionLine['status']) => void;
+  updateLineOutput: (
+    lineId: string,
+    actualQty: number,
+    status: ProductionLine['status'],
+    plannedQty?: number
+  ) => void;
   updateManpowerDept: (vendorId: VendorId, actual: number) => void;
   updateMaterial: (id: string, patch: Partial<MaterialRecord>) => void;
   addMaterial: (mat: Omit<MaterialRecord, 'id'>) => void;
+  addNewModelProject: (project: {
+    projectCode: string;
+    projectName: string;
+    vendorId: VendorId;
+    lineCode: string;
+    blockName: string;
+    deadline: string;
+    owner: string;
+  }) => void;
   updateNewModelStage: (
     projectId: string,
     stageIdx: number,
@@ -252,6 +282,17 @@ interface PlatformContextValue extends PersistedState {
   claimAdminPassword: (password: string) => Promise<boolean>;
   loginWithPassword: (userId: string, password: string) => Promise<boolean>;
   provisionUserPassword: (userId: string, password: string) => Promise<boolean>;
+  createDynamicUser: (payload: {
+    name: string;
+    email: string;
+    tier: 'Vendor Manager' | 'Line/QA Clerk' | 'Department Lead';
+    vendorId: VendorId;
+    departmentScope: string;
+    password: string;
+  }) => Promise<UserProfile | null>;
+  toggleUserActive: (userId: string, active: boolean) => Promise<boolean>;
+  changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<boolean>;
+  setStrictLoginGate: (enabled: boolean) => Promise<boolean>;
   logoutSession: () => void;
   refreshIntegrationStatus: () => Promise<void>;
   runCronDigestNow: () => Promise<string | null>;
@@ -266,6 +307,13 @@ interface PlatformContextValue extends PersistedState {
     targetVendor: VendorId | 'ALL',
     summary?: string
   ) => Promise<OutboundDispatchLog>;
+  // Shipments (PO / OTD), Shift Handover, SLA Auto-Escalation & Evidence Upload
+  addShipment: (shipment: Omit<CustomerOrderShipment, 'id'>) => void;
+  updateShipment: (id: string, patch: Partial<CustomerOrderShipment>) => void;
+  addShiftHandover: (handover: Omit<ShiftHandoverRecord, 'id' | 'status'>) => void;
+  signOffShiftHandover: (id: string) => void;
+  runSlaAutoEscalation: () => number;
+  uploadEvidenceFile: (file: File) => Promise<EvidenceFile>;
   resetDemoData: () => void;
 }
 
@@ -303,7 +351,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     authConfigured: false,
     adminClaimed: false,
     envPasscodeActive: false,
+    strictLoginGate: false,
     configuredUserIds: [],
+    disabledUserIds: [],
+    dynamicUsers: [],
   });
   const [integrationStatus, setIntegrationStatus] = useState<ServerIntegrationStatus | null>(null);
 
@@ -316,8 +367,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       : `tab-${Math.random().toString(36).slice(2, 10)}`
   );
 
+  const mergedUsers = useMemo(() => {
+    const disabledSet = new Set(authStatus.disabledUserIds || []);
+    const all = [...INITIAL_USERS, ...(authStatus.dynamicUsers || [])];
+    return all.map((u) => ({
+      ...u,
+      active: !disabledSet.has(u.id),
+    }));
+  }, [authStatus.dynamicUsers, authStatus.disabledUserIds]);
+
   const currentUser =
-    INITIAL_USERS.find((u) => u.id === state.currentUserId) || INITIAL_USERS[0];
+    mergedUsers.find((u) => u.id === state.currentUserId) || mergedUsers[0];
   const isVendorLocked = currentUser.vendorScope !== 'ALL';
 
   const setSelectedVendorFilter = (v: VendorId | 'ALL') => {
@@ -389,7 +449,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           authConfigured: Boolean(data.authConfigured),
           adminClaimed: Boolean(data.adminClaimed),
           envPasscodeActive: Boolean(data.envPasscodeActive),
+          strictLoginGate: Boolean(data.strictLoginGate),
           configuredUserIds: Array.isArray(data.configuredUserIds) ? data.configuredUserIds : [],
+          disabledUserIds: Array.isArray(data.disabledUserIds) ? data.disabledUserIds : [],
+          dynamicUsers: Array.isArray(data.dynamicUsers) ? data.dynamicUsers : [],
         });
       }
     } catch {
@@ -486,6 +549,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         } catch {
           // ignore malformed SSE frame
         }
+      });
+      es.addEventListener('auth_updated', () => {
+        void refreshAuthStatus();
       });
       es.onerror = () => {
         setSseConnected(false);
@@ -682,6 +748,100 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const createDynamicUser: PlatformContextValue['createDynamicUser'] = async (payload) => {
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/auth/users', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Failed to create user account.');
+        return null;
+      }
+      await refreshAuthStatus();
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendLog(prev, `Cấp tài khoản mới (${payload.vendorId})`, payload.name),
+      }));
+      return data.user as UserProfile;
+    } catch {
+      setAuthError('Cannot reach auth server.');
+      return null;
+    }
+  };
+
+  const toggleUserActive: PlatformContextValue['toggleUserActive'] = async (userId, active) => {
+    setAuthError(null);
+    try {
+      const res = await fetch(`/api/auth/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify({ active }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Failed to update account status.');
+        return false;
+      }
+      await refreshAuthStatus();
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendLog(prev, active ? `Mở khóa tài khoản ${userId}` : `Khóa tài khoản ${userId}`, 'User Admin'),
+      }));
+      return true;
+    } catch {
+      setAuthError('Cannot reach auth server.');
+      return false;
+    }
+  };
+
+  const changeOwnPassword: PlatformContextValue['changeOwnPassword'] = async (
+    currentPassword,
+    newPassword
+  ) => {
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Failed to change password.');
+        return false;
+      }
+      return true;
+    } catch {
+      setAuthError('Cannot reach auth server.');
+      return false;
+    }
+  };
+
+  const setStrictLoginGate: PlatformContextValue['setStrictLoginGate'] = async (enabled) => {
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/auth/settings', {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({ strictLoginGate: enabled }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Failed to update Login Gate setting.');
+        return false;
+      }
+      await refreshAuthStatus();
+      return true;
+    } catch {
+      setAuthError('Cannot reach auth server.');
+      return false;
+    }
+  };
+
   const logoutSession = () => {
     setAuthToken(null);
     setAuthError(null);
@@ -743,11 +903,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const switchUser = (userId: string) => {
+    const targetUser = mergedUsers.find((u) => u.id === userId);
+    if (targetUser && targetUser.active === false) return;
     setState((prev) => ({
       ...prev,
       currentUserId: userId,
     }));
-    const targetUser = INITIAL_USERS.find((u) => u.id === userId);
     if (targetUser && targetUser.vendorScope !== 'ALL') {
       setSelectedVendorFilterRaw(targetUser.vendorScope);
     } else {
@@ -772,13 +933,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const addIssue: PlatformContextValue['addIssue'] = (issue) => {
     setState((prev) => {
       const nextNum = prev.issues.length + 15;
+      const slaHours = issue.severity === 'Cao' ? 4 : issue.severity === 'Trung bình' ? 12 : 24;
       const newIssue: IssueRecord = {
         ...issue,
         id: `I-0${nextNum}`,
         escalated: false,
+        openedAtIso: new Date().toISOString(),
+        slaHours,
         history: [{ timestamp: '08 Dec 2026', actor: currentUser.name, note: 'Khởi tạo vấn đề mới' }],
         comments: [],
         attachments: [],
+        evidenceFiles: [],
       };
       const autoArticle: NewsArticle | null =
         issue.severity === 'Cao'
@@ -973,6 +1138,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addMaintenanceEvent: PlatformContextValue['addMaintenanceEvent'] = (ev) => {
+    if (!currentUser.canEdit) return;
+    if (currentUser.vendorScope !== 'ALL' && ev.vendorId !== currentUser.vendorScope) return;
+    if (ev.type === 'PM' && !(currentUser.canCreate && currentUser.canEdit)) return;
+
     setState((prev) => {
       const id = `${ev.type}-${2050 + prev.maintenanceEvents.length}`;
       const autoArticle: NewsArticle | null =
@@ -1012,7 +1181,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ? prev.equipment.map((eq) =>
                 eq.id === ev.machineId ? { ...eq, status: 'Breakdown' } : eq
               )
-            : prev.equipment,
+            : ev.type === 'PM'
+              ? prev.equipment.map((eq) =>
+                  eq.id === ev.machineId && eq.pmStatus !== 'Overdue'
+                    ? { ...eq, pmStatus: 'Upcoming' }
+                    : eq
+                )
+              : prev.equipment,
         articles: autoArticle ? [autoArticle, ...prev.articles] : prev.articles,
         auditLogs: appendLog(prev, `Tạo phiếu ${id}`, `${ev.vendorId} · ${ev.machineCode}`),
       };
@@ -1020,45 +1195,112 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const updateMaintenanceEvent: PlatformContextValue['updateMaintenanceEvent'] = (id, patch) => {
+    if (!currentUser.canEdit) return;
+    const canApproveEqm = currentUser.canCreate && currentUser.canEdit;
+
     setState((prev) => {
       const targetEv = prev.maintenanceEvents.find((m) => m.id === id);
-      const nextEqm =
-        targetEv && patch.repairStatus === 'Completed'
-          ? prev.equipment.map((eq) =>
-              eq.id === targetEv.machineId ? { ...eq, status: 'Running' as const } : eq
-            )
-          : prev.equipment;
+      if (!targetEv) return prev;
+      if (currentUser.vendorScope !== 'ALL' && targetEv.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      const safePatch: Partial<MaintenanceEvent> =
+        !canApproveEqm && patch.repairStatus === 'Completed'
+          ? { ...patch, repairStatus: targetEv.repairStatus }
+          : patch;
+
+      const isCompleting = safePatch.repairStatus === 'Completed';
+      const nextEqm = isCompleting
+        ? prev.equipment.map((eq) => {
+            if (eq.id !== targetEv.machineId) return eq;
+            if (targetEv.type === 'PM') {
+              return {
+                ...eq,
+                status: 'Running' as const,
+                pmStatus: 'Completed' as const,
+                lastPmDate: '2026-12-08',
+              };
+            }
+            return { ...eq, status: 'Running' as const };
+          })
+        : prev.equipment;
+
       return {
         ...prev,
-        maintenanceEvents: prev.maintenanceEvents.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+        maintenanceEvents: prev.maintenanceEvents.map((m) =>
+          m.id === id ? { ...m, ...safePatch } : m
+        ),
         equipment: nextEqm,
-        auditLogs: appendLog(prev, `Cập nhật bảo trì ${id}`, patch.repairStatus || 'EQM'),
+        auditLogs: appendLog(prev, `Cập nhật bảo trì ${id}`, safePatch.repairStatus || 'EQM'),
       };
     });
   };
 
   const updateEquipment: PlatformContextValue['updateEquipment'] = (id, patch) => {
-    setState((prev) => ({
-      ...prev,
-      equipment: prev.equipment.map((eq) => (eq.id === id ? { ...eq, ...patch } : eq)),
-      auditLogs: appendLog(prev, `Cập nhật thiết bị ${id}`, patch.status || patch.pmStatus || 'EQM'),
-    }));
+    if (!currentUser.canEdit) return;
+    const canApproveEqm = currentUser.canCreate && currentUser.canEdit;
+
+    setState((prev) => {
+      const target = prev.equipment.find((eq) => eq.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+      if (!canApproveEqm && (patch.pmStatus === 'Completed' || patch.status === 'Running')) {
+        return prev;
+      }
+      return {
+        ...prev,
+        equipment: prev.equipment.map((eq) => (eq.id === id ? { ...eq, ...patch } : eq)),
+        auditLogs: appendLog(prev, `Cập nhật thiết bị ${id}`, patch.status || patch.pmStatus || 'EQM'),
+      };
+    });
   };
 
   const updateMroPart: PlatformContextValue['updateMroPart'] = (id, patch) => {
-    setState((prev) => ({
-      ...prev,
-      mroParts: prev.mroParts.map((p) => {
-        if (p.id !== id) return p;
-        const nextAvail = patch.availableQty ?? p.availableQty;
-        const shortageQty = Math.max(0, p.requiredQty - nextAvail);
-        return { ...p, ...patch, shortageQty };
-      }),
-      auditLogs: appendLog(prev, `Cập nhật MRO ${id}`, patch.purchaseStatus || 'Kho phụ tùng'),
-    }));
+    if (!currentUser.canEdit) return;
+    setState((prev) => {
+      const target = prev.mroParts.find((p) => p.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+      return {
+        ...prev,
+        mroParts: prev.mroParts.map((p) => {
+          if (p.id !== id) return p;
+          const nextAvail = Math.max(0, Math.round(patch.availableQty ?? p.availableQty));
+          const shortageQty = Math.max(0, p.requiredQty - nextAvail);
+          const autoPurchaseStatus =
+            patch.purchaseStatus ??
+            (patch.availableQty !== undefined && shortageQty === 0 ? 'In Stock' : p.purchaseStatus);
+          return {
+            ...p,
+            ...patch,
+            availableQty: nextAvail,
+            shortageQty,
+            purchaseStatus: autoPurchaseStatus,
+          };
+        }),
+        auditLogs: appendLog(
+          prev,
+          `Cập nhật MRO ${id}`,
+          patch.availableQty !== undefined
+            ? `Tồn kho: ${patch.availableQty}`
+            : patch.purchaseStatus || 'Kho phụ tùng'
+        ),
+      };
+    });
   };
 
+  const canManageEqmTransfer = () =>
+    currentUser.role === 'Central Group Admin' ||
+    currentUser.role === 'EQM Department Lead' ||
+    (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
+
   const addTransfer: PlatformContextValue['addTransfer'] = (tr) => {
+    if (!canManageEqmTransfer()) return;
     setState((prev) => ({
       ...prev,
       transfers: [{ ...tr, id: `TRF-${303 + prev.transfers.length}` }, ...prev.transfers],
@@ -1066,27 +1308,48 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+  const updateTransferStatus: PlatformContextValue['updateTransferStatus'] = (id, status) => {
+    if (!canManageEqmTransfer()) return;
+    setState((prev) => ({
+      ...prev,
+      transfers: prev.transfers.map((tr) => (tr.id === id ? { ...tr, status } : tr)),
+      auditLogs: appendLog(prev, `Cập nhật điều chuyển ${id}`, status),
+    }));
+  };
+
   const addNcr: PlatformContextValue['addNcr'] = (ncr) => {
+    if (!currentUser.canEdit) return;
+    const effectiveVendor =
+      currentUser.vendorScope === 'ALL' ? ncr.vendorId : currentUser.vendorScope;
+    const safeQty = Math.max(1, Math.round(ncr.defectQty || 1));
+
     setState((prev) => {
       const id = `NCR-${412 + prev.ncrs.length}`;
+      const normalizedNcr: NcrRecord = {
+        ...ncr,
+        id,
+        vendorId: effectiveVendor,
+        defectQty: safeQty,
+        status: 'Open',
+      };
       const autoArticle: NewsArticle | null =
-        ncr.severity === 'Cao'
+        normalizedNcr.severity === 'Cao'
           ? {
               id: `art-ncr-${Date.now()}`,
               category: 'CHẤT LƯỢNG',
               department: 'Quality',
-              vendorId: ncr.vendorId,
-              headline: `Cảnh báo Chất lượng (${ncr.vendorId}): ${id} — ${ncr.defectType} (${ncr.defectQty} pcs)`,
-              summary: `Phát sinh lỗi mức Cao trên Line ${ncr.lineCode}. Hành động: ${ncr.correctiveAction}`,
+              vendorId: effectiveVendor,
+              headline: `Cảnh báo Chất lượng (${effectiveVendor}): ${id} — ${normalizedNcr.defectType} (${safeQty} pcs)`,
+              summary: `Phát sinh lỗi mức Cao trên Line ${normalizedNcr.lineCode}. Hành động: ${normalizedNcr.correctiveAction}`,
               fullText: [
-                `Bộ phận QA vừa lập phiếu không phù hợp ${id} tại ${ncr.vendorId} (Line ${ncr.lineCode}) với số lượng ${ncr.defectQty} sản phẩm lỗi ${ncr.defectType}.`,
-                `Nguyên nhân gốc 5-Why: ${ncr.rootCause}. Hành động khoanh vùng: ${ncr.correctiveAction} (Owner: ${ncr.owner}).`,
+                `Bộ phận QA vừa lập phiếu không phù hợp ${id} tại ${effectiveVendor} (Line ${normalizedNcr.lineCode}) với số lượng ${safeQty} sản phẩm lỗi ${normalizedNcr.defectType}.`,
+                `Nguyên nhân gốc 5-Why: ${normalizedNcr.rootCause}. Hành động khoanh vùng: ${normalizedNcr.correctiveAction} (Owner: ${normalizedNcr.owner}).`,
               ],
-              koHeadline: `[품질 경보] ${ncr.vendorId}: ${id} — ${ncr.defectType} (${ncr.defectQty}개)`,
-              koSummary: `${ncr.lineCode} 라인에서 중대 불량 발생. 조치: ${ncr.correctiveAction}`,
+              koHeadline: `[품질 경보] ${effectiveVendor}: ${id} — ${normalizedNcr.defectType} (${safeQty}개)`,
+              koSummary: `${normalizedNcr.lineCode} 라인에서 중대 불량 발생. 조치: ${normalizedNcr.correctiveAction}`,
               koFullText: [
-                `품질팀이 ${ncr.vendorId}(${ncr.lineCode})에서 ${ncr.defectQty}개 불량이 발생한 ${id} 부적합 보고서를 발행했습니다.`,
-                `근본 원인: ${ncr.rootCause} / 조치: ${ncr.correctiveAction}`,
+                `품질팀이 ${effectiveVendor}(${normalizedNcr.lineCode})에서 ${safeQty}개 불량이 발생한 ${id} 부적합 보고서를 발행했습니다.`,
+                `근본 원인: ${normalizedNcr.rootCause} / 조치: ${normalizedNcr.correctiveAction}`,
               ],
               date: '08 Dec 2026',
               author: 'QA Auto-Watch',
@@ -1100,19 +1363,49 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       return {
         ...prev,
-        ncrs: [{ ...ncr, id }, ...prev.ncrs],
+        ncrs: [normalizedNcr, ...prev.ncrs],
         articles: autoArticle ? [autoArticle, ...prev.articles] : prev.articles,
-        auditLogs: appendLog(prev, `Lập phiếu ${id} mới`, `${ncr.vendorId} · ${ncr.lineCode}`),
+        auditLogs: appendLog(prev, `Lập phiếu ${id} mới`, `${effectiveVendor} · ${normalizedNcr.lineCode}`),
       };
     });
   };
 
   const updateNcr: PlatformContextValue['updateNcr'] = (id, patch) => {
-    setState((prev) => ({
-      ...prev,
-      ncrs: prev.ncrs.map((n) => (n.id === id ? { ...n, ...patch } : n)),
-      auditLogs: appendLog(prev, `Cập nhật ${id}`, patch.status || 'Quality'),
-    }));
+    if (!currentUser.canEdit) return;
+    const canApproveQuality = currentUser.canCreate && currentUser.canEdit;
+
+    setState((prev) => {
+      const target = prev.ncrs.find((n) => n.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      const safeStatus: NcrRecord['status'] =
+        !canApproveQuality && (patch.status === 'Verified' || patch.status === 'Closed')
+          ? target.status
+          : patch.status ?? target.status;
+
+      const safeDefectQty =
+        patch.defectQty !== undefined && !Number.isNaN(patch.defectQty)
+          ? Math.max(0, Math.round(patch.defectQty))
+          : target.defectQty;
+
+      return {
+        ...prev,
+        ncrs: prev.ncrs.map((n) =>
+          n.id === id
+            ? {
+                ...n,
+                ...patch,
+                status: safeStatus,
+                defectQty: safeDefectQty,
+              }
+            : n
+        ),
+        auditLogs: appendLog(prev, `Cập nhật ${id}`, safeStatus),
+      };
+    });
   };
 
   const deleteNcr = (id: string): boolean => {
@@ -1125,40 +1418,149 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return true;
   };
 
-  const updateCapa: PlatformContextValue['updateCapa'] = (id, patch) => {
+  const addCapa: PlatformContextValue['addCapa'] = (capa) => {
+    if (!(currentUser.canCreate && currentUser.canEdit)) return;
+    const effectiveVendor =
+      currentUser.vendorScope === 'ALL' ? capa.vendorId : currentUser.vendorScope;
+    const id = `CAPA-${205 + state.capas.length}`;
+    const entry: CapaRecord = {
+      ...capa,
+      id,
+      vendorId: effectiveVendor,
+      completionPct: Math.max(0, Math.min(100, Math.round(capa.completionPct || 0))),
+    };
     setState((prev) => ({
       ...prev,
-      capas: prev.capas.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-      auditLogs: appendLog(prev, `Cập nhật ${id}`, patch.status || 'CAPA'),
+      capas: [entry, ...prev.capas],
+      auditLogs: appendLog(prev, `Tạo ${id} (${entry.ncrId})`, effectiveVendor),
     }));
+  };
+
+  const updateCapa: PlatformContextValue['updateCapa'] = (id, patch) => {
+    if (!currentUser.canEdit) return;
+    const canApproveQuality = currentUser.canCreate && currentUser.canEdit;
+
+    setState((prev) => {
+      const target = prev.capas.find((c) => c.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      const safeStatus: CapaRecord['status'] =
+        !canApproveQuality && patch.status === 'Completed'
+          ? target.status
+          : patch.status ?? target.status;
+
+      const rawPct = patch.completionPct ?? target.completionPct;
+      const safePct = canApproveQuality
+        ? safeStatus === 'Completed'
+          ? 100
+          : Math.max(0, Math.min(100, Math.round(rawPct)))
+        : Math.max(0, Math.min(99, Math.round(rawPct)));
+
+      return {
+        ...prev,
+        capas: prev.capas.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                ...patch,
+                status: safeStatus,
+                completionPct: safePct,
+              }
+            : c
+        ),
+        auditLogs: appendLog(prev, `Cập nhật ${id}`, safeStatus),
+      };
+    });
   };
 
   const updateIsoRecord: PlatformContextValue['updateIsoRecord'] = (id, patch) => {
-    setState((prev) => ({
-      ...prev,
-      isoRecords: prev.isoRecords.map((r) => (r.id === id ? { ...r, ...patch } : r)),
-      auditLogs: appendLog(prev, `Cập nhật Audit/ISO ${id}`, patch.auditStatus || patch.documentStatus || 'Quality'),
-    }));
+    if (!(currentUser.canCreate && currentUser.canEdit)) return;
+    setState((prev) => {
+      const target = prev.isoRecords.find((r) => r.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+      return {
+        ...prev,
+        isoRecords: prev.isoRecords.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+        auditLogs: appendLog(
+          prev,
+          `Cập nhật Audit/ISO ${id}`,
+          patch.auditStatus || patch.documentStatus || 'Quality'
+        ),
+      };
+    });
   };
 
-  const updateLineOutput: PlatformContextValue['updateLineOutput'] = (lineId, actualQty, status) => {
-    setState((prev) => ({
-      ...prev,
-      lines: prev.lines.map((l) =>
-        l.id === lineId
-          ? {
-              ...l,
-              actualQty,
-              status,
-              oee:
-                status === 'Stopped'
-                  ? Math.max(40, Math.round((actualQty / Math.max(1, l.plannedQty)) * 80))
-                  : Math.min(99, Math.round((actualQty / Math.max(1, l.plannedQty)) * 100)),
-            }
-          : l
-      ),
-      auditLogs: appendLog(prev, `Cập nhật sản lượng Line ${lineId}`, `Thực tế: ${actualQty.toLocaleString()}`),
-    }));
+  const updateLineOutput: PlatformContextValue['updateLineOutput'] = (
+    lineId,
+    actualQty,
+    status,
+    plannedQty
+  ) => {
+    if (!currentUser.canEdit) return;
+    const canApproveProd = currentUser.canCreate && currentUser.canEdit;
+
+    setState((prev) => {
+      const target = prev.lines.find((l) => l.id === lineId);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      const safeStatus: ProductionLine['status'] =
+        !canApproveProd && target.status !== 'Running' && status === 'Running'
+          ? target.status
+          : status;
+      const nextPlanned =
+        canApproveProd && plannedQty !== undefined && !Number.isNaN(plannedQty)
+          ? Math.max(100, Math.round(plannedQty))
+          : target.plannedQty;
+      const nextActual = Math.max(0, Math.round(actualQty));
+      const nextOee =
+        safeStatus === 'Stopped'
+          ? Math.max(40, Math.round((nextActual / Math.max(1, nextPlanned)) * 80))
+          : Math.min(99, Math.round((nextActual / Math.max(1, nextPlanned)) * 100));
+
+      const actualDelta = nextActual - target.actualQty;
+      const plannedDelta = nextPlanned - target.plannedQty;
+      const nextDailyLogs =
+        target.dailyLogs.length > 0
+          ? target.dailyLogs.map((log, idx) => {
+              if (idx !== target.dailyLogs.length - 1) return log;
+              return {
+                ...log,
+                planned: Math.max(0, log.planned + plannedDelta),
+                actual: Math.max(0, log.actual + actualDelta),
+              };
+            })
+          : [{ date: '08 Dec', planned: nextPlanned, actual: nextActual, downtimeMin: target.downtimeMinutes }];
+
+      return {
+        ...prev,
+        lines: prev.lines.map((l) =>
+          l.id === lineId
+            ? {
+                ...l,
+                plannedQty: nextPlanned,
+                actualQty: nextActual,
+                status: safeStatus,
+                oee: nextOee,
+                dailyLogs: nextDailyLogs,
+              }
+            : l
+        ),
+        auditLogs: appendLog(
+          prev,
+          `Cập nhật Line ${target.lineCode}`,
+          `KH: ${nextPlanned.toLocaleString()} · TT: ${nextActual.toLocaleString()} · ${safeStatus}`
+        ),
+      };
+    });
   };
 
   const updateManpowerDept: PlatformContextValue['updateManpowerDept'] = (vendorId, actual) => {
@@ -1193,29 +1595,130 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+  const syncNewModelFromStages = (
+    nm: NewModelProject,
+    nextStages: NewModelProject['stages']
+  ): NewModelProject => {
+    const nextPrepSummary = {
+      machinePct: nextStages[0]?.progressPct ?? nm.prepSummary.machinePct,
+      jigPct: nextStages[1]?.progressPct ?? nm.prepSummary.jigPct,
+      mroPct: nextStages[2]?.progressPct ?? nm.prepSummary.mroPct,
+      setPbaPct: nextStages[3]?.progressPct ?? nm.prepSummary.setPbaPct,
+    };
+    const allCompleted = nextStages.every(
+      (st) => st.progressPct === 100 && st.status === 'Completed'
+    );
+    const hasDelayed = nextStages.some((st) => st.status === 'Delayed');
+    const hasAtRisk = nextStages.some((st) => st.status === 'At Risk');
+    const nextOverallStatus: NewModelProject['overallStatus'] = allCompleted
+      ? 'Completed'
+      : hasDelayed
+        ? 'Delayed'
+        : hasAtRisk
+          ? 'Acceleration Required'
+          : 'On Schedule';
+
+    return {
+      ...nm,
+      prepSummary: nextPrepSummary,
+      overallStatus: nextOverallStatus,
+      stages: nextStages,
+    };
+  };
+
+  const addNewModelProject: PlatformContextValue['addNewModelProject'] = (project) => {
+    if (!currentUser.canCreate || !currentUser.canEdit) return;
+    const effectiveVendor =
+      currentUser.vendorScope === 'ALL' ? project.vendorId : currentUser.vendorScope;
+    const targetDeadline = project.deadline || '2027-01-15';
+    const ownerName = project.owner.trim() || currentUser.name;
+    const stageNames: NewModelProject['stages'][number]['stage'][] = [
+      '1. Machine Preparation',
+      '2. JIG Preparation',
+      '3. MRO Preparation',
+      '4. SET/PBA Preparation',
+      '5. Line Assembly',
+      '6. Test Run',
+    ];
+    const newEntry: NewModelProject = {
+      id: `NM-${Date.now().toString().slice(-5)}`,
+      projectCode: project.projectCode.trim().toUpperCase(),
+      projectName: project.projectName.trim(),
+      vendorId: effectiveVendor,
+      lineCode: project.lineCode.trim().toUpperCase(),
+      blockName: project.blockName.trim() || 'Block A1',
+      overallStatus: 'On Schedule',
+      deadline: targetDeadline,
+      prepSummary: { machinePct: 0, jigPct: 0, mroPct: 0, setPbaPct: 0 },
+      stages: stageNames.map((stage) => ({
+        stage,
+        plannedDeadline: targetDeadline,
+        actualCompletion: 'Pending',
+        progressPct: 0,
+        responsiblePerson: ownerName,
+        status: 'On Track',
+      })),
+    };
+    setState((prev) => ({
+      ...prev,
+      newModels: [newEntry, ...prev.newModels],
+      auditLogs: appendLog(
+        prev,
+        `Tạo dự án Model mới ${newEntry.projectCode}`,
+        `${effectiveVendor} · ${newEntry.lineCode}`
+      ),
+    }));
+  };
+
   const updateNewModelStage: PlatformContextValue['updateNewModelStage'] = (
     projectId,
     stageIdx,
     progressPct,
     status
   ) => {
+    if (!currentUser.canEdit) return;
+    const canApproveCompletion = currentUser.canCreate && currentUser.canEdit;
+    const clampedPct = canApproveCompletion
+      ? Math.max(0, Math.min(100, Math.round(progressPct)))
+      : Math.max(0, Math.min(99, Math.round(progressPct)));
+    const safeStatus: NewModelProject['stages'][number]['status'] =
+      !canApproveCompletion && status === 'Completed'
+        ? 'On Track'
+        : clampedPct === 100 && canApproveCompletion
+          ? 'Completed'
+          : clampedPct < 100 && status === 'Completed'
+            ? 'On Track'
+            : status;
+
     setState((prev) => ({
       ...prev,
       newModels: prev.newModels.map((nm) => {
         if (nm.id !== projectId) return nm;
+        if (currentUser.vendorScope !== 'ALL' && nm.vendorId !== currentUser.vendorScope) {
+          return nm;
+        }
         const nextStages = nm.stages.map((st, idx) =>
           idx === stageIdx
             ? {
                 ...st,
-                progressPct,
-                status,
-                actualCompletion: progressPct === 100 ? '2026-12-08' : st.actualCompletion,
+                progressPct: clampedPct,
+                status: safeStatus,
+                actualCompletion:
+                  clampedPct === 100 && safeStatus === 'Completed'
+                    ? '2026-12-08'
+                    : clampedPct > 0
+                      ? 'In Progress'
+                      : 'Pending',
               }
             : st
         );
-        return { ...nm, stages: nextStages };
+        return syncNewModelFromStages(nm, nextStages);
       }),
-      auditLogs: appendLog(prev, `Cập nhật Stage ${stageIdx + 1} (${projectId})`, `${progressPct}% · ${status}`),
+      auditLogs: appendLog(
+        prev,
+        `Cập nhật Stage ${stageIdx + 1} (${projectId})`,
+        `${clampedPct}% · ${safeStatus}`
+      ),
     }));
   };
 
@@ -1523,20 +2026,29 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         currentUser.vendorScope === 'ALL' || currentUser.vendorScope === vId;
 
       if (dataset === 'lines') {
+        const canApproveProd = currentUser.canCreate && currentUser.canEdit;
         rows.forEach((r) => {
           const code = (r.lineCode || r.line_code || '').trim();
           const actual = Number(r.actualQty || r.actual_qty || 0);
           const statusRaw = (r.status || '').trim();
-          const status: ProductionLine['status'] =
+          const parsedStatus: ProductionLine['status'] =
             statusRaw === 'Stopped' || statusRaw === 'Test / Setup' ? statusRaw : 'Running';
           const idx = nextLines.findIndex((l) => l.lineCode.toLowerCase() === code.toLowerCase());
           if (idx >= 0 && !Number.isNaN(actual) && allowed(nextLines[idx].vendorId)) {
             const target = nextLines[idx];
+            const safeStatus: ProductionLine['status'] =
+              !canApproveProd && target.status !== 'Running' && parsedStatus === 'Running'
+                ? target.status
+                : parsedStatus;
+            const nextActual = Math.max(0, Math.round(actual));
             nextLines[idx] = {
               ...target,
-              actualQty: actual,
-              status,
-              oee: Math.min(99, Math.round((actual / Math.max(1, target.plannedQty)) * 100)),
+              actualQty: nextActual,
+              status: safeStatus,
+              oee:
+                safeStatus === 'Stopped'
+                  ? Math.max(40, Math.round((nextActual / Math.max(1, target.plannedQty)) * 80))
+                  : Math.min(99, Math.round((nextActual / Math.max(1, target.plannedQty)) * 100)),
             };
             applied += 1;
           }
@@ -1566,20 +2078,25 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
         });
       } else if (dataset === 'quality') {
+        const canApproveQuality = currentUser.canCreate && currentUser.canEdit;
         rows.forEach((r) => {
           const id = (r.id || r.ncrId || '').trim();
           const statusRaw = (r.status || '').trim();
           const qty = Number(r.defectQty || r.defect_qty || '');
           const idx = nextNcrs.findIndex((n) => n.id.toLowerCase() === id.toLowerCase());
           if (idx >= 0 && allowed(nextNcrs[idx].vendorId)) {
-            const status: NcrRecord['status'] =
+            const parsedStatus: NcrRecord['status'] =
               statusRaw === 'Investigating' || statusRaw === 'Verified' || statusRaw === 'Closed'
                 ? statusRaw
                 : 'Open';
+            const safeStatus: NcrRecord['status'] =
+              !canApproveQuality && (parsedStatus === 'Verified' || parsedStatus === 'Closed')
+                ? 'Investigating'
+                : parsedStatus;
             nextNcrs[idx] = {
               ...nextNcrs[idx],
-              status,
-              defectQty: !Number.isNaN(qty) && qty >= 0 ? qty : nextNcrs[idx].defectQty,
+              status: safeStatus,
+              defectQty: !Number.isNaN(qty) && qty >= 0 ? Math.round(qty) : nextNcrs[idx].defectQty,
             };
             applied += 1;
           }
@@ -1615,6 +2132,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
         });
       } else if (dataset === 'new-model') {
+        const canApproveCompletion = currentUser.canCreate && currentUser.canEdit;
         rows.forEach((r) => {
           const code = (r.projectCode || r.project_code || '').trim();
           const stageIdx = Number(r.stageIndex ?? r.stage_index ?? 0);
@@ -1625,22 +2143,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           );
           if (idx >= 0 && allowed(nextModels[idx].vendorId) && stageIdx >= 0 && stageIdx < nextModels[idx].stages.length) {
             const nm = nextModels[idx];
+            const safePct = canApproveCompletion
+              ? Math.max(0, Math.min(100, Math.round(pct)))
+              : Math.max(0, Math.min(99, Math.round(pct)));
+            const rawStatus: NewModelProject['stages'][number]['status'] =
+              stRaw === 'Completed' || stRaw === 'Delayed' || stRaw === 'At Risk'
+                ? (stRaw as NewModelProject['stages'][number]['status'])
+                : 'On Track';
+            const safeStatus: NewModelProject['stages'][number]['status'] =
+              !canApproveCompletion && rawStatus === 'Completed'
+                ? 'On Track'
+                : safePct === 100 && canApproveCompletion
+                  ? 'Completed'
+                  : safePct < 100 && rawStatus === 'Completed'
+                    ? 'On Track'
+                    : rawStatus;
             const updatedStages = nm.stages.map((st, sIdx) =>
               sIdx === stageIdx
                 ? {
                     ...st,
-                    progressPct: Math.max(0, Math.min(100, pct)),
-                    status:
-                      stRaw === 'Completed' || stRaw === 'Delayed' || stRaw === 'At Risk'
-                        ? (stRaw as NewModelProject['stages'][number]['status'])
-                        : 'On Track',
+                    progressPct: safePct,
+                    status: safeStatus,
+                    actualCompletion:
+                      safePct === 100 && safeStatus === 'Completed'
+                        ? '2026-12-08'
+                        : safePct > 0
+                          ? 'In Progress'
+                          : 'Pending',
                   }
                 : st
             );
-            nextModels[idx] = {
-              ...nm,
-              stages: updatedStages,
-            };
+            nextModels[idx] = syncNewModelFromStages(nm, updatedStages);
             applied += 1;
           }
         });
@@ -1724,6 +2257,197 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return log;
   };
 
+  const addShipment: PlatformContextValue['addShipment'] = (shipment) => {
+    if (!currentUser.canCreate || !currentUser.canEdit) return;
+    const effectiveVendor =
+      currentUser.vendorScope === 'ALL' ? shipment.vendorId : currentUser.vendorScope;
+    setState((prev) => ({
+      ...prev,
+      shipments: [
+        { ...shipment, vendorId: effectiveVendor, id: `po-${Date.now()}` },
+        ...prev.shipments,
+      ],
+      auditLogs: appendLog(prev, `Thêm đơn hàng PO ${shipment.poNumber}`, `${effectiveVendor} · ${shipment.lineCode}`),
+    }));
+  };
+
+  const updateShipment: PlatformContextValue['updateShipment'] = (id, patch) => {
+    if (!currentUser.canEdit) return;
+    const canApproveProd = currentUser.canCreate && currentUser.canEdit;
+
+    setState((prev) => {
+      const target = prev.shipments.find((s) => s.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      const safeShippedQty =
+        patch.shippedQty !== undefined && !Number.isNaN(patch.shippedQty)
+          ? Math.max(0, Math.min(target.orderQty, Math.round(patch.shippedQty)))
+          : target.shippedQty;
+
+      const safeStatus: CustomerOrderShipment['status'] =
+        !canApproveProd && patch.status === 'Shipped'
+          ? target.status
+          : patch.status ?? target.status;
+
+      const safeOtdPct =
+        canApproveProd && patch.otdPct !== undefined && !Number.isNaN(patch.otdPct)
+          ? Math.max(0, Math.min(100, Math.round(patch.otdPct)))
+          : target.otdPct;
+
+      return {
+        ...prev,
+        shipments: prev.shipments.map((s) =>
+          s.id === id
+            ? {
+                ...s,
+                ...patch,
+                shippedQty: safeShippedQty,
+                status: safeStatus,
+                otdPct: safeOtdPct,
+              }
+            : s
+        ),
+        auditLogs: appendLog(
+          prev,
+          `Cập nhật giao hàng ${target.poNumber}`,
+          patch.shippedQty !== undefined
+            ? `Đã giao: ${safeShippedQty.toLocaleString()}/${target.orderQty.toLocaleString()}`
+            : safeStatus
+        ),
+      };
+    });
+  };
+
+  const addShiftHandover: PlatformContextValue['addShiftHandover'] = (handover) => {
+    const id = `SH-${Date.now().toString().slice(-6)}-${handover.vendorId.slice(0, 3)}`;
+    const entry: ShiftHandoverRecord = {
+      ...handover,
+      id,
+      status: 'Pending Sign-off',
+    };
+    setState((prev) => ({
+      ...prev,
+      shiftHandovers: [entry, ...prev.shiftHandovers],
+      auditLogs: appendLog(prev, `Lập biên bản giao ca ${id}`, `${handover.vendorId} · ${handover.shiftTransition}`),
+    }));
+  };
+
+  const signOffShiftHandover: PlatformContextValue['signOffShiftHandover'] = (id) => {
+    const signedAt = `08 Dec 2026 ${new Date().toTimeString().slice(0, 5)}`;
+    setState((prev) => ({
+      ...prev,
+      shiftHandovers: prev.shiftHandovers.map((h) =>
+        h.id === id ? { ...h, status: 'Signed Off', signedOffAt: signedAt } : h
+      ),
+      auditLogs: appendLog(prev, `Xác nhận nhận ca ${id}`, 'Shift Handover'),
+    }));
+  };
+
+  const runSlaAutoEscalation = (): number => {
+    let escalatedCount = 0;
+    const nowMs = Date.now();
+    setState((prev) => {
+      const breachedIds: string[] = [];
+      const nextIssues = prev.issues.map((iss) => {
+        if (iss.status === 'Đã giải quyết' || iss.escalated) return iss;
+        const openedMs = iss.openedAtIso ? Date.parse(iss.openedAtIso) : nowMs - 5 * 3600 * 1000;
+        const limitHrs = iss.slaHours ?? (iss.severity === 'Cao' ? 4 : iss.severity === 'Trung bình' ? 12 : 24);
+        const elapsedHrs = (nowMs - openedMs) / 3600000;
+        const breached = elapsedHrs >= limitHrs || iss.status === 'Quá hạn';
+        if (!breached) return iss;
+        breachedIds.push(iss.id);
+        return {
+          ...iss,
+          escalated: true,
+          autoEscalated: true,
+          severity: 'Cao' as const,
+          history: [
+            {
+              timestamp: '08 Dec ' + new Date().toTimeString().slice(0, 5),
+              actor: 'Auto-SLA Escalation Engine',
+              note: `Tự động chuyển cấp do quá SLA (${limitHrs}h)`,
+            },
+            ...iss.history,
+          ],
+        };
+      });
+      escalatedCount = breachedIds.length;
+      if (breachedIds.length === 0) return prev;
+      return {
+        ...prev,
+        issues: nextIssues,
+        notifications: [
+          ...breachedIds.map((bid) => {
+            const target = prev.issues.find((i) => i.id === bid)!;
+            return {
+              id: `n-sla-${bid}-${nowMs}`,
+              title: `[Auto-SLA] ${target.id} (${target.vendorId}) vượt ngưỡng xử lý -> Đã leo thang Group`,
+              vendorId: target.vendorId,
+              department: target.department,
+              severity: 'Cao' as const,
+              timestamp: 'Vừa xong',
+              read: false,
+              targetPage: 'control-tower' as const,
+            };
+          }),
+          ...prev.notifications,
+        ],
+        auditLogs: appendLog(
+          prev,
+          `Auto-SLA Escalation (${breachedIds.join(', ')})`,
+          'Control Tower SLA'
+        ),
+      };
+    });
+    return escalatedCount;
+  };
+
+  const uploadEvidenceFile = async (file: File): Promise<EvidenceFile> => {
+    const base64Data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.readAsDataURL(file);
+    });
+
+    try {
+      const res = await fetch('/api/uploads', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          filename: file.name,
+          mimeType: file.type,
+          base64Data,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          id: data.id || `ev-${Date.now()}`,
+          name: data.name || file.name,
+          url: data.url,
+          mimeType: data.mimeType || file.type,
+          uploadedAt: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
+          uploadedBy: currentUser.name,
+        };
+      }
+    } catch {
+      // fallback to local preview DataURL if offline/preview
+    }
+
+    return {
+      id: `ev-local-${Date.now()}`,
+      name: file.name,
+      url: base64Data,
+      mimeType: file.type,
+      uploadedAt: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
+      uploadedBy: currentUser.name,
+    };
+  };
+
   const resetDemoData = () => {
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(STORAGE_KEY);
@@ -1752,7 +2476,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         inspectVendorId,
         setInspectVendorId,
         currentUser,
-        users: INITIAL_USERS,
+        users: mergedUsers,
         switchUser,
         markNotificationRead,
         markAllNotificationsRead,
@@ -1766,15 +2490,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateEquipment,
         updateMroPart,
         addTransfer,
+        updateTransferStatus,
         addNcr,
         updateNcr,
         deleteNcr,
+        addCapa,
         updateCapa,
         updateIsoRecord,
         updateLineOutput,
         updateManpowerDept,
         updateMaterial,
         addMaterial,
+        addNewModelProject,
         updateNewModelStage,
         reviewAiInsight,
         executeAiInsightAction,
@@ -1799,6 +2526,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         claimAdminPassword,
         loginWithPassword,
         provisionUserPassword,
+        createDynamicUser,
+        toggleUserActive,
+        changeOwnPassword,
+        setStrictLoginGate,
         logoutSession,
         refreshIntegrationStatus,
         runCronDigestNow,
@@ -1808,6 +2539,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         applyCsvImport,
         updateAlertChannels,
         dispatchOutboundAlert,
+        addShipment,
+        updateShipment,
+        addShiftHandover,
+        signOffShiftHandover,
+        runSlaAutoEscalation,
+        uploadEvidenceFile,
         resetDemoData,
       }}
     >

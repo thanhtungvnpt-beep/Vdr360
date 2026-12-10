@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRightLeft, Users, X } from 'lucide-react';
+import { ArrowRightLeft, Lock, Users, X } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -48,6 +48,38 @@ export const ManpowerPage: React.FC = () => {
 
   const [subTab, setSubTab] = useState('overview');
   const [inspectVendor, setInspectVendor] = useState<VendorId | null>(null);
+  const [draftActuals, setDraftActuals] = useState<Record<string, string>>({});
+  const [modalActual, setModalActual] = useState<string>('');
+  const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  const canUpdateHeadcount = currentUser.canCreate && currentUser.canEdit;
+  const canDispatchCrossVendor =
+    currentUser.role === 'Central Group Admin' ||
+    (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
+
+  const openVendorModal = (vId: VendorId) => {
+    const target = vendors.find((v) => v.id === vId);
+    setModalActual(String(target?.manpowerActual ?? 0));
+    setInspectVendor(vId);
+  };
+
+  const commitDailyTotal = (vId: VendorId, rawValue: string) => {
+    const parsed = Math.max(0, Math.min(5000, Math.round(Number(rawValue))));
+    if (Number.isNaN(parsed)) return;
+    updateManpowerDept(vId, parsed);
+    setDraftActuals((prev) => {
+      const next = { ...prev };
+      delete next[vId];
+      return next;
+    });
+    setSaveNotice(
+      isKo
+        ? `${vId} 일일 실투입 총원 ${parsed}명 저장 완료 (감사 로그 기록됨)`
+        : `Đã chốt tổng quân số ngày cho ${vId}: ${parsed} nhân sự (đã ghi Audit Log).`
+    );
+    setTimeout(() => setSaveNotice(null), 3500);
+  };
 
   const filteredVendors =
     selectedVendorFilter === 'ALL'
@@ -81,11 +113,19 @@ export const ManpowerPage: React.FC = () => {
   const deficitVendors = vendors.filter((v) => v.manpowerActual < v.manpowerPlanned);
 
   const handleDispatchSupport = (fromId: VendorId, toId: VendorId, headcount: number) => {
+    if (!canDispatchCrossVendor) return;
+    const safeCount = Math.max(1, Math.min(100, Math.round(headcount)));
     const fromVendor = vendors.find((v) => v.id === fromId);
     const toVendor = vendors.find((v) => v.id === toId);
-    if (!fromVendor || !toVendor || fromVendor.manpowerActual < headcount) return;
-    updateManpowerDept(fromId, fromVendor.manpowerActual - headcount);
-    updateManpowerDept(toId, toVendor.manpowerActual + headcount);
+    if (!fromVendor || !toVendor || fromVendor.manpowerActual < safeCount) return;
+    updateManpowerDept(fromId, fromVendor.manpowerActual - safeCount);
+    updateManpowerDept(toId, toVendor.manpowerActual + safeCount);
+    setSaveNotice(
+      isKo
+        ? `${fromId} → ${toId} ${safeCount}명 지원 조정 완료`
+        : `Đã điều phối ${safeCount} nhân sự từ ${fromId} sang ${toId}.`
+    );
+    setTimeout(() => setSaveNotice(null), 3500);
   };
 
   const modalVendor = inspectVendor ? vendors.find((v) => v.id === inspectVendor) || null : null;
@@ -129,6 +169,12 @@ export const ManpowerPage: React.FC = () => {
         />
         <KpiEditorialBox label={isKo ? '숙련도 커버리지' : 'Độ phủ kỹ năng'} value={`${avgSkillCoverage}%`} tone="good" />
       </div>
+
+      {saveNotice && (
+        <div className="bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] px-4 py-2 text-xs font-semibold">
+          {saveNotice}
+        </div>
+      )}
 
       {subTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -261,11 +307,11 @@ export const ManpowerPage: React.FC = () => {
                     d.skillCoveragePct - 2,
                   ];
                   return (
-                    <tr
-                      key={d.vendorId}
-                      onClick={() => setInspectVendor(d.vendorId)}
-                      className="hover:bg-[#FAF7F0] cursor-pointer"
-                    >
+                      <tr
+                        key={d.vendorId}
+                        onClick={() => openVendorModal(d.vendorId)}
+                        className="hover:bg-[#FAF7F0] cursor-pointer"
+                      >
                       <td className="py-2.5 px-3 font-bold text-[#14181F]">{d.vendorId}</td>
                       {cells.map((val, idx) => (
                         <td key={idx} className="py-2 px-3 text-center font-mono-data font-bold">
@@ -334,23 +380,45 @@ export const ManpowerPage: React.FC = () => {
               {deficitVendors.map((v) => {
                 const gap = v.manpowerPlanned - v.manpowerActual;
                 const donor = surplusVendors[0];
+                const qty = dispatchCounts[v.id] ?? 5;
                 return (
-                  <div key={v.id} className="bg-white border border-[#E5DEC9] p-2.5 flex items-center justify-between gap-2">
+                  <div key={v.id} className="bg-white border border-[#E5DEC9] p-2.5 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <strong>{v.id}</strong>
                       <div className="font-mono-data text-[#B91C1C]">
                         {v.manpowerActual} / {v.manpowerPlanned} (-{gap})
                       </div>
                     </div>
-                    {currentUser.canEdit && donor && (
-                      <button
-                        type="button"
-                        onClick={() => handleDispatchSupport(donor.id, v.id, 5)}
-                        className="px-2.5 py-1 bg-[#0B192C] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <ArrowRightLeft className="w-3 h-3" />
-                        {isKo ? `${donor.id}에서 +5명 파견` : `Chi viện +5 từ ${donor.id}`}
-                      </button>
+                    {canDispatchCrossVendor && donor ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={50}
+                          value={qty}
+                          onChange={(e) =>
+                            setDispatchCounts((prev) => ({
+                              ...prev,
+                              [v.id]: Math.max(1, Number(e.target.value) || 1),
+                            }))
+                          }
+                          aria-label={`Support headcount for ${v.id}`}
+                          className="w-14 border border-[#D4CCB8] px-1.5 py-1 text-right font-mono-data bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleDispatchSupport(donor.id, v.id, qty)}
+                          className="px-2.5 py-1 bg-[#0B192C] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ArrowRightLeft className="w-3 h-3" />
+                          {isKo ? `${donor.id}에서 파견` : `Điều từ ${donor.id}`}
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
+                        <Lock className="w-3 h-3" />
+                        {isKo ? 'Group Admin 전용' : 'Chỉ Group Admin điều phối'}
+                      </span>
                     )}
                   </div>
                 );
@@ -381,7 +449,7 @@ export const ManpowerPage: React.FC = () => {
                   <th className="py-2 px-3 text-right">{isKo ? '과부족' : 'Thiếu hụt'}</th>
                   <th className="py-2 px-3 text-right">{isKo ? '숙련도 커버리지' : 'Skill Coverage'}</th>
                   <th className="py-2 px-3 text-right">{isKo ? '평균 근속' : 'Thâm niên TB'}</th>
-                  <th className="py-2 px-3 text-right">{isKo ? '인원 조정' : 'Điều phối'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '일일 실인원 입력' : 'Nhập số tổng ngày'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
@@ -390,10 +458,15 @@ export const ManpowerPage: React.FC = () => {
                   const planned = vendor?.manpowerPlanned ?? row.planned;
                   const actual = vendor?.manpowerActual ?? row.actual;
                   const gap = planned - actual;
+                  const rowAllowed =
+                    canUpdateHeadcount &&
+                    (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === row.vendorId);
+                  const draftVal = draftActuals[row.vendorId] ?? String(actual);
+                  const dirty = Number(draftVal) !== actual && draftVal.trim() !== '';
                   return (
                     <tr
                       key={row.vendorId}
-                      onClick={() => setInspectVendor(row.vendorId)}
+                      onClick={() => openVendorModal(row.vendorId)}
                       className="hover:bg-[#FAF7F0] cursor-pointer"
                     >
                       <td className="py-2.5 px-3 font-bold">{row.vendorId}</td>
@@ -412,23 +485,45 @@ export const ManpowerPage: React.FC = () => {
                         {row.seniorityAvgMonths} {isKo ? '개월' : 'tháng'}
                       </td>
                       <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        {currentUser.canEdit && (
-                          <div className="inline-flex items-center gap-1">
+                        {rowAllowed ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              commitDailyTotal(row.vendorId, draftVal);
+                            }}
+                            className="inline-flex items-center gap-1"
+                          >
+                            <input
+                              type="number"
+                              min={0}
+                              max={5000}
+                              aria-label={`Total headcount ${row.vendorId}`}
+                              value={draftVal}
+                              onChange={(e) =>
+                                setDraftActuals((prev) => ({
+                                  ...prev,
+                                  [row.vendorId]: e.target.value,
+                                }))
+                              }
+                              className="w-16 border border-[#D4CCB8] bg-white px-1.5 py-0.5 text-right font-mono-data font-bold"
+                            />
                             <button
-                              type="button"
-                              onClick={() => updateManpowerDept(row.vendorId, actual + 5)}
-                              className="px-2 py-0.5 bg-[#0B192C] text-white text-[11px] font-bold cursor-pointer"
+                              type="submit"
+                              disabled={!dirty}
+                              className={`px-2 py-0.5 text-[11px] font-bold ${
+                                dirty
+                                  ? 'bg-[#0B192C] text-white hover:bg-[#1E3A5F] cursor-pointer'
+                                  : 'bg-[#E2E8F0] text-[#64748B] cursor-not-allowed'
+                              }`}
                             >
-                              +5
+                              {isKo ? '저장' : 'Lưu'}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => updateManpowerDept(row.vendorId, Math.max(0, actual - 5))}
-                              className="px-2 py-0.5 border border-[#D4CCB8] bg-[#FAF7F0] text-[11px] font-bold cursor-pointer"
-                            >
-                              -5
-                            </button>
-                          </div>
+                          </form>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
+                            <Lock className="w-3 h-3" />
+                            {isKo ? 'Manager 전용' : 'Chỉ Mgr / Admin'}
+                          </span>
                         )}
                       </td>
                     </tr>
@@ -488,27 +583,45 @@ export const ManpowerPage: React.FC = () => {
                     Skill {modalDept.skillCoveragePct}%
                   </span>
                 </div>
-                {currentUser.canEdit && (
-                  <div className="flex items-center justify-between border-t border-[#E5DEC9] pt-2">
-                    <span>{isKo ? '실투입 인력 신속 조정:' : 'Điều chỉnh nhanh quân số:'}</span>
-                    <div className="flex gap-1.5">
+                {canUpdateHeadcount &&
+                (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === modalVendor.id) ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      commitDailyTotal(modalVendor.id, modalActual);
+                      setInspectVendor(null);
+                    }}
+                    className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5DEC9] pt-2.5"
+                  >
+                    <span className="font-semibold text-[#14181F]">
+                      {isKo ? '일일 실투입 총원 직접 입력:' : 'Nhập số tổng quân số thực tế/ngày:'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        max={5000}
+                        required
+                        value={modalActual}
+                        onChange={(e) => setModalActual(e.target.value)}
+                        className="w-24 border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1 text-right font-mono-data font-bold"
+                      />
                       <button
-                        type="button"
-                        onClick={() => updateManpowerDept(modalVendor.id, modalVendor.manpowerActual + 5)}
+                        type="submit"
                         className="px-3 py-1 bg-[#0B192C] text-white font-bold cursor-pointer"
                       >
-                        +5
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateManpowerDept(modalVendor.id, Math.max(0, modalVendor.manpowerActual - 5))
-                        }
-                        className="px-3 py-1 border border-[#D4CCB8] bg-[#FAF7F0] font-bold cursor-pointer"
-                      >
-                        -5
+                        {isKo ? '총원 저장' : 'Chốt số tổng'}
                       </button>
                     </div>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-1.5 border-t border-[#E5DEC9] pt-2 text-[#64748B]">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>
+                      {isKo
+                        ? '직접 수정은 Vendor Manager 및 Group Admin 전용입니다.'
+                        : 'Chức năng sửa số tổng được khóa cho Vendor Manager & Group Admin (hoặc nhập qua CSV).'}
+                    </span>
                   </div>
                 )}
               </div>

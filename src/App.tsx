@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import React, { useState } from 'react';
+import { Lock } from 'lucide-react';
 import { PlatformProvider, usePlatform } from './context/PlatformContext';
 import { GlobalNav } from './components/GlobalNav';
 import {
@@ -28,13 +29,132 @@ import { ReportsPage } from './pages/ReportsPage';
 import { WorkflowPage } from './pages/WorkflowPage';
 
 const WorkspaceShell: React.FC = () => {
-  const { activePage, setActivePage, language } = usePlatform();
+  const {
+    activePage,
+    setActivePage,
+    language,
+    setLanguage,
+    authStatus,
+    isAuthenticatedSession,
+    loginWithPassword,
+    users,
+    authError,
+  } = usePlatform();
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
+  const [gateUserId, setGateUserId] = useState('u-admin');
+  const [gatePassword, setGatePassword] = useState('');
+  const [gateBusy, setGateBusy] = useState(false);
   const isKo = language === 'ko';
+
+  if (authStatus.strictLoginGate && !isAuthenticatedSession) {
+    const activeUsers = users.filter((u) => u.active !== false);
+    return (
+      <div className="min-h-screen bg-[#EDE6D6] flex flex-col items-center justify-center p-4">
+        <div className="max-w-md w-full bg-[#FAF7F0] border-2 border-[#14181F] shadow-xl">
+          <div className="bg-[#0B192C] text-white px-5 py-4 flex items-center justify-between">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#94A3B8]">
+                OUTSOURCING OPERATIONS · VENDOR 360°
+              </div>
+              <h1 className="font-serif-editorial text-xl font-bold mt-0.5">
+                {isKo ? '엔터프라이즈 로그인 게이트' : 'CỔNG ĐĂNG NHẬP VENDOR 360°'}
+              </h1>
+            </div>
+            <div className="flex border border-[#334155] text-[11px]">
+              <button
+                type="button"
+                onClick={() => setLanguage('vi')}
+                className={`px-2 py-1 font-bold cursor-pointer ${
+                  language === 'vi' ? 'bg-[#B91C1C] text-white' : 'text-[#CBD5E1]'
+                }`}
+              >
+                VN
+              </button>
+              <button
+                type="button"
+                onClick={() => setLanguage('ko')}
+                className={`px-2 py-1 font-bold cursor-pointer ${
+                  language === 'ko' ? 'bg-[#B91C1C] text-white' : 'text-[#CBD5E1]'
+                }`}
+              >
+                KR
+              </button>
+            </div>
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setGateBusy(true);
+              const ok = await loginWithPassword(gateUserId, gatePassword);
+              setGateBusy(false);
+              if (ok) setGatePassword('');
+            }}
+            className="p-6 space-y-4 text-xs"
+          >
+            <div className="flex items-start gap-2.5 bg-white border border-[#D4CCB8] p-3 text-[#475569]">
+              <Lock className="w-4 h-4 text-[#B91C1C] shrink-0 mt-0.5" />
+              <div>
+                {isKo
+                  ? '관리자가 전사 로그인 게이트를 활성화했습니다. 본인 계정과 비밀번호로 인증하세요.'
+                  : 'Quản trị viên đã bật chế độ Enterprise Login Gate. Vui lòng đăng nhập đúng tài khoản Vendor/Phòng ban để truy cập hệ thống.'}
+              </div>
+            </div>
+            <div>
+              <label className="block font-bold mb-1 text-[#14181F]">
+                {isKo ? '계정 선택 (7개 벤더 · 부서)' : 'Chọn tài khoản (7 Vendor / Phòng ban)'}
+              </label>
+              <select
+                value={gateUserId}
+                onChange={(e) => setGateUserId(e.target.value)}
+                className="w-full border border-[#D4CCB8] bg-white px-3 py-2 font-semibold"
+              >
+                {activeUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.role} — {u.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold mb-1 text-[#14181F]">
+                {isKo ? '비밀번호' : 'Mật khẩu truy cập'}
+              </label>
+              <input
+                type="password"
+                required
+                value={gatePassword}
+                onChange={(e) => setGatePassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full border border-[#D4CCB8] bg-white px-3 py-2"
+              />
+            </div>
+            {authError && (
+              <div className="bg-[#FEE2E2] border border-[#FECACA] text-[#B91C1C] px-3 py-2 font-semibold">
+                {authError}
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={gateBusy}
+              className="w-full py-2.5 bg-[#0B192C] text-white font-bold text-sm hover:bg-[#1E3A5F] cursor-pointer"
+            >
+              {gateBusy
+                ? isKo
+                  ? '인증 중...'
+                  : 'Đang xác thực...'
+                : isKo
+                  ? 'VENDOR 360° 로그인'
+                  : 'ĐĂNG NHẬP HỆ THỐNG'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   const renderPage = () => {
     switch (activePage) {

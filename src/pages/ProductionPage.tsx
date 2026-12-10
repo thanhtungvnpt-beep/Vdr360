@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronRight, Wrench, X } from 'lucide-react';
+import { ChevronRight, Lock, Plus, Truck, Wrench, X } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -21,7 +21,7 @@ import {
   EditorialImage,
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
-import { ProductionLine } from '../types/platform';
+import { CustomerOrderShipment, ProductionLine, VendorId } from '../types/platform';
 import {
   getDateRangeLabel,
   getDateRangeMultiplier,
@@ -33,6 +33,9 @@ export const ProductionPage: React.FC = () => {
     vendors,
     lines,
     issues,
+    shipments,
+    addShipment,
+    updateShipment,
     selectedVendorFilter,
     setSelectedVendorFilter,
     dateRange,
@@ -46,6 +49,7 @@ export const ProductionPage: React.FC = () => {
 
   const PROD_TABS = [
     { id: 'overview', label: isKo ? '개요 (Overview)' : 'Overview' },
+    { id: 'po-otd', label: isKo ? 'PO 출하 및 OTD' : 'Đơn hàng PO & OTD' },
     { id: 'plan', label: isKo ? '생산 계획' : 'Production Plan' },
     { id: 'actual', label: isKo ? '실제 실적' : 'Actual Output' },
     { id: 'lines', label: isKo ? '라인 효율' : 'Line Performance' },
@@ -55,10 +59,39 @@ export const ProductionPage: React.FC = () => {
     { id: 'reports', label: isKo ? '보고서' : 'Reports' },
   ];
 
+  const canUpdateOutput = currentUser.canEdit;
+  const canApproveProd = currentUser.canCreate && currentUser.canEdit;
+  const canEditVendor = (vId: VendorId) =>
+    currentUser.canEdit && (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === vId);
+
   const [subTab, setSubTab] = useState('overview');
   const [drillLineId, setDrillLineId] = useState<string | null>(null);
+  const [editPlanned, setEditPlanned] = useState<number>(0);
   const [editQty, setEditQty] = useState<number>(0);
   const [editStatus, setEditStatus] = useState<ProductionLine['status']>('Running');
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  // Inline drafts for Plan, Actual, and PO shipped qty
+  const [draftPlannedMap, setDraftPlannedMap] = useState<Record<string, string>>({});
+  const [draftActualMap, setDraftActualMap] = useState<Record<string, string>>({});
+  const [draftShippedMap, setDraftShippedMap] = useState<Record<string, string>>({});
+
+  // Create PO form state
+  const [showNewPo, setShowNewPo] = useState(false);
+  const [poNumber, setPoNumber] = useState('PO-2026-9910');
+  const [poCustomer, setPoCustomer] = useState('Samsung Electronics VN');
+  const [poVendorId, setPoVendorId] = useState<VendorId>(
+    currentUser.vendorScope === 'ALL' ? 'KHV' : currentUser.vendorScope
+  );
+  const [poLineCode, setPoLineCode] = useState('KHV-L01');
+  const [poModelName, setPoModelName] = useState('SM-S948 Frame');
+  const [poOrderQty, setPoOrderQty] = useState(40000);
+  const [poDueDate, setPoDueDate] = useState('2026-12-15');
+
+  const notify = (msg: string) => {
+    setSaveNotice(msg);
+    setTimeout(() => setSaveNotice(null), 3500);
+  };
 
   const drillLine = drillLineId ? lines.find((l) => l.id === drillLineId) || null : null;
 
@@ -70,6 +103,17 @@ export const ProductionPage: React.FC = () => {
     selectedVendorFilter === 'ALL'
       ? lines
       : lines.filter((l) => l.vendorId === selectedVendorFilter);
+  const filteredShipments =
+    selectedVendorFilter === 'ALL'
+      ? shipments
+      : shipments.filter((s) => s.vendorId === selectedVendorFilter);
+
+  const avgOtd = Math.round(
+    filteredShipments.reduce((acc, s) => acc + s.otdPct, 0) / Math.max(1, filteredShipments.length)
+  );
+  const delayedPoCount = filteredShipments.filter(
+    (s) => s.status === 'Delayed' || s.status === 'At Risk'
+  ).length;
 
   const rangeMultiplier = getDateRangeMultiplier(dateRange);
   const rangeLabel = getDateRangeLabel(dateRange, isKo);
@@ -86,6 +130,10 @@ export const ProductionPage: React.FC = () => {
     filteredVendors.reduce((a, v) => a + v.healthScore, 0) / Math.max(1, filteredVendors.length)
   );
 
+  // Live overview narrative helpers
+  const topVendorInScope = [...filteredVendors].sort((a, b) => b.oee - a.oee)[0];
+  const stoppedLinesList = filteredLines.filter((l) => l.status === 'Stopped');
+
   const oeeChartData = vendors.map((v) => ({
     vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
     oee: v.oee,
@@ -97,6 +145,7 @@ export const ProductionPage: React.FC = () => {
 
   const openLineDrill = (line: ProductionLine) => {
     setDrillLineId(line.id);
+    setEditPlanned(line.plannedQty);
     setEditQty(line.actualQty);
     setEditStatus(line.status);
   };
@@ -131,6 +180,27 @@ export const ProductionPage: React.FC = () => {
           else setSubTab(t);
         }}
       />
+
+      {/* Governance & Permission Notice */}
+      <div className="bg-[#F2EDE1] border border-[#D4CCB8] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 text-[#14181F]">
+          {!canApproveProd && <Lock className="w-3.5 h-3.5 text-[#B91C1C] shrink-0" />}
+          <span>
+            {canApproveProd
+              ? isKo
+                ? `권한 확인 (${currentUser.role}): 생산 계획(Planned)·실적·라인 재가동 및 PO 출하 완료 승인 가능.`
+                : `Phân quyền (${currentUser.role}): Được điều chỉnh Kế hoạch (Planned), chốt Thực tế, mở lại Line (Running) và duyệt xuất PO (Shipped).`
+              : isKo
+                ? `권한 제한 (${currentUser.role}): 자사 실적 입력 및 정지(Stopped) 보고·출하 수량 입력만 가능하며, 계획 변경·라인 재가동·PO 완료(Shipped)는 관리자 전용입니다.`
+                : `Phân quyền (${currentUser.role}): Chỉ nhập sản lượng thực tế, báo dừng Line & nhập số giao PO trong Vendor; chỉnh Kế hoạch, mở lại Running và chốt Shipped thuộc Manager / Planner.`}
+          </span>
+        </div>
+        {saveNotice && (
+          <span className="font-semibold text-[#15803D] bg-[#DCFCE7] px-2.5 py-0.5">
+            {saveNotice}
+          </span>
+        )}
+      </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <KpiEditorialBox
@@ -167,6 +237,320 @@ export const ProductionPage: React.FC = () => {
         />
       </div>
 
+      {subTab === 'po-otd' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-[#D4CCB8] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Truck className="w-5 h-5 text-[#0B192C] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="font-serif-editorial text-lg font-bold text-[#14181F]">
+                  {isKo
+                    ? `고객사 PO 출하 계획 및 납기 준수율 (OTD ${avgOtd}%)`
+                    : `KẾ HOẠCH GIAO HÀNG PO KHÁCH HÀNG & TỶ LỆ ĐÚNG HẠN (OTD ${avgOtd}%)`}
+                </h2>
+                <p className="text-xs text-[#475569] mt-0.5">
+                  {isKo
+                    ? `총 ${filteredShipments.length}건 PO 중 지연·위험 ${delayedPoCount}건 — 출하 수량은 직접 입력 후 저장하세요.`
+                    : `Theo dõi ${filteredShipments.length} đơn hàng PO (${delayedPoCount} đơn Cảnh báo/Trễ hạn) — nhập trực tiếp số lượng đã giao và bấm Lưu.`}
+                </p>
+              </div>
+            </div>
+            {canApproveProd && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPoVendorId(
+                    currentUser.vendorScope === 'ALL'
+                      ? selectedVendorFilter === 'ALL'
+                        ? 'KHV'
+                        : selectedVendorFilter
+                      : currentUser.vendorScope
+                  );
+                  setShowNewPo((v) => !v);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {isKo ? '신규 PO 납기 등록' : 'Tạo kế hoạch giao PO mới'}
+              </button>
+            )}
+          </div>
+
+          {showNewPo && canApproveProd && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!poNumber.trim()) return;
+                const effectiveVendor =
+                  currentUser.vendorScope === 'ALL' ? poVendorId : currentUser.vendorScope;
+                addShipment({
+                  poNumber: poNumber.trim().toUpperCase(),
+                  customer: poCustomer.trim() || 'Customer',
+                  vendorId: effectiveVendor,
+                  lineCode: poLineCode.trim().toUpperCase() || 'L01',
+                  modelName: poModelName.trim() || 'Model',
+                  orderQty: Math.max(100, poOrderQty),
+                  shippedQty: 0,
+                  dueDate: poDueDate.trim() || '2026-12-15',
+                  status: 'On Track',
+                  otdPct: 95,
+                });
+                setShowNewPo(false);
+                notify(
+                  isKo
+                    ? `PO ${poNumber.trim().toUpperCase()} 등록 완료`
+                    : `Đã tạo kế hoạch giao PO ${poNumber.trim().toUpperCase()} (${effectiveVendor}).`
+                );
+              }}
+              className="bg-white border border-[#14181F] p-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs"
+            >
+              <div>
+                <label className="block font-bold mb-1">PO Number</label>
+                <input
+                  type="text"
+                  required
+                  value={poNumber}
+                  onChange={(e) => setPoNumber(e.target.value)}
+                  className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{isKo ? '고객사' : 'Khách hàng'}</label>
+                <input
+                  type="text"
+                  required
+                  value={poCustomer}
+                  onChange={(e) => setPoCustomer(e.target.value)}
+                  className="w-full border border-[#D4CCB8] px-2 py-1"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Vendor</label>
+                <select
+                  value={poVendorId}
+                  disabled={currentUser.vendorScope !== 'ALL'}
+                  onChange={(e) => setPoVendorId(e.target.value as VendorId)}
+                  className="w-full border border-[#D4CCB8] px-2 py-1 bg-white font-semibold disabled:bg-[#F2EDE1]"
+                >
+                  {vendors.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{isKo ? '생산 라인' : 'Line sản xuất'}</label>
+                <input
+                  type="text"
+                  value={poLineCode}
+                  onChange={(e) => setPoLineCode(e.target.value)}
+                  className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Model</label>
+                <input
+                  type="text"
+                  value={poModelName}
+                  onChange={(e) => setPoModelName(e.target.value)}
+                  className="w-full border border-[#D4CCB8] px-2 py-1"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{isKo ? '주문 수량 (pcs)' : 'Sản lượng PO'}</label>
+                <input
+                  type="number"
+                  min={100}
+                  value={poOrderQty}
+                  onChange={(e) => setPoOrderQty(Number(e.target.value))}
+                  className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{isKo ? '납기일' : 'Hạn giao'}</label>
+                <input
+                  type="date"
+                  value={poDueDate}
+                  onChange={(e) => setPoDueDate(e.target.value)}
+                  className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
+                />
+              </div>
+              <div className="flex items-end justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewPo(false)}
+                  className="px-3 py-1 border border-[#D4CCB8] bg-[#FAF7F0] font-semibold cursor-pointer"
+                >
+                  {isKo ? '취소' : 'Hủy'}
+                </button>
+                <button
+                  type="submit"
+                  className="px-3 py-1 bg-[#B91C1C] text-white font-bold cursor-pointer"
+                >
+                  {isKo ? '저장' : 'Lưu PO'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="bg-white border border-[#D4CCB8]">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                    <th className="py-2 px-3 text-left">PO #</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '고객사 / 모델' : 'Khách hàng / Model'}</th>
+                    <th className="py-2 px-3 text-left">Vendor / Line</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '출하 / 주문량' : 'Đã giao / PO Qty'}</th>
+                    <th className="py-2 px-3 text-right">OTD %</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '납기일' : 'Hạn giao'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                    {canUpdateOutput && (
+                      <th className="py-2 px-3 text-right">{isKo ? '누적 출하 확정' : 'Chốt SL đã giao'}</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5DEC9]">
+                  {filteredShipments.map((po) => {
+                    const linkedLine = lines.find((l) => l.lineCode === po.lineCode);
+                    const pctDone = po.orderQty ? Math.round((po.shippedQty / po.orderQty) * 100) : 0;
+                    const editable = canEditVendor(po.vendorId);
+                    const draftShip = draftShippedMap[po.id] ?? String(po.shippedQty);
+                    const hasShipChange =
+                      draftShippedMap[po.id] !== undefined &&
+                      Number(draftShippedMap[po.id]) !== po.shippedQty;
+
+                    return (
+                      <tr key={po.id} className="hover:bg-[#FAF7F0]">
+                        <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">
+                          {po.poNumber}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-bold text-[#14181F]">{po.customer}</div>
+                          <div className="text-[11px] text-[#64748B]">{po.modelName}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-bold">{po.vendorId}</div>
+                          <div className="text-[11px] font-mono-data flex items-center gap-1.5">
+                            <span>{po.lineCode}</span>
+                            {linkedLine?.status === 'Stopped' && (
+                              <span className="bg-[#FEE2E2] text-[#B91C1C] px-1 text-[10px] font-bold">
+                                LINE STOPPED
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono-data">
+                          <div className="font-bold">
+                            {po.shippedQty.toLocaleString()} / {po.orderQty.toLocaleString()}
+                          </div>
+                          <div className="text-[10px] text-[#64748B]">{pctDone}%</div>
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right font-mono-data font-bold ${
+                            po.otdPct < 80
+                              ? 'text-[#B91C1C]'
+                              : po.otdPct < 93
+                                ? 'text-[#B45309]'
+                                : 'text-[#15803D]'
+                          }`}
+                        >
+                          {po.otdPct}%
+                        </td>
+                        <td className="py-2.5 px-3 font-mono-data">{po.dueDate}</td>
+                        <td className="py-2.5 px-3">
+                          <select
+                            aria-label={`PO Status ${po.poNumber}`}
+                            disabled={!editable}
+                            value={po.status}
+                            onChange={(e) =>
+                              updateShipment(po.id, {
+                                status: e.target.value as CustomerOrderShipment['status'],
+                              })
+                            }
+                            className={`border border-[#D4CCB8] px-2 py-0.5 text-[11px] font-bold disabled:opacity-60 ${
+                              po.status === 'Delayed'
+                                ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                                : po.status === 'At Risk'
+                                  ? 'bg-[#FEF3C7] text-[#B45309]'
+                                  : po.status === 'Shipped'
+                                    ? 'bg-[#DCFCE7] text-[#15803D]'
+                                    : 'bg-white text-[#0B192C]'
+                            }`}
+                          >
+                            <option value="On Track">On Track</option>
+                            <option value="At Risk">At Risk</option>
+                            <option value="Delayed">Delayed</option>
+                            <option value="Shipped" disabled={!canApproveProd}>
+                              Shipped
+                            </option>
+                          </select>
+                        </td>
+                        {canUpdateOutput && (
+                          <td className="py-2.5 px-3 text-right">
+                            {editable ? (
+                              <div className="inline-flex items-center gap-1 justify-end">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={po.orderQty}
+                                  aria-label={`Shipped qty for ${po.poNumber}`}
+                                  value={draftShip}
+                                  onChange={(e) =>
+                                    setDraftShippedMap((prev) => ({
+                                      ...prev,
+                                      [po.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-20 border border-[#D4CCB8] bg-white px-1.5 py-0.5 text-right font-mono-data font-bold"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={!hasShipChange}
+                                  onClick={() => {
+                                    const parsed = Math.max(
+                                      0,
+                                      Math.min(po.orderQty, Math.round(Number(draftShip)))
+                                    );
+                                    if (Number.isNaN(parsed)) return;
+                                    const shouldMarkShipped =
+                                      canApproveProd && parsed >= po.orderQty && po.status !== 'Delayed';
+                                    updateShipment(po.id, {
+                                      shippedQty: parsed,
+                                      status: shouldMarkShipped ? 'Shipped' : po.status,
+                                    });
+                                    setDraftShippedMap((prev) => {
+                                      const next = { ...prev };
+                                      delete next[po.id];
+                                      return next;
+                                    });
+                                    notify(
+                                      isKo
+                                        ? `${po.poNumber} 누적 출하 ${parsed.toLocaleString()} pcs 저장`
+                                        : `Đã chốt số giao ${po.poNumber}: ${parsed.toLocaleString()} pcs.`
+                                    );
+                                  }}
+                                  className="px-2 py-0.5 bg-[#0B192C] text-white text-[11px] font-bold disabled:opacity-40 cursor-pointer"
+                                >
+                                  {isKo ? '저장' : 'Lưu'}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-[#64748B]">—</span>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {subTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left Featured Story + Line Status */}
@@ -177,23 +561,29 @@ export const ProductionPage: React.FC = () => {
               </span>
               <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
                 {isKo
-                  ? `그룹 생산량 계획 대비 ${achievementPct}% 달성, ${testLinesCount}개 라인 신모델 테스트 진행 중`
-                  : `Sản xuất Group đạt ${achievementPct}% kế hoạch, ${testLinesCount} Line đang Test Model mới`}
+                  ? `${selectedVendorFilter === 'ALL' ? '그룹' : selectedVendorFilter} 생산량 계획 대비 ${achievementPct}% 달성, ${testLinesCount}개 라인 테스트 진행 중`
+                  : `Sản xuất ${selectedVendorFilter === 'ALL' ? 'Group' : selectedVendorFilter} đạt ${achievementPct}% kế hoạch, ${testLinesCount} Line đang Test Model mới`}
               </h2>
               <EditorialImage
                 src={IMAGE_ASSETS.heroSmt}
                 alt={isKo ? '자동화 SMT 제조 라인' : 'Dây chuyền sản xuất SMT tự động tại nhà máy'}
                 caption={
                   isKo
-                    ? '벤더 전체 주간 생산 실적 1,032,000 / 1,200,000 pcs 기록 (DEMO DATA)'
-                    : 'Hoạt động sản xuất tại các Vendor đạt 1,032,000 / 1,200,000 sản phẩm (DEMO DATA)'
+                    ? `${rangeLabel} 누적 실적 ${actualTotal.toLocaleString()} / ${plannedTotal.toLocaleString()} pcs`
+                    : `Sản lượng thực tế ${rangeLabel}: ${actualTotal.toLocaleString()} / ${plannedTotal.toLocaleString()} pcs`
                 }
                 className="w-full h-44 object-cover"
               />
               <p className="text-xs text-[#475569] leading-relaxed">
-                {isKo
-                  ? 'DREAM TECH(OEE 95%)와 KHV(OEE 92%)가 안정적인 출하 페이스를 유지하고 있으며, KTECH의 KTC-L03 라인은 CNC-KTC-014 베어링 수리를 위해 일시 정지 중입니다.'
-                  : 'DREAM TECH (95% OEE) và KHV (92% OEE) giữ vững nhịp xuất hàng. Line KTC-L03 tại KTECH tạm dừng phục vụ sửa chữa vòng bi máy CNC-KTC-014.'}
+                {topVendorInScope
+                  ? stoppedLinesList.length > 0
+                    ? isKo
+                      ? `${topVendorInScope.id}(OEE ${topVendorInScope.oee}%)가 범위 내 최고 효율을 기록 중이며, ${stoppedLinesList.map((l) => `${l.lineCode}(${l.vendorId})`).join(', ')} 라인은 정지 상태로 복구 대기 중입니다.`
+                      : `${topVendorInScope.id} (${topVendorInScope.oee}% OEE) dẫn đầu hiệu suất trong phạm vi lọc. Hiện có ${stoppedLinesList.length} chuyền đang dừng: ${stoppedLinesList.map((l) => `${l.lineCode} (${l.vendorId})`).join(', ')}.`
+                    : isKo
+                      ? `${topVendorInScope.id}(OEE ${topVendorInScope.oee}%)가 안정적인 페이스를 유지 중이며 범위 내 정지된 라인이 없습니다.`
+                      : `${topVendorInScope.id} (${topVendorInScope.oee}% OEE) giữ nhịp xuất hàng ổn định; không có dây chuyền nào đang dừng trong phạm vi lọc.`
+                  : ''}
               </p>
             </div>
 
@@ -256,9 +646,12 @@ export const ProductionPage: React.FC = () => {
               <div className="px-4 py-2.5 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
                 <h3 className="font-serif-editorial text-base font-bold">
                   {isKo
-                    ? '벤더별 생산량 및 OEE (클릭 시 라인별 상세 조회)'
-                    : 'Sản lượng & OEE theo Vendor (Nhấp để xem từng Line)'}
+                    ? `벤더별 생산량 및 OEE (${rangeLabel})`
+                    : `Sản lượng & OEE theo Vendor (${rangeLabel})`}
                 </h3>
+                <span className="text-[11px] text-[#64748B]">
+                  {isKo ? '클릭 시 라인별 조회' : 'Nhấp để xem từng Line'}
+                </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
@@ -274,7 +667,9 @@ export const ProductionPage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-[#E5DEC9]">
                     {filteredVendors.map((v) => {
-                      const pct = Math.round((v.actualOutput / v.plannedOutput) * 100);
+                      const periodPlanned = v.plannedOutput * rangeMultiplier;
+                      const periodActual = v.actualOutput * rangeMultiplier;
+                      const pct = periodPlanned ? Math.round((periodActual / periodPlanned) * 100) : 0;
                       return (
                         <tr
                           key={v.id}
@@ -286,10 +681,10 @@ export const ProductionPage: React.FC = () => {
                         >
                           <td className="py-2.5 px-3 font-bold">{v.id}</td>
                           <td className="py-2.5 px-3 text-right font-mono-data">
-                            {v.plannedOutput.toLocaleString()}
+                            {periodPlanned.toLocaleString()}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono-data font-semibold">
-                            {v.actualOutput.toLocaleString()}
+                            {periodActual.toLocaleString()}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono-data">{pct}%</td>
                           <td
@@ -456,8 +851,242 @@ export const ProductionPage: React.FC = () => {
         </div>
       )}
 
+      {/* DEDICATED PRODUCTION PLAN TAB (Adjust Planned Qty — Planner/Manager/Admin only) */}
+      {subTab === 'plan' && (
+        <div className="bg-white border border-[#D4CCB8]">
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif-editorial text-base font-bold">
+                {isKo
+                  ? '라인별 생산 계획(Planned Qty) 조정'
+                  : 'Điều chỉnh Kế hoạch Sản lượng theo Line (Planned Qty)'}
+              </h3>
+              <p className="text-[11px] text-[#475569]">
+                {canApproveProd
+                  ? isKo
+                    ? '목표 생산량 변경 시 해당 라인의 OEE 목표 달성률이 즉시 재계산됩니다.'
+                    : 'Chỉ Production Planner / Vendor Manager / Admin được chỉnh sửa Kế hoạch (Planned Qty).'
+                  : isKo
+                    ? '현재 계정은 계획 조회 전용입니다 (Planner / Manager 이상 수정 가능).'
+                    : 'Tài khoản hiện tại chỉ xem Kế hoạch (cần quyền Planner / Manager / Admin để sửa).'}
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                  <th className="py-2 px-3 text-left">{isKo ? '라인 코드' : 'Line Code'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더 / 모델' : 'Vendor / Model'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '계획 수량 (수정)' : 'Kế hoạch (Chỉnh)'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '실적' : 'Thực tế'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '달성률' : 'Đạt %'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5DEC9]">
+                {filteredLines.map((line) => {
+                  const canEditThisPlan = canApproveProd && canEditVendor(line.vendorId);
+                  const draftPlan = draftPlannedMap[line.id] ?? String(line.plannedQty);
+                  const hasChange =
+                    draftPlannedMap[line.id] !== undefined &&
+                    Number(draftPlannedMap[line.id]) !== line.plannedQty;
+                  const pct = line.plannedQty
+                    ? Math.round((line.actualQty / line.plannedQty) * 100)
+                    : 0;
+                  return (
+                    <tr key={line.id} className="hover:bg-[#FAF7F0]">
+                      <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">
+                        {line.lineCode}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="font-bold">{line.vendorId}</span> · {line.modelName}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {canEditThisPlan ? (
+                          <div className="inline-flex items-center gap-1 justify-end">
+                            <input
+                              type="number"
+                              min={100}
+                              max={500000}
+                              aria-label={`Planned qty for ${line.lineCode}`}
+                              value={draftPlan}
+                              onChange={(e) =>
+                                setDraftPlannedMap((prev) => ({
+                                  ...prev,
+                                  [line.id]: e.target.value,
+                                }))
+                              }
+                              className="w-24 border border-[#D4CCB8] bg-white px-1.5 py-0.5 text-right font-mono-data font-bold"
+                            />
+                            {hasChange && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextPlan = Math.max(100, Math.round(Number(draftPlan)));
+                                  if (Number.isNaN(nextPlan)) return;
+                                  updateLineOutput(line.id, line.actualQty, line.status, nextPlan);
+                                  setDraftPlannedMap((prev) => {
+                                    const next = { ...prev };
+                                    delete next[line.id];
+                                    return next;
+                                  });
+                                  notify(
+                                    isKo
+                                      ? `${line.lineCode} 계획 수량 ${nextPlan.toLocaleString()} pcs 저장`
+                                      : `Đã cập nhật Kế hoạch ${line.lineCode}: ${nextPlan.toLocaleString()} pcs.`
+                                  );
+                                }}
+                                className="px-2 py-0.5 bg-[#0B192C] text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                {isKo ? '저장' : 'Lưu KH'}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="font-mono-data">{line.plannedQty.toLocaleString()}</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">
+                        {line.actualQty.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data font-bold">{pct}%</td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            line.status === 'Running'
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : line.status === 'Stopped'
+                                ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                                : 'bg-[#FEF3C7] text-[#B45309]'
+                          }`}
+                        >
+                          {trLineStatus(line.status)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* DEDICATED ACTUAL OUTPUT TAB (Direct daily actual input for Clerk & Manager) */}
+      {subTab === 'actual' && (
+        <div className="bg-white border border-[#D4CCB8]">
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif-editorial text-base font-bold">
+                {isKo
+                  ? '라인별 실제 생산량(Actual Output) 직접 입력'
+                  : 'Nhập trực tiếp Sản lượng Thực tế theo Line (Actual Output)'}
+              </h3>
+              <p className="text-[11px] text-[#475569]">
+                {isKo
+                  ? '저장 시 라인 OEE 및 일일 생산 일지(08 Dec)가 자동 동기화됩니다.'
+                  : 'Khi bấm Lưu SL, hệ thống tự động tính lại OEE và đồng bộ dòng ngày hiện tại trong Nhật ký sản lượng.'}
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                  <th className="py-2 px-3 text-left">{isKo ? '라인 코드' : 'Line Code'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더 / 모델' : 'Vendor / Model'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '계획' : 'Kế hoạch'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '실적 입력' : 'Thực tế (Nhập trực tiếp)'}</th>
+                  <th className="py-2 px-3 text-right">OEE %</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '일지' : 'Chi tiết'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5DEC9]">
+                {filteredLines.map((line) => {
+                  const editable = canEditVendor(line.vendorId);
+                  const draftAct = draftActualMap[line.id] ?? String(line.actualQty);
+                  const hasChange =
+                    draftActualMap[line.id] !== undefined &&
+                    Number(draftActualMap[line.id]) !== line.actualQty;
+                  return (
+                    <tr key={line.id} className="hover:bg-[#FAF7F0]">
+                      <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">
+                        {line.lineCode}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="font-bold">{line.vendorId}</span> · {line.modelName}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">
+                        {line.plannedQty.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {editable ? (
+                          <div className="inline-flex items-center gap-1 justify-end">
+                            <input
+                              type="number"
+                              min={0}
+                              max={500000}
+                              aria-label={`Actual qty for ${line.lineCode}`}
+                              value={draftAct}
+                              onChange={(e) =>
+                                setDraftActualMap((prev) => ({
+                                  ...prev,
+                                  [line.id]: e.target.value,
+                                }))
+                              }
+                              className="w-24 border border-[#D4CCB8] bg-white px-1.5 py-0.5 text-right font-mono-data font-bold"
+                            />
+                            <button
+                              type="button"
+                              disabled={!hasChange}
+                              onClick={() => {
+                                const nextAct = Math.max(0, Math.round(Number(draftAct)));
+                                if (Number.isNaN(nextAct)) return;
+                                updateLineOutput(line.id, nextAct, line.status);
+                                setDraftActualMap((prev) => {
+                                  const next = { ...prev };
+                                  delete next[line.id];
+                                  return next;
+                                });
+                                notify(
+                                  isKo
+                                    ? `${line.lineCode} 실적 ${nextAct.toLocaleString()} pcs 저장 완료`
+                                    : `Đã chốt sản lượng thực tế ${line.lineCode}: ${nextAct.toLocaleString()} pcs.`
+                                );
+                              }}
+                              className="px-2 py-0.5 bg-[#0B192C] text-white text-[11px] font-bold disabled:opacity-40 cursor-pointer"
+                            >
+                              {isKo ? '저장' : 'Lưu SL'}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="font-mono-data font-semibold">
+                            {line.actualQty.toLocaleString()}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data font-bold">{line.oee}%</td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openLineDrill(line)}
+                          className="text-[#0B192C] hover:underline font-semibold cursor-pointer"
+                        >
+                          {isKo ? '상세' : 'Xem'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* LINE PERFORMANCE & TEST RUN DRILL-DOWN */}
-      {(subTab === 'lines' || subTab === 'test-run' || subTab === 'plan' || subTab === 'actual') && (
+      {(subTab === 'lines' || subTab === 'test-run') && (
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
             <div>
@@ -651,11 +1280,11 @@ export const ProductionPage: React.FC = () => {
                 </table>
               </div>
 
-              {currentUser.canEdit && (
-                <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+              {canEditVendor(drillLine.vendorId) && (
+                <div className="bg-white border border-[#D4CCB8] p-3 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <div className="font-bold uppercase text-[#475569]">
-                      {isKo ? '생산량 및 라인 상태 업데이트' : 'Cập nhật sản lượng & trạng thái Line'}
+                      {isKo ? '생산량 및 라인 상태 업데이트' : 'Cập nhật Kế hoạch, Sản lượng & Trạng thái Line'}
                     </div>
                     <button
                       type="button"
@@ -670,13 +1299,27 @@ export const ProductionPage: React.FC = () => {
                       {isKo ? `${drillLine.vendorId} 설비 확인` : `Kiểm tra máy ${drillLine.vendorId}`}
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block mb-1 font-semibold">
+                        {isKo ? '계획 (Planned)' : 'Kế hoạch (Planned)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={100}
+                        disabled={!canApproveProd}
+                        value={editPlanned}
+                        onChange={(e) => setEditPlanned(Number(e.target.value))}
+                        className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data disabled:bg-[#F2EDE1]"
+                      />
+                    </div>
                     <div>
                       <label className="block mb-1 font-semibold">
                         {isKo ? '실제 생산량' : 'Sản lượng thực tế'}
                       </label>
                       <input
                         type="number"
+                        min={0}
                         value={editQty}
                         onChange={(e) => setEditQty(Number(e.target.value))}
                         className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
@@ -689,18 +1332,41 @@ export const ProductionPage: React.FC = () => {
                         onChange={(e) => setEditStatus(e.target.value as ProductionLine['status'])}
                         className="w-full border border-[#D4CCB8] px-2 py-1"
                       >
-                        <option value="Running">{isKo ? '가동 중 (Running)' : 'Running'}</option>
+                        <option
+                          value="Running"
+                          disabled={!canApproveProd && drillLine.status !== 'Running'}
+                        >
+                          {isKo ? '가동 중 (Running)' : 'Running'}
+                        </option>
                         <option value="Test / Setup">{isKo ? '테스트/셋업 (Test / Setup)' : 'Test / Setup'}</option>
                         <option value="Stopped">{isKo ? '정지 (Stopped)' : 'Stopped'}</option>
                       </select>
                     </div>
                   </div>
+                  {!canApproveProd && drillLine.status !== 'Running' && (
+                    <div className="text-[11px] text-[#B45309] flex items-center gap-1">
+                      <Lock className="w-3 h-3" />
+                      {isKo
+                        ? '정지/테스트 라인을 가동(Running)으로 재전환하려면 Vendor Manager 또는 Planner 승인이 필요합니다.'
+                        : 'Để chuyển Line đang Dừng/Test sang Running cần Vendor Manager hoặc Production Planner xác nhận.'}
+                    </div>
+                  )}
                   <div className="flex justify-end pt-1">
                     <button
                       type="button"
                       onClick={() => {
-                        updateLineOutput(drillLine.id, editQty, editStatus);
+                        updateLineOutput(
+                          drillLine.id,
+                          editQty,
+                          editStatus,
+                          canApproveProd ? editPlanned : undefined
+                        );
                         setDrillLineId(null);
+                        notify(
+                          isKo
+                            ? `${drillLine.lineCode} 업데이트 완료`
+                            : `Đã lưu cập nhật Line ${drillLine.lineCode}.`
+                        );
                       }}
                       className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
                     >
