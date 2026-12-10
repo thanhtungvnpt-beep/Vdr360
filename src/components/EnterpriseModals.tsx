@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { readSheet } from 'read-excel-file/browser';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -6,6 +7,7 @@ import {
   ChevronRight,
   Download,
   FileSpreadsheet,
+  Lock,
   Pause,
   Play,
   Tv,
@@ -29,6 +31,36 @@ const CSV_SAMPLES: Record<CsvImportDataset, { filename: string; headers: string[
       'KHV-L01,34100,Running',
     ].join('\n'),
   },
+  eqm: {
+    filename: 'etms_equipment_template.csv',
+    headers: ['machineCode', 'status', 'availabilityPct'],
+    sample: [
+      'machineCode,status,availabilityPct',
+      'CNC-KTC-014,Running,93',
+      'AOI-HST-003,Running,96',
+      'CNC-DAL-005,Maintenance,88',
+    ].join('\n'),
+  },
+  quality: {
+    filename: 'gmes_quality_ncr_template.csv',
+    headers: ['id', 'status', 'defectQty'],
+    sample: [
+      'id,status,defectQty',
+      'NCR-408,Verified,1420',
+      'NCR-409,Closed,680',
+      'NCR-410,Investigating,210',
+    ].join('\n'),
+  },
+  manpower: {
+    filename: 'voms_manpower_template.csv',
+    headers: ['vendorId', 'actual'],
+    sample: [
+      'vendorId,actual',
+      'DAAL,412',
+      'KTECH,246',
+      'KHV,320',
+    ].join('\n'),
+  },
   materials: {
     filename: 'voms_materials_template.csv',
     headers: ['materialCode', 'availableQty'],
@@ -39,14 +71,14 @@ const CSV_SAMPLES: Record<CsvImportDataset, { filename: string; headers: string[
       'MAT-CAP-0402,30000',
     ].join('\n'),
   },
-  manpower: {
-    filename: 'voms_manpower_template.csv',
-    headers: ['vendorId', 'actual'],
+  'new-model': {
+    filename: 'pmp_new_model_template.csv',
+    headers: ['projectCode', 'stageIndex', 'progressPct', 'status'],
     sample: [
-      'vendorId,actual',
-      'DAAL,282',
-      'KTECH,246',
-      'KHV,320',
+      'projectCode,stageIndex,progressPct,status',
+      'NM-2026-ON3,2,85,On Track',
+      'NM-2026-ON3,3,70,On Track',
+      'NM-2026-BAT3,1,90,On Track',
     ].join('\n'),
   },
 };
@@ -66,7 +98,12 @@ function parseCsvRows(rawText: string): { headers: string[]; rows: Record<string
     for (let i = 0; i < line.length; i += 1) {
       const ch = line[i];
       if (ch === '"') {
-        inQuotes = !inQuotes;
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
       } else if (ch === ',' && !inQuotes) {
         out.push(cur.trim());
         cur = '';
@@ -90,21 +127,35 @@ function parseCsvRows(rawText: string): { headers: string[]; rows: Record<string
   return { headers, rows };
 }
 
+function escapeCsvCell(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  const str = val instanceof Date ? val.toISOString().slice(0, 10) : String(val);
+  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
 export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = ({
   open,
   onClose,
 }) => {
-  const { applyCsvImport, language } = usePlatform();
+  const { applyCsvImport, currentUser, isVendorLocked, language } = usePlatform();
   const isKo = language === 'ko';
 
   const [dataset, setDataset] = useState<CsvImportDataset>('lines');
   const [csvText, setCsvText] = useState<string>(CSV_SAMPLES.lines.sample);
   const [resultCount, setResultCount] = useState<number | null>(null);
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   useEffect(() => {
     if (open) {
       setCsvText(CSV_SAMPLES[dataset].sample);
       setResultCount(null);
+      setUploadedFileName(null);
+      setParseError(null);
     }
   }, [dataset, open]);
 
@@ -125,17 +176,72 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
     URL.revokeObjectURL(url);
   };
 
+  const processFile = async (file: File) => {
+    setParseError(null);
+    setResultCount(null);
+    const lower = file.name.toLowerCase();
+
+    if (lower.endsWith('.xlsx')) {
+      try {
+        const sheetRows = await readSheet(file);
+        const nonEmpty = sheetRows.filter((row) =>
+          row.some((cell) => cell !== null && cell !== undefined && String(cell).trim() !== '')
+        );
+        if (nonEmpty.length < 2) {
+          setParseError(
+            isKo
+              ? '엑셀 시트에 최소 헤더 1행과 데이터 1행이 필요합니다.'
+              : 'File Excel .xlsx cần tối thiểu 1 dòng tiêu đề và 1 dòng dữ liệu.'
+          );
+          return;
+        }
+        const converted = nonEmpty.map((row) => row.map(escapeCsvCell).join(',')).join('\n');
+        setCsvText(converted);
+        setUploadedFileName(file.name);
+      } catch {
+        setParseError(
+          isKo
+            ? '엑셀(.xlsx) 파일을 읽을 수 없습니다. 첫 번째 시트 형식을 확인하세요.'
+            : 'Không thể đọc tệp Excel (.xlsx). Vui lòng kiểm tra định dạng bảng ở Sheet đầu tiên.'
+        );
+      }
+      return;
+    }
+
+    if (lower.endsWith('.csv') || lower.endsWith('.txt')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setCsvText(reader.result);
+          setUploadedFileName(file.name);
+        }
+      };
+      reader.readAsText(file);
+      return;
+    }
+
+    setParseError(
+      isKo
+        ? '지원되는 형식: .xlsx, .csv, .txt'
+        : 'Định dạng hỗ trợ: Excel (.xlsx), .csv hoặc .txt'
+    );
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCsvText(reader.result);
-        setResultCount(null);
-      }
-    };
-    reader.readAsText(file);
+    if (file) {
+      void processFile(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void processFile(file);
+    }
   };
 
   const handleApply = () => {
@@ -144,13 +250,46 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
     setResultCount(count);
   };
 
+  const datasetOptions: { id: CsvImportDataset; title: string; cols: string }[] = [
+    {
+      id: 'lines',
+      title: isKo ? '1. 생산 라인 (Lines)' : '1. Sản lượng Line',
+      cols: 'lineCode, actualQty, status',
+    },
+    {
+      id: 'eqm',
+      title: isKo ? '2. 설비 가동 (EQM)' : '2. Thiết bị (EQM)',
+      cols: 'machineCode, status, availabilityPct',
+    },
+    {
+      id: 'quality',
+      title: isKo ? '3. 품질 NCR (Quality)' : '3. Phiếu NCR (Quality)',
+      cols: 'id, status, defectQty',
+    },
+    {
+      id: 'manpower',
+      title: isKo ? '4. 현장 인력 (Manpower)' : '4. Nhân lực (Manpower)',
+      cols: 'vendorId, actual',
+    },
+    {
+      id: 'materials',
+      title: isKo ? '5. 자재 창고 (Material)' : '5. Vật tư (Material)',
+      cols: 'materialCode, availableQty',
+    },
+    {
+      id: 'new-model',
+      title: isKo ? '6. 신모델 공정 (New Model)' : '6. Model mới (6 Gates)',
+      cols: 'projectCode, stageIndex, progressPct, status',
+    },
+  ];
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-3 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl flex flex-col"
+        className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="bg-[#0B192C] text-white px-5 py-3.5 flex items-center justify-between sticky top-0 z-10">
@@ -158,10 +297,12 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
             <FileSpreadsheet className="w-4 h-4 text-[#FDE68A]" />
             <div>
               <div className="text-[10px] uppercase tracking-widest text-[#94A3B8]">
-                VOMS PRO / ETMS PRO / GMES · BULK DATA IMPORTER
+                VOMS PRO / ETMS PRO / GMES · 6-PILLAR EXCEL (.XLSX) & CSV IMPORTER
               </div>
               <h3 className="font-serif-editorial text-base font-bold">
-                {isKo ? 'CSV 대량 데이터 가져오기 및 실시간 KPI 반영' : 'Nhập dữ liệu CSV hàng loạt & Tự động tính lại KPI'}
+                {isKo
+                  ? '6개 부문 Excel(.xlsx) / CSV 일괄 가져오기 및 실시간 KPI 반영'
+                  : 'Nhập dữ liệu Excel (.xlsx) & CSV cho 6 bộ phận · Tự động tính KPI'}
               </h3>
             </div>
           </div>
@@ -171,50 +312,60 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
         </div>
 
         <div className="p-5 space-y-4 text-xs">
-          {/* Dataset Selector */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {(
-              [
-                {
-                  id: 'lines' as const,
-                  title: isKo ? '생산 라인 실적 (Lines)' : 'Sản lượng Dây chuyền (Lines)',
-                  cols: 'lineCode, actualQty, status',
-                },
-                {
-                  id: 'materials' as const,
-                  title: isKo ? '자재 가용 수량 (Materials)' : 'Tồn kho Vật tư (Materials)',
-                  cols: 'materialCode, availableQty',
-                },
-                {
-                  id: 'manpower' as const,
-                  title: isKo ? '벤더별 출근 인력 (Manpower)' : 'Nhân lực hiện diện (Manpower)',
-                  cols: 'vendorId, actual',
-                },
-              ]
-            ).map((opt) => (
+          {isVendorLocked && (
+            <div className="bg-[#FEF3C7] border border-[#D97706] px-3 py-2 text-[#92400E] flex items-center gap-2">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isKo
+                  ? `RBAC 제한: 현재 계정(${currentUser.vendorScope}) 소속 데이터 행만 반영되며 타 벤더 행은 자동 무시됩니다.`
+                  : `Giới hạn RBAC: Tài khoản đang khóa vào ${currentUser.vendorScope} — các dòng thuộc Vendor khác sẽ tự động bỏ qua.`}
+              </span>
+            </div>
+          )}
+
+          {/* 6-Department Dataset Selector */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {datasetOptions.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setDataset(opt.id)}
-                className={`p-3 border text-left transition-colors cursor-pointer ${
+                className={`p-2.5 border text-left transition-colors cursor-pointer ${
                   dataset === opt.id
                     ? 'bg-[#0B192C] text-white border-[#0B192C]'
                     : 'bg-white text-[#14181F] border-[#D4CCB8] hover:border-[#0B192C]'
                 }`}
               >
                 <div className="font-bold">{opt.title}</div>
-                <div className="text-[10px] font-mono-data opacity-80 mt-0.5">{opt.cols}</div>
+                <div className="text-[10px] font-mono-data opacity-80 mt-0.5 truncate">{opt.cols}</div>
               </button>
             ))}
           </div>
 
-          {/* Upload & Template Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F2EDE1] border border-[#D4CCB8] p-3">
+          {/* Drag-and-Drop + File Upload & Template Controls */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={`border-2 border-dashed p-3.5 transition-colors flex flex-wrap items-center justify-between gap-3 ${
+              isDragging
+                ? 'border-[#0B192C] bg-[#E2E8F0]'
+                : 'border-[#D4CCB8] bg-[#F2EDE1]'
+            }`}
+          >
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#0B192C] text-[#0B192C] font-bold hover:bg-[#FAF7F0] cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white font-bold hover:bg-[#1E3A5F] cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
-                <span>{isKo ? 'CSV 파일 선택' : 'Chọn tệp .CSV từ máy'}</span>
-                <input type="file" accept=".csv,.txt" onChange={handleFileUpload} className="hidden" />
+                <span>{isKo ? 'Excel(.xlsx) / CSV 선택' : 'Chọn tệp .XLSX hoặc .CSV'}</span>
+                <input
+                  type="file"
+                  accept=".xlsx,.csv,.txt"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
               </label>
               <button
                 type="button"
@@ -222,13 +373,22 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#D4CCB8] hover:border-[#0B192C] font-semibold text-[#14181F] cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>{isKo ? '템플릿 다운로드' : 'Tải mẫu CSV chuẩn'}</span>
+                <span>{isKo ? 'CSV 템플릿 다운로드' : 'Tải mẫu CSV chuẩn'}</span>
               </button>
+              <span className="text-[11px] text-[#475569]">
+                {uploadedFileName
+                  ? `${isKo ? '불러온 파일:' : 'Đã tải:'} ${uploadedFileName}`
+                  : isKo
+                    ? '또는 여기에 .xlsx / .csv 파일을 끌어다 놓으세요'
+                    : 'Hoặc kéo thả tệp .xlsx / .csv trực tiếp vào khung này'}
+              </span>
             </div>
             <button
               type="button"
               onClick={() => {
                 setCsvText(CSV_SAMPLES[dataset].sample);
+                setUploadedFileName(null);
+                setParseError(null);
                 setResultCount(null);
               }}
               className="text-[11px] font-semibold text-[#0B192C] underline cursor-pointer"
@@ -237,10 +397,18 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
             </button>
           </div>
 
-          {/* CSV Editor */}
+          {parseError && (
+            <div className="bg-[#FEE2E2] border border-[#FCA5A5] text-[#B91C1C] px-3 py-2 font-semibold">
+              {parseError}
+            </div>
+          )}
+
+          {/* CSV / Converted Excel Editor */}
           <div>
             <label className="block font-bold mb-1 text-[#334155]">
-              {isKo ? 'CSV 내용 붙여넣기 또는 편집' : 'Dán trực tiếp nội dung CSV (hoặc sửa trước khi áp dụng)'}
+              {isKo
+                ? 'CSV / Excel 변환 내용 확인 및 편집'
+                : 'Nội dung dữ liệu (tự chuyển từ Excel .xlsx hoặc dán CSV trực tiếp)'}
             </label>
             <textarea
               rows={5}
@@ -261,12 +429,14 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
                 {isKo ? '행' : 'dòng'})
               </span>
               <span className="text-[11px] font-mono-data text-[#64748B]">
-                {isKo ? '적용 시 벤더 Health Score 자동 재계산' : 'Áp dụng sẽ tự động tính lại Health Score & OEE'}
+                {isKo ? '적용 시 벤더 Health Score 자동 재계산' : 'Áp dụng sẽ tự động tính lại Health Score & đẩy SSE'}
               </span>
             </div>
             {parsed.rows.length === 0 ? (
               <div className="p-4 text-[#B91C1C]">
-                {isKo ? '유효한 CSV 행이 없습니다.' : 'Chưa phát hiện dòng dữ liệu CSV hợp lệ (cần tối thiểu 1 dòng tiêu đề + 1 dòng dữ liệu).'}
+                {isKo
+                  ? '유효한 데이터 행이 없습니다.'
+                  : 'Chưa phát hiện dòng dữ liệu hợp lệ (cần tối thiểu 1 dòng tiêu đề + 1 dòng dữ liệu).'}
               </div>
             ) : (
               <div className="overflow-x-auto max-h-40">
@@ -302,7 +472,7 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
               <span>
                 {isKo
                   ? `${resultCount}건의 운영 데이터가 반영되었으며, 7개 벤더 Health Score가 실시간 재계산되었습니다.`
-                  : `Đã đồng bộ thành công ${resultCount} bản ghi từ CSV và cập nhật lại Health Score / KPI toàn hệ thống!`}
+                  : `Đã đồng bộ thành công ${resultCount} bản ghi (${dataset}) và cập nhật lại Health Score / KPI toàn hệ thống!`}
               </span>
             </div>
           )}

@@ -32,6 +32,7 @@ export const AiAdvisorPage: React.FC = () => {
     addAiInsight,
     currentUser,
     language,
+    getAuthHeaders,
   } = usePlatform();
 
   const isKo = language === 'ko';
@@ -116,7 +117,7 @@ export const AiAdvisorPage: React.FC = () => {
 
       const res = await fetch('/api/ai-advisor', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           prompt: customPrompt ?? query,
           focusVendor: selectedVendorFilter,

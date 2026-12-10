@@ -54,6 +54,7 @@ export const NewsComposerModal: React.FC = () => {
     currentUser,
     language,
     setActiveArticle,
+    getAuthHeaders,
   } = usePlatform();
 
   const isKo = language === 'ko';
@@ -127,7 +128,7 @@ export const NewsComposerModal: React.FC = () => {
 
       const res = await fetch('/api/translate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ fields: sourceFields, targetLang }),
       });
       const data = await res.json();

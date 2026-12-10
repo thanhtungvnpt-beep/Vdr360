@@ -1,17 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   Bell,
   Bookmark,
   CheckCircle2,
+  Clock,
   Cloud,
   Database,
   ExternalLink,
   FileSpreadsheet,
+  KeyRound,
+  Languages,
   Lock,
+  LogOut,
   Pin,
   Printer,
+  Radio,
   RefreshCw,
   Search,
   Send,
@@ -62,11 +67,14 @@ export const ArticleModal: React.FC = () => {
     language,
   } = usePlatform();
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
+  const [bilingualPrint, setBilingualPrint] = useState(false);
 
   if (!activeArticle) return null;
   const isKo = language === 'ko';
   const liveArticle = articles.find((a) => a.id === activeArticle.id) || activeArticle;
   const art = trArticle(liveArticle, language);
+  const artVi = trArticle(liveArticle, 'vi');
+  const artKo = trArticle(liveArticle, 'ko');
   const currentIdx = articles.findIndex((a) => a.id === liveArticle.id);
   const prevArt = currentIdx > 0 ? articles[currentIdx - 1] : null;
   const nextArt = currentIdx >= 0 && currentIdx < articles.length - 1 ? articles[currentIdx + 1] : null;
@@ -100,7 +108,7 @@ export const ArticleModal: React.FC = () => {
         onClick={(e) => e.stopPropagation()}
       >
         {/* Newspaper Modal Top Masthead Bar */}
-        <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between gap-3 sticky top-0 z-10">
+        <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between gap-3 sticky top-0 z-10 no-print">
           <div className="flex items-center gap-2 text-xs font-semibold tracking-wider uppercase truncate">
             <span>VENDOR DAILY</span>
             <span className="text-[#94A3B8]">·</span>
@@ -155,6 +163,18 @@ export const ArticleModal: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setBilingualPrint((v) => !v)}
+              className={`px-2 py-1 text-[11px] font-semibold border inline-flex items-center gap-1 cursor-pointer ${
+                bilingualPrint
+                  ? 'bg-[#FDE68A] text-[#14181F] border-[#FDE68A]'
+                  : 'border-[#334155] text-[#CBD5E1] hover:text-white'
+              }`}
+            >
+              <Languages className="w-3 h-3" />
+              <span className="hidden sm:inline">VI | KO</span>
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
               className="px-2 py-1 text-[11px] font-semibold border border-[#334155] text-[#CBD5E1] hover:text-white inline-flex items-center gap-1 cursor-pointer"
             >
@@ -185,7 +205,63 @@ export const ArticleModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Two-Column Broadsheet Body (70% Dispatch / 30% Operational Margin Rail) */}
+        {/* Two-Column Broadsheet Body (70% Dispatch / 30% Operational Margin Rail OR Side-by-Side VI|KO) */}
+        {bilingualPrint ? (
+          <div className="p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#14181F] pb-3">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-[#475569]">
+                  VENDOR DAILY · BILINGUAL EXECUTIVE DISPATCH (VIETNAMESE | KOREAN)
+                </div>
+                <div className="text-xs font-mono-data text-[#64748B] mt-0.5">
+                  {art.vendorId} · {art.date} · {trArticleCategory(art.category, 'vi')} / {trArticleCategory(art.category, 'ko')}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#B91C1C] text-white text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                {isKo ? '한·베 병렬 인쇄 / PDF' : 'In / Xuất PDF Song ngữ VI | KO'}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-6">
+              <div className="md:border-r md:border-[#D4CCB8] md:pr-6 print:border-r print:border-[#D4CCB8] print:pr-5 space-y-3">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-[#0B192C]">
+                  TIẾNG VIỆT (VIETNAMESE EDITION)
+                </div>
+                <h2 className="editorial-headline text-xl font-extrabold text-[#14181F] leading-snug">
+                  {artVi.headline}
+                </h2>
+                <p className="text-sm font-semibold text-[#334155] border-b border-[#E5DEC9] pb-2">
+                  {artVi.summary}
+                </p>
+                <div className="space-y-2.5 text-sm leading-relaxed text-[#1E293B] font-serif-editorial">
+                  {artVi.fullText.map((p, idx) => (
+                    <p key={idx}>{p}</p>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-3">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-[#B91C1C]">
+                  한국어 (KOREAN EDITION)
+                </div>
+                <h2 className="editorial-headline text-xl font-extrabold text-[#14181F] leading-snug">
+                  {artKo.headline}
+                </h2>
+                <p className="text-sm font-semibold text-[#334155] border-b border-[#E5DEC9] pb-2">
+                  {artKo.summary}
+                </p>
+                <div className="space-y-2.5 text-sm leading-relaxed text-[#1E293B] font-serif-editorial">
+                  {artKo.fullText.map((p, idx) => (
+                    <p key={idx}>{p}</p>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-8 lg:pr-6 lg:border-r lg:border-[#D4CCB8]">
             <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold text-[#475569] mb-2">
@@ -348,6 +424,7 @@ export const ArticleModal: React.FC = () => {
             </button>
           </aside>
         </div>
+        )}
 
         {/* Bottom Prev / Next Dispatch Bar */}
         <div className="px-6 py-3 bg-[#F2EDE1] border-t border-[#D4CCB8] flex items-center justify-between gap-3 text-xs">
@@ -1147,23 +1224,89 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
   open,
   onClose,
 }) => {
-  const { currentUser, users, switchUser, auditLogs, isVendorLocked, language } = usePlatform();
+  const {
+    currentUser,
+    users,
+    switchUser,
+    auditLogs,
+    isVendorLocked,
+    language,
+    authStatus,
+    isAuthenticatedSession,
+    authError,
+    claimAdminPassword,
+    loginWithPassword,
+    provisionUserPassword,
+    logoutSession,
+  } = usePlatform();
+
+  const [claimPw, setClaimPw] = useState('');
+  const [loginUserId, setLoginUserId] = useState('u-admin');
+  const [loginPw, setLoginPw] = useState('');
+  const [provUserId, setProvUserId] = useState('u-ktech');
+  const [provPw, setProvPw] = useState('');
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
   if (!open) return null;
   const isKo = language === 'ko';
+
+  const handleClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const ok = await claimAdminPassword(claimPw);
+    setBusy(false);
+    if (ok) {
+      setClaimPw('');
+      setAuthNotice(
+        isKo
+          ? '서버 관리자 비밀번호가 설정되었고 안전 세션 토큰이 발급되었습니다.'
+          : 'Đã kích hoạt mật khẩu Admin trên Server và cấp phiên làm việc bảo mật!'
+      );
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const ok = await loginWithPassword(loginUserId, loginPw);
+    setBusy(false);
+    if (ok) {
+      setLoginPw('');
+      setAuthNotice(
+        isKo ? '인증 성공! 서버 RBAC 세션이 활성화되었습니다.' : 'Đăng nhập thành công! Phiên Server RBAC đã kích hoạt.'
+      );
+    }
+  };
+
+  const handleProvision = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    const ok = await provisionUserPassword(provUserId, provPw);
+    setBusy(false);
+    if (ok) {
+      setProvPw('');
+      setAuthNotice(
+        isKo
+          ? `${provUserId} 계정의 비밀번호가 설정되었습니다.`
+          : `Đã cấp mật khẩu truy cập Server cho tài khoản ${provUserId}.`
+      );
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
       <div
-        className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-2xl w-full max-h-[88vh] overflow-y-auto shadow-2xl"
+        className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+        <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between sticky top-0 z-10">
           <div className="flex items-center gap-2 text-sm font-bold">
             <Shield className="w-4 h-4" />
             <span>
               {isKo
-                ? '사용자 프로필, 역할 기반 접근 제어(RBAC) 및 감사 로그'
-                : 'Hồ sơ Người dùng, Phân quyền (RBAC) & Nhật ký hệ thống'}
+                ? '사용자 인증, 서버 RBAC 권한 제어 및 감사 로그'
+                : 'Xác thực Bảo mật, Phân quyền Server (RBAC) & Audit Logs'}
             </span>
           </div>
           <button type="button" onClick={onClose} className="text-[#CBD5E1] hover:text-white cursor-pointer">
@@ -1171,10 +1314,34 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
           </button>
         </div>
 
-        <div className="p-5 space-y-5">
+        <div className="p-5 space-y-5 text-xs">
+          {/* Current Account Summary */}
           <div className="bg-white border border-[#D4CCB8] p-4 space-y-2.5">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-              {isKo ? '현재 활성 계정' : 'Tài khoản đang hoạt động'}
+            <div className="flex items-center justify-between">
+              <span className="font-bold uppercase tracking-wider text-[#475569]">
+                {isKo ? '현재 활성 계정' : 'Tài khoản đang hoạt động'}
+              </span>
+              <span
+                className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                  isAuthenticatedSession
+                    ? 'bg-[#DCFCE7] text-[#15803D]'
+                    : authStatus.authConfigured
+                      ? 'bg-[#FEF3C7] text-[#B45309]'
+                      : 'bg-[#E2E8F0] text-[#334155]'
+                }`}
+              >
+                {isAuthenticatedSession
+                  ? isKo
+                    ? '서버 토큰 인증됨'
+                    : 'Phiên xác thực Server'
+                  : authStatus.authConfigured
+                    ? isKo
+                      ? '읽기 전용 (로그인 필요)'
+                      : 'Chưa đăng nhập Server'
+                    : isKo
+                      ? '미리보기 모드 (최초 설정 대기)'
+                      : 'Preview Mode (Chưa khóa mật khẩu)'}
+              </span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1198,9 +1365,147 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
             )}
           </div>
 
+          {/* Server Auth Claim / Login / Provisioning */}
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-2">
+              <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-[#0B192C]">
+                <KeyRound className="w-4 h-4" />
+                <span>
+                  {isKo ? '서버 세션 인증 및 비밀번호 관리' : 'Xác thực Phiên Server & Mật khẩu RBAC'}
+                </span>
+              </div>
+              {isAuthenticatedSession && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    logoutSession();
+                    setAuthNotice(isKo ? '로그아웃되었습니다.' : 'Đã đăng xuất khỏi phiên Server.');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#F2EDE1] border border-[#D4CCB8] hover:border-[#B91C1C] font-semibold text-[#14181F] cursor-pointer"
+                >
+                  <LogOut className="w-3 h-3" />
+                  {isKo ? '로그아웃' : 'Đăng xuất'}
+                </button>
+              )}
+            </div>
+
+            {!authStatus.authConfigured ? (
+              <form onSubmit={handleClaim} className="space-y-2.5">
+                <p className="text-[#475569]">
+                  {isKo
+                    ? '외부 공유 전에 최초 관리자 비밀번호를 설정하거나 환경 변수(ADMIN_ACCESS_PASSCODE)를 지정하여 서버 쓰기 및 벤더 격리를 잠그세요.'
+                    : 'Để bảo vệ ghi dữ liệu lên Server trước khi chia sẻ cho các nhà máy, hãy đặt Mật khẩu Quản trị lần đầu (tối thiểu 6 ký tự) hoặc cấu hình biến ADMIN_ACCESS_PASSCODE.'}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={claimPw}
+                    onChange={(e) => setClaimPw(e.target.value)}
+                    placeholder={isKo ? '새 관리자 비밀번호 (6자 이상)' : 'Nhập mật khẩu Admin lần đầu (≥ 6 ký tự)'}
+                    className="flex-1 min-w-[200px] border border-[#D4CCB8] bg-[#FAF7F0] px-3 py-1.5"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-4 py-1.5 bg-[#B91C1C] text-white font-bold hover:bg-[#991B1B] cursor-pointer"
+                  >
+                    {isKo ? 'Admin 비밀번호 활성화' : 'Kích hoạt khóa Admin'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-3">
+                <form onSubmit={handleLogin} className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={loginUserId}
+                    onChange={(e) => setLoginUserId(e.target.value)}
+                    className="border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-semibold"
+                  >
+                    {users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.role} ({u.vendorScope})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="password"
+                    required
+                    value={loginPw}
+                    onChange={(e) => setLoginPw(e.target.value)}
+                    placeholder={isKo ? '계정 비밀번호 입력' : 'Mật khẩu tài khoản'}
+                    className="flex-1 min-w-[160px] border border-[#D4CCB8] bg-[#FAF7F0] px-3 py-1.5"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-3.5 py-1.5 bg-[#0B192C] text-white font-bold hover:bg-[#1E3A5F] cursor-pointer"
+                  >
+                    {isKo ? '로그인' : 'Đăng nhập Server'}
+                  </button>
+                </form>
+
+                {isAuthenticatedSession && currentUser.id === 'u-admin' && (
+                  <form
+                    onSubmit={handleProvision}
+                    className="pt-2.5 border-t border-[#E5DEC9] space-y-2"
+                  >
+                    <div className="font-bold text-[#334155]">
+                      {isKo ? '관리자 전용: 부서/벤더 담당자 비밀번호 발급' : 'Admin cấp mật khẩu riêng cho các tài khoản Phòng ban / Vendor:'}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={provUserId}
+                        onChange={(e) => setProvUserId(e.target.value)}
+                        className="border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5"
+                      >
+                        {users
+                          .filter((u) => u.id !== 'u-admin')
+                          .map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.role} — {authStatus.configuredUserIds.includes(u.id) ? '✓ Đã cấp' : 'Chưa đặt'}
+                            </option>
+                          ))}
+                      </select>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={provPw}
+                        onChange={(e) => setProvPw(e.target.value)}
+                        placeholder={isKo ? '새 비밀번호 (6자 이상)' : 'Mật khẩu mới (≥ 6 ký tự)'}
+                        className="flex-1 min-w-[160px] border border-[#D4CCB8] bg-[#FAF7F0] px-3 py-1.5"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="px-3 py-1.5 bg-[#15803D] text-white font-bold cursor-pointer"
+                      >
+                        {isKo ? '비밀번호 저장' : 'Cấp mật khẩu'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {authError && (
+              <div className="bg-[#FEE2E2] border border-[#FCA5A5] text-[#B91C1C] px-3 py-1.5 font-semibold">
+                {authError}
+              </div>
+            )}
+            {authNotice && (
+              <div className="bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] px-3 py-1.5 font-semibold">
+                {authNotice}
+              </div>
+            )}
+          </div>
+
+          {/* Demo Role Switcher */}
           <div>
             <div className="text-xs font-bold uppercase tracking-wider text-[#475569] mb-2">
-              {isKo ? 'RBAC 테스트용 역할 전환 (DEMO)' : 'Chuyển đổi vai trò kiểm thử RBAC (DEMO)'}
+              {isKo ? 'RBAC 테스트용 역할 전환 (UI 미리보기)' : 'Chuyển nhanh vai trò kiểm thử giao diện RBAC'}
             </div>
             <div className="grid sm:grid-cols-2 gap-2">
               {users.map((u) => (
@@ -1261,6 +1566,11 @@ export const SettingsModal: React.FC<{
     setLanguage,
     syncStatus,
     lastSyncedAt,
+    sseConnected,
+    integrationStatus,
+    refreshIntegrationStatus,
+    runCronDigestNow,
+    updateCronSchedule,
     syncFromServer,
     pushToServer,
     alertChannels,
@@ -1271,6 +1581,23 @@ export const SettingsModal: React.FC<{
   const [resetDone, setResetDone] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [dispatchBusy, setDispatchBusy] = useState(false);
+  const [cronBusy, setCronBusy] = useState(false);
+  const [cronEnabled, setCronEnabled] = useState(true);
+  const [cronTime, setCronTime] = useState('07:30');
+
+  useEffect(() => {
+    if (open) {
+      void refreshIntegrationStatus();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (integrationStatus?.cron) {
+      setCronEnabled(integrationStatus.cron.enabled);
+      setCronTime(integrationStatus.cron.time);
+    }
+  }, [integrationStatus]);
 
   if (!open) return null;
   const isKo = language === 'ko';
@@ -1294,11 +1621,11 @@ export const SettingsModal: React.FC<{
     setSyncNotice(
       ok
         ? isKo
-          ? '현재 워크스페이스를 서버에 저장했습니다.'
-          : 'Đã đẩy trạng thái hiện tại lên Server cho các tab/thiết bị khác!'
+          ? '현재 워크스페이스를 서버에 저장하고 SSE로 전파했습니다.'
+          : 'Đã đẩy trạng thái lên Server và phát đồng bộ SSE tới các thiết bị khác!'
         : isKo
-          ? '서버 저장에 실패했습니다.'
-          : 'Đẩy dữ liệu lên Server thất bại.'
+          ? '서버 저장에 실패했습니다 (인증 필요 여부 확인).'
+          : 'Đẩy dữ liệu lên Server thất bại (kiểm tra đăng nhập RBAC nếu đã khóa).'
     );
     setTimeout(() => setSyncNotice(null), 3000);
   };
@@ -1315,6 +1642,38 @@ export const SettingsModal: React.FC<{
     setDispatchBusy(false);
   };
 
+  const handleRunCronNow = async () => {
+    setCronBusy(true);
+    const detail = await runCronDigestNow();
+    setCronBusy(false);
+    setSyncNotice(
+      detail
+        ? isKo
+          ? `07:30 크론 다이제스트 즉시 실행 완료: ${detail}`
+          : `Đã chạy ngay bản tin Cron Digest: ${detail}`
+        : isKo
+          ? '크론 실행 권한이 없거나 실패했습니다.'
+          : 'Không thể chạy Cron Digest lúc này.'
+    );
+    setTimeout(() => setSyncNotice(null), 4000);
+  };
+
+  const handleSaveCron = async () => {
+    setCronBusy(true);
+    const ok = await updateCronSchedule(cronEnabled, cronTime);
+    setCronBusy(false);
+    setSyncNotice(
+      ok
+        ? isKo
+          ? `서버 스케줄(${cronTime} Asia/Ho_Chi_Minh) 저장 완료.`
+          : `Đã lưu lịch tự động (${cronTime} giờ VN) trên Server.`
+        : isKo
+          ? '스케줄 저장 실패.'
+          : 'Lưu lịch tự động thất bại.'
+    );
+    setTimeout(() => setSyncNotice(null), 3000);
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
       <div
@@ -1326,8 +1685,8 @@ export const SettingsModal: React.FC<{
             <Database className="w-4 h-4" />
             <span>
               {isKo
-                ? '시스템 설정 · 서버 동기화 · CSV 가져오기 · 외부 알림'
-                : 'Cấu hình Hệ thống, Đồng bộ Server, CSV Import & Kênh cảnh báo'}
+                ? '시스템 설정 · 실시간 SSE · Excel 가져오기 · 07:30 크론'
+                : 'Cấu hình Hệ thống, SSE Thời gian thực, Excel Import & Cron 07:30'}
             </span>
           </div>
           <button type="button" onClick={onClose} className="text-[#CBD5E1] hover:text-white cursor-pointer">
@@ -1368,18 +1727,25 @@ export const SettingsModal: React.FC<{
             </div>
           </div>
 
-          {/* Multi-User Server Sync & CSV Importer */}
+          {/* Multi-User SSE Sync & Excel/CSV Importer */}
           <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
               <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-[#0B192C]">
                 <Cloud className="w-4 h-4" />
                 <span>
-                  {isKo ? '다중 탭/서버 동기화 & VOMS CSV 가져오기' : 'Đồng bộ Đa phiên Server & Nhập dữ liệu CSV'}
+                  {isKo ? '실시간 SSE 기기 동기화 & Excel/CSV 가져오기' : 'Đồng bộ Đa thiết bị SSE & Nhập Excel (.xlsx) / CSV'}
                 </span>
               </div>
-              <span className="font-mono-data text-[11px] text-[#15803D] font-bold">
-                {syncStatus.toUpperCase()} {lastSyncedAt ? `· ${lastSyncedAt.slice(11, 19)}` : ''}
-              </span>
+              <div className="flex items-center gap-2 font-mono-data text-[11px]">
+                <span className={`inline-flex items-center gap-1 font-bold ${sseConnected ? 'text-[#15803D]' : 'text-[#B45309]'}`}>
+                  <Radio className="w-3 h-3" />
+                  SSE {sseConnected ? 'LIVE' : 'RECONNECT'}
+                  {integrationStatus ? ` (${integrationStatus.connectedSseClients})` : ''}
+                </span>
+                <span className="text-[#64748B]">
+                  · {syncStatus.toUpperCase()} {lastSyncedAt ? lastSyncedAt.slice(11, 19) : ''}
+                </span>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1397,7 +1763,7 @@ export const SettingsModal: React.FC<{
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B192C] bg-white text-[#0B192C] font-semibold hover:bg-[#F2EDE1] cursor-pointer"
               >
                 <Cloud className="w-3.5 h-3.5" />
-                {isKo ? '서버에 저장하기' : 'Đẩy dữ liệu lên Server'}
+                {isKo ? '서버에 저장 & SSE 전파' : 'Đẩy lên Server & Phát SSE'}
               </button>
               {onOpenCsvImport && (
                 <button
@@ -1409,7 +1775,7 @@ export const SettingsModal: React.FC<{
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#15803D] text-white font-bold hover:bg-[#166534] cursor-pointer"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5" />
-                  {isKo ? 'CSV 대량 가져오기' : 'Mở Trình nhập CSV (Lines/VT/NL)'}
+                  {isKo ? '6부문 Excel(.xlsx)/CSV 가져오기' : 'Nhập Excel (.xlsx) / CSV 6 bộ phận'}
                 </button>
               )}
             </div>
@@ -1418,6 +1784,81 @@ export const SettingsModal: React.FC<{
                 {syncNotice}
               </div>
             )}
+          </div>
+
+          {/* 07:30 Server Cron Scheduler & Live Connector Status */}
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+              <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-[#0B192C]">
+                <Clock className="w-4 h-4" />
+                <span>
+                  {isKo ? '07:30 서버 자동 브리핑 크론 & 커넥터 상태' : 'Lập lịch Server Cron 07:30 & Trạng thái Kết nối Thật'}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={cronBusy}
+                onClick={handleRunCronNow}
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white font-bold hover:bg-[#991B1B] cursor-pointer"
+              >
+                <Send className="w-3 h-3" />
+                {isKo ? '지금 Cron Digest 실행' : 'Chạy Cron Digest ngay'}
+              </button>
+            </div>
+
+            {integrationStatus && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                {[
+                  { name: 'Gemini AI', ok: integrationStatus.geminiConfigured },
+                  { name: 'SMTP Email', ok: integrationStatus.smtpConfigured },
+                  { name: 'Zalo OA API', ok: integrationStatus.zaloConfigured },
+                  { name: 'KakaoWork Bot', ok: integrationStatus.kakaoConfigured },
+                ].map((c) => (
+                  <div
+                    key={c.name}
+                    className={`p-2 border ${
+                      c.ok ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]' : 'bg-[#FAF7F0] border-[#D4CCB8] text-[#475569]'
+                    }`}
+                  >
+                    <div className="font-bold">{c.name}</div>
+                    <div className="text-[10px] font-mono-data">
+                      {c.ok ? (isKo ? '실제 API 연결됨' : 'Kết nối thật (.env)') : isKo ? '모의 전송 (.env 필요)' : 'Simulated (cần Secret)'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 bg-[#FAF7F0] border border-[#E5DEC9] p-2.5">
+              <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cronEnabled}
+                  onChange={(e) => setCronEnabled(e.target.checked)}
+                  className="accent-[#0B192C]"
+                />
+                <span>{isKo ? '매일 자동 브리핑 (Asia/Ho_Chi_Minh)' : 'Bật Cron tự động mỗi sáng (Giờ VN)'}</span>
+              </label>
+              <input
+                type="time"
+                value={cronTime}
+                onChange={(e) => setCronTime(e.target.value)}
+                className="border border-[#D4CCB8] bg-white px-2 py-1 font-mono-data"
+              />
+              <button
+                type="button"
+                disabled={cronBusy}
+                onClick={handleSaveCron}
+                className="px-3 py-1 bg-[#0B192C] text-white font-semibold hover:bg-[#1E3A5F] cursor-pointer"
+              >
+                {isKo ? 'Cron 일정 저장' : 'Lưu lịch Cron'}
+              </button>
+              {integrationStatus?.cron.lastRunAt && (
+                <span className="text-[10px] font-mono-data text-[#64748B]">
+                  Last: {integrationStatus.cron.lastRunAt.slice(0, 16).replace('T', ' ')}
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Outbound Alert Channels & Daily Digest */}
@@ -1536,7 +1977,7 @@ export const SettingsModal: React.FC<{
             <strong>DEMO DATA:</strong>{' '}
             {isKo
               ? '표시되는 모든 수치는 UI 검증용 데모 데이터이며 로컬 및 Express 워크스페이스와 동기화됩니다.'
-              : 'Toàn bộ số liệu hiển thị là dữ liệu mô phỏng phục vụ kiểm thử, đồng bộ qua localStorage & BroadcastChannel/Server.'}
+              : 'Toàn bộ số liệu hiển thị là dữ liệu mô phỏng phục vụ kiểm thử, đồng bộ thời gian thực qua SSE & Express Server.'}
           </div>
 
           <div className="flex items-center justify-between pt-2">

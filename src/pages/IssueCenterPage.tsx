@@ -51,6 +51,7 @@ export const IssueCenterPage: React.FC = () => {
     setActivePage,
     currentUser,
     language,
+    getAuthHeaders,
   } = usePlatform();
 
   const isKo = language === 'ko';
@@ -153,7 +154,7 @@ export const IssueCenterPage: React.FC = () => {
     try {
       const res = await fetch('/api/translate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           targetLang: 'ko',
           fields: {

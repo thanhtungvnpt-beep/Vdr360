@@ -83,7 +83,28 @@ const INITIAL_DISPATCH_LOGS: OutboundDispatchLog[] = [
   },
 ];
 
-export type CsvImportDataset = 'lines' | 'materials' | 'manpower';
+export type CsvImportDataset = 'lines' | 'eqm' | 'quality' | 'manpower' | 'materials' | 'new-model';
+
+export interface ServerAuthStatus {
+  authConfigured: boolean;
+  adminClaimed: boolean;
+  envPasscodeActive: boolean;
+  configuredUserIds: string[];
+}
+
+export interface ServerIntegrationStatus {
+  geminiConfigured: boolean;
+  smtpConfigured: boolean;
+  zaloConfigured: boolean;
+  kakaoConfigured: boolean;
+  cron: {
+    enabled: boolean;
+    time: string;
+    lastRunDate: string | null;
+    lastRunAt: string | null;
+  };
+  connectedSseClients: number;
+}
 
 interface PersistedState {
   vendors: Vendor[];
@@ -218,10 +239,24 @@ interface PlatformContextValue extends PersistedState {
   updateArticle: (id: string, patch: Partial<NewsArticle>) => void;
   deleteArticle: (id: string) => boolean;
   generateAiMorningBrief: () => NewsArticle;
-  // Multi-user Server Sync, CSV Importer & Outbound Alerts
+  // Multi-user Server Sync, SSE Realtime, Auth & Cron
   lastSyncedAt: string | null;
   syncStatus: 'idle' | 'syncing' | 'synced' | 'offline';
-  syncFromServer: () => Promise<boolean>;
+  sseConnected: boolean;
+  authStatus: ServerAuthStatus;
+  isAuthenticatedSession: boolean;
+  authError: string | null;
+  integrationStatus: ServerIntegrationStatus | null;
+  getAuthHeaders: () => Record<string, string>;
+  refreshAuthStatus: () => Promise<void>;
+  claimAdminPassword: (password: string) => Promise<boolean>;
+  loginWithPassword: (userId: string, password: string) => Promise<boolean>;
+  provisionUserPassword: (userId: string, password: string) => Promise<boolean>;
+  logoutSession: () => void;
+  refreshIntegrationStatus: () => Promise<void>;
+  runCronDigestNow: () => Promise<string | null>;
+  updateCronSchedule: (enabled: boolean, time: string) => Promise<boolean>;
+  syncFromServer: (tokenOverride?: string) => Promise<boolean>;
   pushToServer: () => Promise<boolean>;
   applyCsvImport: (dataset: CsvImportDataset, rows: Record<string, string>[]) => number;
   updateAlertChannels: (patch: Partial<AlertChannelSettings>) => void;
@@ -259,8 +294,27 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [newsComposerPreset, setNewsComposerPreset] = useState<Partial<NewsArticle> | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
+  const [sseConnected, setSseConnected] = useState(false);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const authTokenRef = useRef<string | null>(null);
+  authTokenRef.current = authToken;
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<ServerAuthStatus>({
+    authConfigured: false,
+    adminClaimed: false,
+    envPasscodeActive: false,
+    configuredUserIds: [],
+  });
+  const [integrationStatus, setIntegrationStatus] = useState<ServerIntegrationStatus | null>(null);
+
   const skipNextBroadcastRef = useRef(false);
+  const skipNextServerPushRef = useRef(false);
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const clientIdRef = useRef<string>(
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `tab-${Math.random().toString(36).slice(2, 10)}`
+  );
 
   const currentUser =
     INITIAL_USERS.find((u) => u.id === state.currentUserId) || INITIAL_USERS[0];
@@ -317,24 +371,136 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
-  // Multi-tab BroadcastChannel sync
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
-    const ch = new BroadcastChannel('vendor360_sync');
-    channelRef.current = ch;
-    ch.onmessage = (ev) => {
-      if (ev.data?.type === 'STATE_SYNC' && ev.data?.payload) {
-        skipNextBroadcastRef.current = true;
-        setState((prev) => ({
-          ...prev,
-          ...(ev.data.payload as PersistedState),
-          currentUserId: prev.currentUserId, // keep local user session isolated per tab!
-        }));
+  const authHeaders = (tokenOverride?: string | null): Record<string, string> => {
+    const t = tokenOverride !== undefined ? tokenOverride : authToken;
+    const h: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (t) h.Authorization = `Bearer ${t}`;
+    return h;
+  };
+
+  const refreshAuthStatus = async () => {
+    try {
+      const res = await fetch('/api/auth/status', {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAuthStatus({
+          authConfigured: Boolean(data.authConfigured),
+          adminClaimed: Boolean(data.adminClaimed),
+          envPasscodeActive: Boolean(data.envPasscodeActive),
+          configuredUserIds: Array.isArray(data.configuredUserIds) ? data.configuredUserIds : [],
+        });
       }
-    };
+    } catch {
+      // ignore offline
+    }
+  };
+
+  const refreshIntegrationStatus = async () => {
+    try {
+      const res = await fetch('/api/integrations/status');
+      if (res.ok) {
+        const data = (await res.json()) as ServerIntegrationStatus;
+        setIntegrationStatus(data);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    refreshAuthStatus();
+    refreshIntegrationStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Multi-tab BroadcastChannel sync + Real-Time Cross-Device SSE Stream
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let ch: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      ch = new BroadcastChannel('vendor360_sync');
+      channelRef.current = ch;
+      ch.onmessage = (ev) => {
+        if (ev.data?.type === 'STATE_SYNC' && ev.data?.payload) {
+          skipNextBroadcastRef.current = true;
+          skipNextServerPushRef.current = true;
+          setState((prev) => ({
+            ...prev,
+            ...(ev.data.payload as PersistedState),
+            currentUserId: prev.currentUserId,
+          }));
+        }
+      };
+    }
+
+    let es: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      es = new EventSource(`/api/events?clientId=${encodeURIComponent(clientIdRef.current)}`);
+      es.addEventListener('init', () => {
+        setSseConnected(true);
+      });
+      es.addEventListener('workspace_updated', (ev: MessageEvent) => {
+        try {
+          const data = JSON.parse(ev.data) as {
+            clientId?: string | null;
+            updatedAt?: string;
+            requiresSync?: boolean;
+            payload?: Partial<PersistedState>;
+          };
+          if (data.clientId && data.clientId === clientIdRef.current) return;
+          if (data.payload) {
+            skipNextBroadcastRef.current = true;
+            skipNextServerPushRef.current = true;
+            setState((prev) => ({
+              ...prev,
+              ...data.payload,
+              currentUserId: prev.currentUserId,
+            }));
+            setLastSyncedAt(data.updatedAt || new Date().toISOString());
+            setSyncStatus('synced');
+          } else if (data.requiresSync) {
+            const token = authTokenRef.current;
+            if (token) {
+              void fetch('/api/workspace', {
+                headers: { Authorization: `Bearer ${token}` },
+              })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((srv) => {
+                  if (srv?.exists && srv?.payload) {
+                    skipNextBroadcastRef.current = true;
+                    skipNextServerPushRef.current = true;
+                    setState((prev) => ({
+                      ...prev,
+                      ...(srv.payload as Partial<PersistedState>),
+                      currentUserId: prev.currentUserId,
+                    }));
+                    setLastSyncedAt(srv.updatedAt || new Date().toISOString());
+                    setSyncStatus('synced');
+                  }
+                })
+                .catch(() => undefined);
+            }
+          }
+        } catch {
+          // ignore malformed SSE frame
+        }
+      });
+      es.onerror = () => {
+        setSseConnected(false);
+      };
+    }
+
     return () => {
-      ch.close();
-      channelRef.current = null;
+      if (ch) {
+        ch.close();
+        channelRef.current = null;
+      }
+      if (es) {
+        es.close();
+        setSseConnected(false);
+      }
     };
   }, []);
 
@@ -353,13 +519,27 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       channelRef.current.postMessage({ type: 'STATE_SYNC', payload: sharedPayload });
     }
 
+    if (skipNextServerPushRef.current) {
+      skipNextServerPushRef.current = false;
+      return;
+    }
+
+    // If server auth is enabled and this browser session has not signed in yet, skip unauthenticated push
+    if (authStatus.authConfigured && !authToken) {
+      return;
+    }
+
     const timer = window.setTimeout(async () => {
       try {
         const { currentUserId: _ignore, ...sharedPayload } = state;
         const res = await fetch('/api/workspace', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ payload: sharedPayload, updatedBy: currentUser.name }),
+          headers: authHeaders(),
+          body: JSON.stringify({
+            payload: sharedPayload,
+            updatedBy: currentUser.name,
+            clientId: clientIdRef.current,
+          }),
         });
         if (res.ok) {
           const data = await res.json();
@@ -369,15 +549,19 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } catch {
         setSyncStatus('offline');
       }
-    }, 1200);
+    }, 1000);
 
     return () => window.clearTimeout(timer);
-  }, [state, currentUser.name]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, currentUser.name, authToken, authStatus.authConfigured]);
 
-  const syncFromServer = async (): Promise<boolean> => {
+  const syncFromServer = async (tokenOverride?: string): Promise<boolean> => {
     setSyncStatus('syncing');
+    const activeToken = tokenOverride ?? authTokenRef.current;
     try {
-      const res = await fetch('/api/workspace');
+      const res = await fetch('/api/workspace', {
+        headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : undefined,
+      });
       if (!res.ok) {
         setSyncStatus('offline');
         return false;
@@ -385,6 +569,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const data = await res.json();
       if (data.exists && data.payload) {
         skipNextBroadcastRef.current = true;
+        skipNextServerPushRef.current = true;
         setState((prev) => ({
           ...prev,
           ...(data.payload as Partial<PersistedState>),
@@ -406,8 +591,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const { currentUserId: _ignore, ...sharedPayload } = state;
       const res = await fetch('/api/workspace', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payload: sharedPayload, updatedBy: currentUser.name }),
+        headers: authHeaders(),
+        body: JSON.stringify({
+          payload: sharedPayload,
+          updatedBy: currentUser.name,
+          clientId: clientIdRef.current,
+        }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -415,10 +604,128 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSyncStatus('synced');
         return true;
       }
+      const errData = await res.json().catch(() => ({}));
+      if (errData.error) setAuthError(errData.error);
       setSyncStatus('offline');
       return false;
     } catch {
       setSyncStatus('offline');
+      return false;
+    }
+  };
+
+  const claimAdminPassword = async (password: string): Promise<boolean> => {
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/auth/claim-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Failed to claim admin credentials.');
+        return false;
+      }
+      setAuthToken(data.token);
+      switchUser('u-admin');
+      await refreshAuthStatus();
+      return true;
+    } catch {
+      setAuthError('Cannot reach auth server.');
+      return false;
+    }
+  };
+
+  const loginWithPassword = async (userId: string, password: string): Promise<boolean> => {
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Login failed.');
+        return false;
+      }
+      setAuthToken(data.token);
+      switchUser(userId);
+      await refreshAuthStatus();
+      await syncFromServer(data.token);
+      return true;
+    } catch {
+      setAuthError('Cannot reach auth server.');
+      return false;
+    }
+  };
+
+  const provisionUserPassword = async (userId: string, password: string): Promise<boolean> => {
+    setAuthError(null);
+    try {
+      const res = await fetch('/api/auth/set-user-password', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ userId, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Failed to set password.');
+        return false;
+      }
+      await refreshAuthStatus();
+      return true;
+    } catch {
+      setAuthError('Cannot reach auth server.');
+      return false;
+    }
+  };
+
+  const logoutSession = () => {
+    setAuthToken(null);
+    setAuthError(null);
+  };
+
+  const runCronDigestNow = async (): Promise<string | null> => {
+    try {
+      const res = await fetch('/api/cron/run', {
+        method: 'POST',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Cron execution rejected');
+        return null;
+      }
+      await refreshIntegrationStatus();
+      if (data.logEntry) {
+        setState((prev) => ({
+          ...prev,
+          dispatchLogs: [data.logEntry, ...prev.dispatchLogs].slice(0, 30),
+        }));
+      }
+      return data.detail || 'OK';
+    } catch {
+      return null;
+    }
+  };
+
+  const updateCronSchedule = async (enabled: boolean, time: string): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/cron/config', {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({ enabled, time }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        if (d.error) setAuthError(d.error);
+        return false;
+      }
+      await refreshIntegrationStatus();
+      return true;
+    } catch {
       return false;
     }
   };
@@ -1199,15 +1506,21 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return brief;
   };
 
-  // Bulk CSV Importer for VOMS PRO / ETMS PRO / GMES
+  // Bulk CSV / Excel Importer across all 6 operational pillars
   const applyCsvImport = (dataset: CsvImportDataset, rows: Record<string, string>[]): number => {
     if (rows.length === 0) return 0;
     let applied = 0;
 
     setState((prev) => {
-      let nextLines = [...prev.lines];
-      let nextMaterials = [...prev.materials];
-      let nextManpower = [...prev.manpowerDepts];
+      const nextLines = [...prev.lines];
+      const nextEquipment = [...prev.equipment];
+      const nextNcrs = [...prev.ncrs];
+      const nextMaterials = [...prev.materials];
+      const nextManpower = [...prev.manpowerDepts];
+      const nextModels = [...prev.newModels];
+
+      const allowed = (vId: VendorId) =>
+        currentUser.vendorScope === 'ALL' || currentUser.vendorScope === vId;
 
       if (dataset === 'lines') {
         rows.forEach((r) => {
@@ -1217,13 +1530,56 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const status: ProductionLine['status'] =
             statusRaw === 'Stopped' || statusRaw === 'Test / Setup' ? statusRaw : 'Running';
           const idx = nextLines.findIndex((l) => l.lineCode.toLowerCase() === code.toLowerCase());
-          if (idx >= 0 && !Number.isNaN(actual)) {
+          if (idx >= 0 && !Number.isNaN(actual) && allowed(nextLines[idx].vendorId)) {
             const target = nextLines[idx];
             nextLines[idx] = {
               ...target,
               actualQty: actual,
               status,
               oee: Math.min(99, Math.round((actual / Math.max(1, target.plannedQty)) * 100)),
+            };
+            applied += 1;
+          }
+        });
+      } else if (dataset === 'eqm') {
+        rows.forEach((r) => {
+          const code = (r.machineCode || r.machine_code || '').trim();
+          const statusRaw = (r.status || '').trim();
+          const avail = Number(r.availabilityPct || r.availability || '');
+          const idx = nextEquipment.findIndex(
+            (e) => e.machineCode.toLowerCase() === code.toLowerCase()
+          );
+          if (idx >= 0 && allowed(nextEquipment[idx].vendorId)) {
+            const status: EquipmentItem['status'] =
+              statusRaw === 'Breakdown' || statusRaw === 'Maintenance' || statusRaw === 'Setup'
+                ? statusRaw
+                : 'Running';
+            nextEquipment[idx] = {
+              ...nextEquipment[idx],
+              status,
+              availabilityPct:
+                !Number.isNaN(avail) && avail > 0
+                  ? Math.min(100, avail)
+                  : nextEquipment[idx].availabilityPct,
+            };
+            applied += 1;
+          }
+        });
+      } else if (dataset === 'quality') {
+        rows.forEach((r) => {
+          const id = (r.id || r.ncrId || '').trim();
+          const statusRaw = (r.status || '').trim();
+          const qty = Number(r.defectQty || r.defect_qty || '');
+          const idx = nextNcrs.findIndex((n) => n.id.toLowerCase() === id.toLowerCase());
+          if (idx >= 0 && allowed(nextNcrs[idx].vendorId)) {
+            const status: NcrRecord['status'] =
+              statusRaw === 'Investigating' || statusRaw === 'Verified' || statusRaw === 'Closed'
+                ? statusRaw
+                : 'Open';
+            nextNcrs[idx] = {
+              ...nextNcrs[idx],
+              status,
+              defectQty: !Number.isNaN(qty) && qty >= 0 ? qty : nextNcrs[idx].defectQty,
             };
             applied += 1;
           }
@@ -1235,7 +1591,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const idx = nextMaterials.findIndex(
             (m) => m.materialCode.toLowerCase() === code.toLowerCase()
           );
-          if (idx >= 0 && !Number.isNaN(avail)) {
+          if (idx >= 0 && !Number.isNaN(avail) && allowed(nextMaterials[idx].vendorId)) {
             const m = nextMaterials[idx];
             const shortageQty = Math.max(0, m.demandQty - avail);
             nextMaterials[idx] = {
@@ -1252,9 +1608,39 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const vId = (r.vendorId || r.vendor || '').trim().toUpperCase();
           const actual = Number(r.actual || r.manpower_actual || 0);
           const idx = nextManpower.findIndex((m) => m.vendorId.toUpperCase() === vId);
-          if (idx >= 0 && !Number.isNaN(actual)) {
+          if (idx >= 0 && !Number.isNaN(actual) && allowed(nextManpower[idx].vendorId)) {
             const m = nextManpower[idx];
             nextManpower[idx] = { ...m, actual, shortage: Math.max(0, m.planned - actual) };
+            applied += 1;
+          }
+        });
+      } else if (dataset === 'new-model') {
+        rows.forEach((r) => {
+          const code = (r.projectCode || r.project_code || '').trim();
+          const stageIdx = Number(r.stageIndex ?? r.stage_index ?? 0);
+          const pct = Number(r.progressPct ?? r.progress_pct ?? 0);
+          const stRaw = (r.status || '').trim();
+          const idx = nextModels.findIndex(
+            (nm) => nm.projectCode.toLowerCase() === code.toLowerCase()
+          );
+          if (idx >= 0 && allowed(nextModels[idx].vendorId) && stageIdx >= 0 && stageIdx < nextModels[idx].stages.length) {
+            const nm = nextModels[idx];
+            const updatedStages = nm.stages.map((st, sIdx) =>
+              sIdx === stageIdx
+                ? {
+                    ...st,
+                    progressPct: Math.max(0, Math.min(100, pct)),
+                    status:
+                      stRaw === 'Completed' || stRaw === 'Delayed' || stRaw === 'At Risk'
+                        ? (stRaw as NewModelProject['stages'][number]['status'])
+                        : 'On Track',
+                  }
+                : st
+            );
+            nextModels[idx] = {
+              ...nm,
+              stages: updatedStages,
+            };
             applied += 1;
           }
         });
@@ -1263,9 +1649,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return {
         ...prev,
         lines: nextLines,
+        equipment: nextEquipment,
+        ncrs: nextNcrs,
         materials: nextMaterials,
         manpowerDepts: nextManpower,
-        auditLogs: appendLog(prev, `Import CSV (${dataset})`, `${applied} dòng cập nhật`),
+        newModels: nextModels,
+        auditLogs: appendLog(prev, `Import CSV/Excel (${dataset})`, `${applied} dòng cập nhật`),
       };
     });
 
@@ -1299,7 +1688,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       const res = await fetch('/api/dispatch-alert', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
           channel,
           title,
@@ -1400,6 +1789,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         generateAiMorningBrief,
         lastSyncedAt,
         syncStatus,
+        sseConnected,
+        authStatus,
+        isAuthenticatedSession: Boolean(authToken),
+        authError,
+        integrationStatus,
+        getAuthHeaders: () => authHeaders(),
+        refreshAuthStatus,
+        claimAdminPassword,
+        loginWithPassword,
+        provisionUserPassword,
+        logoutSession,
+        refreshIntegrationStatus,
+        runCronDigestNow,
+        updateCronSchedule,
         syncFromServer,
         pushToServer,
         applyCsvImport,

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, FileSpreadsheet, Printer, Send } from 'lucide-react';
+import { Download, FileSpreadsheet, Languages, Printer, Send } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -16,6 +16,7 @@ import { usePlatform } from '../context/PlatformContext';
 import {
   DepartmentHeader,
   KpiEditorialBox,
+  SeverityStamp,
   StatusLabel,
 } from '../components/EditorialPrimitives';
 import {
@@ -23,9 +24,10 @@ import {
   getDateRangeMultiplier,
   getTrendSeriesByRange,
 } from '../utils/kpiRollup';
+import { DEPT_LABELS_I18N, trArticle, trIssue, trStatus } from '../i18n/translations';
 
 export const ReportsPage: React.FC = () => {
-  const { vendors, issues, selectedVendorFilter, dateRange, dispatchOutboundAlert, language } =
+  const { vendors, issues, articles, selectedVendorFilter, dateRange, dispatchOutboundAlert, language } =
     usePlatform();
   const isKo = language === 'ko';
 
@@ -41,6 +43,7 @@ export const ReportsPage: React.FC = () => {
 
   const [subTab, setSubTab] = useState('daily');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [bilingualPrint, setBilingualPrint] = useState(false);
 
   const filteredVendors =
     selectedVendorFilter === 'ALL'
@@ -248,6 +251,18 @@ export const ReportsPage: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setBilingualPrint((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold border cursor-pointer ${
+                bilingualPrint
+                  ? 'bg-[#0B192C] text-white border-[#0B192C]'
+                  : 'bg-white text-[#0B192C] border-[#0B192C] hover:bg-[#F2EDE1]'
+              }`}
+            >
+              <Languages className="w-3.5 h-3.5" />
+              {isKo ? '한·베 병렬 인쇄 (VI|KO)' : 'Bản in Song ngữ (VI | KO)'}
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
               className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] cursor-pointer"
             >
@@ -259,10 +274,179 @@ export const ReportsPage: React.FC = () => {
       />
 
       {exportNotice && (
-        <div className="bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] px-4 py-2 text-xs font-semibold">
+        <div className="no-print bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] px-4 py-2 text-xs font-semibold">
           {exportNotice}
         </div>
       )}
+
+      {bilingualPrint ? (
+        <div className="bg-white border-2 border-[#14181F] p-5 space-y-6">
+          {/* Bilingual Masthead */}
+          <div className="border-b-2 border-[#14181F] pb-3 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#475569]">
+                OUTSOURCING OPERATIONS · VENDOR 360° BILINGUAL EXECUTIVE EDITION
+              </div>
+              <h2 className="font-serif-editorial text-2xl font-black text-[#14181F] mt-0.5">
+                BÁO CÁO GIAO BAN SONG NGỮ (VI | KO) — 한·베 병렬 일일 경영 브리핑
+              </h2>
+              <div className="text-xs font-mono-data text-[#475569] mt-1">
+                {REPORT_TABS.find((t) => t.id === subTab)?.label} · {rangeLabel} · Scope: {selectedVendorFilter} · DEMO DATA
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="no-print inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#B91C1C] text-white text-xs font-bold hover:bg-[#991B1B] cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              {isKo ? '인쇄 / PDF 저장' : 'In / Lưu PDF Song ngữ'}
+            </button>
+          </div>
+
+          {/* Bilingual Scorecard */}
+          <div className="print-avoid-break">
+            <h3 className="font-serif-editorial text-sm font-bold uppercase tracking-wider text-[#0B192C] border-b border-[#14181F] pb-1.5 mb-2">
+              1. Bảng Tổng hợp 7 Vendor / 7개 벤더 운영 스코어카드 ({avgHealth}% Avg Health · {avgOee}% Avg OEE)
+            </h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[11px] border border-[#D4CCB8]">
+                <thead>
+                  <tr className="bg-[#FAF7F0] border-b border-[#D4CCB8] text-[#334155]">
+                    <th className="py-1.5 px-2 text-left">Vendor</th>
+                    <th className="py-1.5 px-2 text-right">Health</th>
+                    <th className="py-1.5 px-2 text-left">Trạng thái / 상태</th>
+                    <th className="py-1.5 px-2 text-right">OEE</th>
+                    <th className="py-1.5 px-2 text-right">Defect %</th>
+                    <th className="py-1.5 px-2 text-right">Nhân lực / 인력</th>
+                    <th className="py-1.5 px-2 text-right">Vật tư / 자재</th>
+                    <th className="py-1.5 px-2 text-right">Model mới / 신모델</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5DEC9]">
+                  {filteredVendors.map((v) => (
+                    <tr key={v.id}>
+                      <td className="py-1.5 px-2 font-bold">{v.id}</td>
+                      <td className="py-1.5 px-2 text-right font-mono-data font-bold">{v.healthScore}%</td>
+                      <td className="py-1.5 px-2 font-semibold">
+                        {v.status} / {trStatus(v.status, 'ko')}
+                      </td>
+                      <td className="py-1.5 px-2 text-right font-mono-data">{v.oee}%</td>
+                      <td className="py-1.5 px-2 text-right font-mono-data">{v.defectRate.toFixed(2)}%</td>
+                      <td className="py-1.5 px-2 text-right font-mono-data">
+                        {v.manpowerActual}/{v.manpowerPlanned}
+                      </td>
+                      <td className="py-1.5 px-2 text-right font-mono-data">{v.materialReadiness}%</td>
+                      <td className="py-1.5 px-2 text-right font-mono-data">{v.newModelProgress}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Side-by-Side Open Issues (VI | KO) */}
+          <div className="space-y-3">
+            <h3 className="font-serif-editorial text-sm font-bold uppercase tracking-wider text-[#0B192C] border-b border-[#14181F] pb-1.5">
+              2. Vấn đề Trọng tâm & Hành động Khắc phục / 주요 미결 이슈 및 시정 조치 (VI | KO)
+            </h3>
+            <div className="grid grid-cols-2 gap-4 text-[11px] font-bold uppercase tracking-wider text-[#475569] border-b border-[#E5DEC9] pb-1">
+              <div>TIẾNG VIỆT (VIETNAMESE)</div>
+              <div>한국어 (KOREAN)</div>
+            </div>
+            <div className="divide-y divide-[#D4CCB8]">
+              {filteredIssues
+                .filter((i) => i.status !== 'Đã giải quyết')
+                .slice(0, 6)
+                .map((raw) => {
+                  const vi = trIssue(raw, 'vi');
+                  const ko = trIssue(raw, 'ko');
+                  return (
+                    <div
+                      key={raw.id}
+                      className="py-3 grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-4 print-avoid-break text-xs"
+                    >
+                      <div className="md:border-r md:border-[#E5DEC9] md:pr-4 print:border-r print:border-[#E5DEC9] print:pr-4 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-data font-bold text-[#0B192C]">
+                            {vi.id} · {vi.vendorId} · {DEPT_LABELS_I18N.vi[vi.department]}
+                          </span>
+                          <SeverityStamp severity={vi.severity} />
+                        </div>
+                        <div className="font-bold text-[#14181F]">{vi.title}</div>
+                        <div className="text-[#475569] text-[11px]">
+                          <strong>Nguyên nhân:</strong> {vi.rootCause}
+                        </div>
+                        <div className="text-[#15803D] text-[11px]">
+                          <strong>Hành động:</strong> {vi.action} ({vi.owner} · {vi.deadline})
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-data font-bold text-[#B91C1C]">
+                            {ko.id} · {ko.vendorId} · {DEPT_LABELS_I18N.ko[ko.department]}
+                          </span>
+                          <span className="font-mono-data text-[10px] text-[#64748B]">
+                            기한 {ko.deadline}
+                          </span>
+                        </div>
+                        <div className="font-bold text-[#14181F]">{ko.title}</div>
+                        <div className="text-[#475569] text-[11px]">
+                          <strong>원인:</strong> {ko.rootCause}
+                        </div>
+                        <div className="text-[#0B192C] text-[11px]">
+                          <strong>조치:</strong> {ko.action} ({ko.owner})
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+
+          {/* Side-by-Side Top News Dispatches (VI | KO) */}
+          <div className="space-y-3">
+            <h3 className="font-serif-editorial text-sm font-bold uppercase tracking-wider text-[#0B192C] border-b border-[#14181F] pb-1.5">
+              3. Điểm tin VENDOR DAILY / VENDOR DAILY 주요 단신 (VI | KO)
+            </h3>
+            <div className="divide-y divide-[#D4CCB8]">
+              {articles
+                .filter((a) => (a.publishStatus ?? 'Published') === 'Published')
+                .slice(0, 4)
+                .map((raw) => {
+                  const vi = trArticle(raw, 'vi');
+                  const ko = trArticle(raw, 'ko');
+                  return (
+                    <div
+                      key={raw.id}
+                      className="py-2.5 grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-4 print-avoid-break text-xs"
+                    >
+                      <div className="md:border-r md:border-[#E5DEC9] md:pr-4 print:border-r print:border-[#E5DEC9] print:pr-4">
+                        <div className="text-[10px] font-mono-data uppercase text-[#64748B]">
+                          [{vi.vendorId}] {vi.category}
+                        </div>
+                        <div className="font-serif-editorial font-bold text-[#14181F] mt-0.5">
+                          {vi.headline}
+                        </div>
+                        <p className="text-[11px] text-[#475569] mt-0.5">{vi.summary}</p>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-mono-data uppercase text-[#64748B]">
+                          [{ko.vendorId}] {ko.date}
+                        </div>
+                        <div className="font-serif-editorial font-bold text-[#14181F] mt-0.5">
+                          {ko.headline}
+                        </div>
+                        <p className="text-[11px] text-[#475569] mt-0.5">{ko.summary}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <KpiEditorialBox
@@ -393,6 +577,8 @@ export const ReportsPage: React.FC = () => {
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };
