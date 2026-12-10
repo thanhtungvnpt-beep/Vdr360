@@ -1382,7 +1382,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const publishArticle: PlatformContextValue['publishArticle'] = (article, requestedStatus) => {
-    const canPublishDirect = currentUser.role !== 'Vendor Manager (KTECH)';
+    const canPublishDirect = currentUser.vendorScope === 'ALL' && currentUser.canCreate;
     const finalStatus: NewsArticle['publishStatus'] =
       requestedStatus === 'Draft'
         ? 'Draft'

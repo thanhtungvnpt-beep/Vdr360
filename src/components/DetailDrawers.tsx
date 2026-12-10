@@ -1243,13 +1243,26 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
   const [claimPw, setClaimPw] = useState('');
   const [loginUserId, setLoginUserId] = useState('u-admin');
   const [loginPw, setLoginPw] = useState('');
-  const [provUserId, setProvUserId] = useState('u-ktech');
+  const [provUserId, setProvUserId] = useState('u-khv');
   const [provPw, setProvPw] = useState('');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [roleTab, setRoleTab] = useState<'all' | 'group' | 'managers' | 'clerks'>('all');
 
   if (!open) return null;
   const isKo = language === 'ko';
+
+  const groupUsers = users.filter((u) => u.vendorScope === 'ALL');
+  const vendorManagers = users.filter((u) => u.role.startsWith('Vendor Manager'));
+  const lineClerks = users.filter((u) => u.role.startsWith('Line/QA Clerk'));
+  const displayedUsers =
+    roleTab === 'group'
+      ? groupUsers
+      : roleTab === 'managers'
+        ? vendorManagers
+        : roleTab === 'clerks'
+          ? lineClerks
+          : users;
 
   const handleClaim = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1363,6 +1376,29 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                 </span>
               </div>
             )}
+            <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] font-mono-data">
+              {[
+                { label: isKo ? '신규 등록' : 'Tạo mới', ok: currentUser.canCreate },
+                { label: isKo ? '데이터 수정' : 'Cập nhật', ok: currentUser.canEdit },
+                { label: isKo ? '삭제 권한' : 'Xóa hồ sơ', ok: currentUser.canDelete },
+                { label: isKo ? 'AI 실행 승인' : 'Duyệt AI', ok: currentUser.canApproveAI },
+                {
+                  label: isKo ? '즉시 발행' : 'Đăng tin trực tiếp',
+                  ok: currentUser.vendorScope === 'ALL' && currentUser.canCreate,
+                },
+              ].map((perm) => (
+                <span
+                  key={perm.label}
+                  className={`px-2 py-0.5 border font-semibold ${
+                    perm.ok
+                      ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]'
+                      : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#64748B]'
+                  }`}
+                >
+                  {perm.ok ? '✓' : '✕'} {perm.label}
+                </span>
+              ))}
+            </div>
           </div>
 
           {/* Server Auth Claim / Login / Provisioning */}
@@ -1423,11 +1459,27 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                     onChange={(e) => setLoginUserId(e.target.value)}
                     className="border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-semibold"
                   >
-                    {users.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.role} ({u.vendorScope})
-                      </option>
-                    ))}
+                    <optgroup label={isKo ? '그룹 관리자 & 부서장' : 'Group & Phòng ban (4)'}>
+                      {groupUsers.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.role} ({u.vendorScope})
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label={isKo ? '7개 벤더 공장장 (Vendor Managers)' : '7 Giám đốc Vendor (7)'}>
+                      {vendorManagers.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.role} — {u.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label={isKo ? '7개 벤더 현장 입력 (Line/QA Clerks)' : '7 Thư ký Ca / QA Vendor (7)'}>
+                      {lineClerks.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.role} — {u.name}
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                   <input
                     type="password"
@@ -1452,7 +1504,7 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                     className="pt-2.5 border-t border-[#E5DEC9] space-y-2"
                   >
                     <div className="font-bold text-[#334155]">
-                      {isKo ? '관리자 전용: 부서/벤더 담당자 비밀번호 발급' : 'Admin cấp mật khẩu riêng cho các tài khoản Phòng ban / Vendor:'}
+                      {isKo ? '관리자 전용: 7개 벤더 및 부서 담당자 비밀번호 발급' : 'Admin cấp mật khẩu cho toàn bộ 7 Vendor & Phòng ban:'}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <select
@@ -1460,13 +1512,29 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                         onChange={(e) => setProvUserId(e.target.value)}
                         className="border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5"
                       >
-                        {users
-                          .filter((u) => u.id !== 'u-admin')
-                          .map((u) => (
+                        <optgroup label={isKo ? '부서장' : 'Trưởng bộ phận'}>
+                          {groupUsers
+                            .filter((u) => u.id !== 'u-admin')
+                            .map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.role} — {authStatus.configuredUserIds.includes(u.id) ? '✓ Đã cấp' : 'Chưa đặt'}
+                              </option>
+                            ))}
+                        </optgroup>
+                        <optgroup label={isKo ? '7개 벤더 관리자' : '7 Vendor Managers'}>
+                          {vendorManagers.map((u) => (
                             <option key={u.id} value={u.id}>
                               {u.role} — {authStatus.configuredUserIds.includes(u.id) ? '✓ Đã cấp' : 'Chưa đặt'}
                             </option>
                           ))}
+                        </optgroup>
+                        <optgroup label={isKo ? '7개 벤더 입력 담당자' : '7 Line/QA Clerks'}>
+                          {lineClerks.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.role} — {authStatus.configuredUserIds.includes(u.id) ? '✓ Đã cấp' : 'Chưa đặt'}
+                            </option>
+                          ))}
+                        </optgroup>
                       </select>
                       <input
                         type="password"
@@ -1502,13 +1570,36 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
             )}
           </div>
 
-          {/* Demo Role Switcher */}
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-[#475569] mb-2">
-              {isKo ? 'RBAC 테스트용 역할 전환 (UI 미리보기)' : 'Chuyển nhanh vai trò kiểm thử giao diện RBAC'}
+          {/* Demo Role Switcher with Group/Vendor Tabs */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+                {isKo
+                  ? `RBAC 역할 전환 (${users.length}개 계정 · 전 7개 벤더)`
+                  : `Chuyển đổi vai trò RBAC (${users.length} tài khoản · Đủ 7 Vendor)`}
+              </div>
+              <div className="flex flex-wrap border border-[#D4CCB8] bg-white text-[11px]">
+                {[
+                  { id: 'all' as const, label: isKo ? `전체 (${users.length})` : `Tất cả (${users.length})` },
+                  { id: 'group' as const, label: isKo ? '그룹/부서 (4)' : 'Group (4)' },
+                  { id: 'managers' as const, label: isKo ? '벤더 관리자 (7)' : 'Vendor Mgr (7)' },
+                  { id: 'clerks' as const, label: isKo ? '현장 입력 (7)' : 'Line/QA Clerk (7)' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setRoleTab(t.id)}
+                    className={`px-2.5 py-1 font-semibold cursor-pointer ${
+                      roleTab === t.id ? 'bg-[#0B192C] text-white' : 'text-[#475569] hover:bg-[#FAF7F0]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid sm:grid-cols-2 gap-2">
-              {users.map((u) => (
+            <div className="grid sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+              {displayedUsers.map((u) => (
                 <button
                   key={u.id}
                   type="button"
@@ -1520,11 +1611,11 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs font-bold">
-                    <span>{u.role}</span>
-                    {u.id === currentUser.id && <UserCheck className="w-3.5 h-3.5" />}
+                    <span className="truncate pr-2">{u.role}</span>
+                    {u.id === currentUser.id && <UserCheck className="w-3.5 h-3.5 shrink-0" />}
                   </div>
-                  <div className="text-xs opacity-80 mt-0.5">
-                    {u.name} · Scope: {u.vendorScope} / {u.departmentScope}
+                  <div className="text-[11px] opacity-80 mt-0.5 truncate">
+                    {u.name} · {u.vendorScope} / {u.departmentScope}
                   </div>
                 </button>
               ))}

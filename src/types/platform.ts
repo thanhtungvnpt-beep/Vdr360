@@ -35,10 +35,11 @@ export type DateRangePreset = 'today' | '7d' | '30d' | 'q4';
 
 export type UserRole =
   | 'Central Group Admin'
-  | 'Vendor Manager (KTECH)'
   | 'EQM Department Lead'
   | 'Quality Assurance Lead'
-  | 'Production Planner';
+  | 'Production Planner'
+  | `Vendor Manager (${VendorId})`
+  | `Line/QA Clerk (${VendorId})`;
 
 export interface UserProfile {
   id: string;

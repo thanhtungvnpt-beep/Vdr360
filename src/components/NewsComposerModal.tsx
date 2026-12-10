@@ -58,7 +58,7 @@ export const NewsComposerModal: React.FC = () => {
   } = usePlatform();
 
   const isKo = language === 'ko';
-  const canPublishDirect = currentUser.role !== 'Vendor Manager (KTECH)';
+  const canPublishDirect = currentUser.vendorScope === 'ALL' && currentUser.canCreate;
 
   const [category, setCategory] = useState<NewsArticle['category']>('CẢNH BÁO');
   const [vendorId, setVendorId] = useState<VendorId>('KTECH');

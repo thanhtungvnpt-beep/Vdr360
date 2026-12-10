@@ -43,13 +43,6 @@ const KNOWN_ROLES: Record<
     vendorScope: 'ALL',
     departmentScope: 'ALL',
   },
-  'u-ktech': {
-    name: 'Lê Minh Khang (LK)',
-    email: 'khang.le@ktech-vina.vn',
-    role: 'Vendor Manager (KTECH)',
-    vendorScope: 'KTECH',
-    departmentScope: 'ALL',
-  },
   'u-eqm': {
     name: 'Phạm Hoàng Nam (PN)',
     email: 'nam.pham@outsourcing-group.vn',
@@ -69,6 +62,104 @@ const KNOWN_ROLES: Record<
     email: 'anh.vu@outsourcing-group.vn',
     role: 'Production Planner',
     vendorScope: 'ALL',
+    departmentScope: 'Production',
+  },
+  'u-khv': {
+    name: 'Park Joon-Ho (PJ)',
+    email: 'park.jh@khv-vina.vn',
+    role: 'Vendor Manager (KHV)',
+    vendorScope: 'KHV',
+    departmentScope: 'ALL',
+  },
+  'u-daal': {
+    name: 'Nguyễn Văn Hùng (NH)',
+    email: 'hung.nv@daal-vina.vn',
+    role: 'Vendor Manager (DAAL)',
+    vendorScope: 'DAAL',
+    departmentScope: 'ALL',
+  },
+  'u-dream': {
+    name: 'Choi Min-Seok (CM)',
+    email: 'choi.ms@dreamtech-vina.vn',
+    role: 'Vendor Manager (DREAM TECH)',
+    vendorScope: 'DREAM TECH',
+    departmentScope: 'ALL',
+  },
+  'u-ktech': {
+    name: 'Lê Minh Khang (LK)',
+    email: 'khang.le@ktech-vina.vn',
+    role: 'Vendor Manager (KTECH)',
+    vendorScope: 'KTECH',
+    departmentScope: 'ALL',
+  },
+  'u-hstec': {
+    name: 'Kim Tae-Hyun (KT)',
+    email: 'kim.th@hstec-vina.vn',
+    role: 'Vendor Manager (HSTEC)',
+    vendorScope: 'HSTEC',
+    departmentScope: 'ALL',
+  },
+  'u-hojeong': {
+    name: 'Lee Jung-Woo (LJ)',
+    email: 'lee.jw@hojeong-vina.vn',
+    role: 'Vendor Manager (HOJEONG)',
+    vendorScope: 'HOJEONG',
+    departmentScope: 'ALL',
+  },
+  'u-hjvn': {
+    name: 'Đặng Hoàng Sơn (DS)',
+    email: 'son.dh@hojeongvina.vn',
+    role: 'Vendor Manager (HOJEONG VINA)',
+    vendorScope: 'HOJEONG VINA',
+    departmentScope: 'ALL',
+  },
+  'u-clerk-khv': {
+    name: 'Nguyễn Văn Tài (VT)',
+    email: 'tai.nv@khv-vina.vn',
+    role: 'Line/QA Clerk (KHV)',
+    vendorScope: 'KHV',
+    departmentScope: 'Production',
+  },
+  'u-clerk-daal': {
+    name: 'Phạm Quốc Việt (QV)',
+    email: 'viet.pq@daal-vina.vn',
+    role: 'Line/QA Clerk (DAAL)',
+    vendorScope: 'DAAL',
+    departmentScope: 'Production',
+  },
+  'u-clerk-dream': {
+    name: 'Trần Thị Mai (TM)',
+    email: 'mai.tt@dreamtech-vina.vn',
+    role: 'Line/QA Clerk (DREAM TECH)',
+    vendorScope: 'DREAM TECH',
+    departmentScope: 'Quality',
+  },
+  'u-clerk-ktech': {
+    name: 'Hoàng Tuấn Anh (TA)',
+    email: 'anh.ht@ktech-vina.vn',
+    role: 'Line/QA Clerk (KTECH)',
+    vendorScope: 'KTECH',
+    departmentScope: 'Production',
+  },
+  'u-clerk-hstec': {
+    name: 'Vũ Minh Đức (MD)',
+    email: 'duc.vm@hstec-vina.vn',
+    role: 'Line/QA Clerk (HSTEC)',
+    vendorScope: 'HSTEC',
+    departmentScope: 'EQM',
+  },
+  'u-clerk-hojeong': {
+    name: 'Bùi Ngọc Lan (NL)',
+    email: 'lan.bn@hojeong-vina.vn',
+    role: 'Line/QA Clerk (HOJEONG)',
+    vendorScope: 'HOJEONG',
+    departmentScope: 'Quality',
+  },
+  'u-clerk-hjvn': {
+    name: 'Ngô Thanh Tùng (TT)',
+    email: 'tung.nt@hojeongvina.vn',
+    role: 'Line/QA Clerk (HOJEONG VINA)',
+    vendorScope: 'HOJEONG VINA',
     departmentScope: 'Production',
   },
 };
@@ -245,13 +336,36 @@ function saveWorkspaceStateToDisk() {
   }
 }
 
-// Verify vendor-scoped user only edits records belonging to their vendorScope
+// Verify vendor-scoped and role-restricted users only perform permitted mutations
 function checkVendorScopeViolation(
-  vendorScope: string,
+  claims: TokenClaims,
   prevPayload: Record<string, unknown> | undefined,
   nextPayload: Record<string, unknown>
 ): string | null {
-  if (vendorScope === 'ALL' || !prevPayload) return null;
+  if (!prevPayload) return null;
+  const { vendorScope, role } = claims;
+
+  if (role !== 'Central Group Admin') {
+    for (const delKey of ['issues', 'ncrs', 'articles']) {
+      const prevArr = Array.isArray(prevPayload[delKey]) ? prevPayload[delKey] : [];
+      const nextArr = Array.isArray(nextPayload[delKey]) ? nextPayload[delKey] : [];
+      if (nextArr.length < prevArr.length) {
+        return `Permission denied (${role}): deleting ${delKey} requires Central Group Admin.`;
+      }
+    }
+  }
+
+  if (role.startsWith('Line/QA Clerk')) {
+    for (const createKey of ['issues', 'ncrs', 'articles', 'materials', 'transfers']) {
+      const prevArr = Array.isArray(prevPayload[createKey]) ? prevPayload[createKey] : [];
+      const nextArr = Array.isArray(nextPayload[createKey]) ? nextPayload[createKey] : [];
+      if (nextArr.length > prevArr.length) {
+        return `Permission denied (${role}): Line/QA Clerks can update metrics but cannot create new ${createKey} records.`;
+      }
+    }
+  }
+
+  if (vendorScope === 'ALL') return null;
   const scopedCollections = [
     'lines',
     'equipment',
@@ -501,7 +615,7 @@ app.post('/api/workspace', (req, res) => {
       return res.status(400).json({ error: 'Invalid workspace payload' });
     }
     const scopeError = checkVendorScopeViolation(
-      claims.vendorScope,
+      claims,
       sharedWorkspaceState?.payload,
       payload
     );
