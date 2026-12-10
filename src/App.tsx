@@ -25,6 +25,7 @@ import { NewModelPage } from './pages/NewModelPage';
 import { IssueCenterPage } from './pages/IssueCenterPage';
 import { AiAdvisorPage } from './pages/AiAdvisorPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { WorkflowPage } from './pages/WorkflowPage';
 
 const WorkspaceShell: React.FC = () => {
   const { activePage, setActivePage, language } = usePlatform();
@@ -57,6 +58,14 @@ const WorkspaceShell: React.FC = () => {
         return <AiAdvisorPage />;
       case 'reports':
         return <ReportsPage />;
+      case 'workflow':
+        return (
+          <WorkflowPage
+            onOpenCsvImport={() => setCsvOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenProfile={() => setProfileOpen(true)}
+          />
+        );
       default:
         return <VendorDailyPage />;
     }
@@ -98,6 +107,13 @@ const WorkspaceShell: React.FC = () => {
             className="hover:text-[#14181F] underline cursor-pointer"
           >
             {isKo ? '경영 보고서' : 'Báo cáo điều hành'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActivePage('workflow')}
+            className="hover:text-[#14181F] underline cursor-pointer"
+          >
+            {isKo ? '운영 워크플로우' : 'Luồng công việc'}
           </button>
           <button
             type="button"

@@ -19,7 +19,8 @@ export type PageId =
   | 'material'
   | 'new-model'
   | 'reports'
-  | 'ai-advisor';
+  | 'ai-advisor'
+  | 'workflow';
 
 export type DepartmentId =
   | 'Production'

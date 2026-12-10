@@ -24,6 +24,7 @@ const NAV_IDS: PageId[] = [
   'new-model',
   'reports',
   'ai-advisor',
+  'workflow',
 ];
 
 export const GlobalNav: React.FC<{

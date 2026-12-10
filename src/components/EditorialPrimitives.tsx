@@ -277,4 +277,5 @@ export const PAGE_LABELS: Record<PageId, string> = {
   'new-model': 'New Model',
   reports: 'Reports',
   'ai-advisor': 'AI Advisor',
+  workflow: 'Workflow',
 };

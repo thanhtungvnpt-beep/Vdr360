@@ -22,6 +22,7 @@ export const NAV_LABELS_I18N: Record<Language, Record<PageId, string>> = {
     'new-model': 'New Model',
     reports: 'Reports',
     'ai-advisor': 'AI Advisor',
+    workflow: 'Workflow',
   },
   ko: {
     'vendor-daily': 'VENDOR DAILY',
@@ -34,6 +35,7 @@ export const NAV_LABELS_I18N: Record<Language, Record<PageId, string>> = {
     'new-model': '신모델 개발',
     reports: '보고서',
     'ai-advisor': 'AI 어드바이저',
+    workflow: '워크플로우',
   },
 };
 
