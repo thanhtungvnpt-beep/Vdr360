@@ -190,6 +190,43 @@ export interface IsoComplianceRecord {
   expiryDate: string;
   auditStatus: 'Passed' | 'Minor NC' | 'Scheduled';
   nonComplianceCount: number;
+  certificateNo?: string;
+  certBody?: string;
+  lastAuditDate?: string;
+  certificateFile?: EvidenceFile;
+}
+
+export type AuditTemplateId = 'PROCESS_LINE' | 'ISO_SYSTEM' | 'ESD_EHS';
+
+export type AuditItemResult = 'Pass' | 'Minor NC' | 'Major NC' | 'N/A';
+
+export interface AuditChecksheetItem {
+  id: string;
+  clause: string;
+  criterion: string;
+  koCriterion?: string;
+  result: AuditItemResult;
+  finding?: string;
+  evidencePhotoUrl?: string;
+  linkedCapaId?: string;
+}
+
+export interface AuditChecksheet {
+  id: string;
+  vendorId: VendorId;
+  isoRecordId?: string;
+  templateId: AuditTemplateId;
+  templateName: string;
+  lineOrArea: string;
+  auditor: string;
+  auditDate: string;
+  status: 'Draft' | 'Completed';
+  items: AuditChecksheetItem[];
+  scorePct: number;
+  minorCount: number;
+  majorCount: number;
+  overallResult: 'Passed' | 'Minor NC' | 'Major NC';
+  summaryNote?: string;
 }
 
 export interface ManpowerDeptBreakdown {

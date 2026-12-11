@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
+  Download,
+  FileText,
   Lock,
   Newspaper,
+  Paperclip,
   Plus,
+  Printer,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -25,14 +31,23 @@ import {
   YAxis,
 } from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
-import { IMAGE_ASSETS, WEEKLY_HEALTH_TREND } from '../data/demoData';
+import { AUDIT_CHECKSHEET_TEMPLATES, IMAGE_ASSETS, WEEKLY_HEALTH_TREND } from '../data/demoData';
 import {
   DepartmentHeader,
   EditorialImage,
   KpiEditorialBox,
   SeverityStamp,
 } from '../components/EditorialPrimitives';
-import { CapaRecord, IsoComplianceRecord, NcrRecord, SeverityLevel, VendorId } from '../types/platform';
+import {
+  AuditChecksheetItem,
+  AuditItemResult,
+  AuditTemplateId,
+  CapaRecord,
+  IsoComplianceRecord,
+  NcrRecord,
+  SeverityLevel,
+  VendorId,
+} from '../types/platform';
 
 export const QualityPage: React.FC = () => {
   const {
@@ -40,6 +55,7 @@ export const QualityPage: React.FC = () => {
     ncrs,
     capas,
     isoRecords,
+    auditChecksheets,
     selectedVendorFilter,
     addNcr,
     updateNcr,
@@ -47,6 +63,9 @@ export const QualityPage: React.FC = () => {
     addCapa,
     updateCapa,
     updateIsoRecord,
+    addAuditChecksheet,
+    updateAuditChecksheet,
+    uploadEvidenceFile,
     openNewsComposer,
     setActivePage,
     currentUser,
@@ -106,6 +125,27 @@ export const QualityPage: React.FC = () => {
   const [capaEditAction, setCapaEditAction] = useState('');
   const [capaEditPct, setCapaEditPct] = useState(0);
   const [capaEditStatus, setCapaEditStatus] = useState<CapaRecord['status']>('In Progress');
+
+  // ISO Certificate Renewal & Attachment Modal
+  const [editingIsoId, setEditingIsoId] = useState<string | null>(null);
+  const [isoEditNo, setIsoEditNo] = useState('');
+  const [isoEditBody, setIsoEditBody] = useState('');
+  const [isoEditExpiry, setIsoEditExpiry] = useState('');
+  const [isoEditDocStatus, setIsoEditDocStatus] = useState<IsoComplianceRecord['documentStatus']>('Valid');
+  const [uploadingIsoCert, setUploadingIsoCert] = useState(false);
+
+  // Streamlined Audit Checksheet Creator, Grader & Print Sheet
+  const [newAuditVendor, setNewAuditVendor] = useState<VendorId>(
+    currentUser.vendorScope === 'ALL' ? 'KTECH' : currentUser.vendorScope
+  );
+  const [newAuditTemplate, setNewAuditTemplate] = useState<AuditTemplateId>('PROCESS_LINE');
+  const [newAuditArea, setNewAuditArea] = useState('Line 01 / SMT');
+  const [newAuditIsoId, setNewAuditIsoId] = useState('');
+  const [activeChecksheetId, setActiveChecksheetId] = useState<string | null>(null);
+  const [draftChecksheetItems, setDraftChecksheetItems] = useState<AuditChecksheetItem[]>([]);
+  const [draftSummaryNote, setDraftSummaryNote] = useState('');
+  const [uploadingAuditItemPhotoId, setUploadingAuditItemPhotoId] = useState<string | null>(null);
+  const [printChecksheetId, setPrintChecksheetId] = useState<string | null>(null);
 
   const notify = (msg: string) => {
     setSaveNotice(msg);
@@ -167,6 +207,117 @@ export const QualityPage: React.FC = () => {
     effectiveVendorFilter === 'ALL'
       ? isoRecords
       : isoRecords.filter((i) => i.vendorId === effectiveVendorFilter);
+  const filteredChecksheets =
+    effectiveVendorFilter === 'ALL'
+      ? auditChecksheets
+      : auditChecksheets.filter((c) => c.vendorId === effectiveVendorFilter);
+
+  const editingIso = editingIsoId ? isoRecords.find((r) => r.id === editingIsoId) || null : null;
+  const activeChecksheet = activeChecksheetId
+    ? auditChecksheets.find((s) => s.id === activeChecksheetId) || null
+    : null;
+  const printChecksheet = printChecksheetId
+    ? auditChecksheets.find((s) => s.id === printChecksheetId) || null
+    : null;
+
+  const getDaysUntilExpiry = (expiryDate: string): number => {
+    const ref = new Date('2026-12-11T00:00:00');
+    const exp = new Date(`${expiryDate}T00:00:00`);
+    if (Number.isNaN(exp.getTime())) return 999;
+    return Math.round((exp.getTime() - ref.getTime()) / (1000 * 60 * 60 * 24));
+  };
+
+  const expiringIsoList = filteredIso.filter(
+    (r) => getDaysUntilExpiry(r.expiryDate) <= 60 || r.documentStatus === 'Renewal Pending'
+  );
+
+  const handleOpenOrDownloadIsoCert = (iso: IsoComplianceRecord) => {
+    const file = iso.certificateFile;
+    if (!file) return;
+    if (file.url.startsWith('demo://')) {
+      const text = [
+        `ISO COMPLIANCE CERTIFICATE RECORD (DEMO)`,
+        `========================================`,
+        `Vendor          : ${iso.vendorId}`,
+        `Standard        : ${iso.standard}`,
+        `Certificate No. : ${iso.certificateNo || 'N/A'}`,
+        `Certifying Body : ${iso.certBody || 'Accredited CB'}`,
+        `Document Status : ${iso.documentStatus}`,
+        `Expiry Date     : ${iso.expiryDate}`,
+        `Last Audit Date : ${iso.lastAuditDate || 'N/A'} (${iso.auditStatus})`,
+        `Attachment File : ${file.name} (${file.mimeType})`,
+      ].join('\n');
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${file.name.replace(/\.[^.]+$/, '')}_INFO.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = file.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const openEditIsoModal = (row: IsoComplianceRecord) => {
+    setEditingIsoId(row.id);
+    setIsoEditNo(row.certificateNo || '');
+    setIsoEditBody(row.certBody || '');
+    setIsoEditExpiry(row.expiryDate);
+    setIsoEditDocStatus(row.documentStatus);
+  };
+
+  const openChecksheetGrader = (sheetId: string) => {
+    const target = auditChecksheets.find((s) => s.id === sheetId);
+    if (!target) return;
+    setActiveChecksheetId(sheetId);
+    setDraftChecksheetItems(target.items.map((it) => ({ ...it })));
+    setDraftSummaryNote(target.summaryNote || '');
+  };
+
+  const handleCreateChecksheet = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canApproveQuality) return;
+    const vendorTarget =
+      currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : newAuditVendor;
+    const tpl =
+      AUDIT_CHECKSHEET_TEMPLATES.find((t) => t.id === newAuditTemplate) ||
+      AUDIT_CHECKSHEET_TEMPLATES[0];
+    const items: AuditChecksheetItem[] = tpl.items.map((it) => ({
+      ...it,
+      result: 'Pass',
+    }));
+    const createdId = addAuditChecksheet({
+      vendorId: vendorTarget,
+      isoRecordId: newAuditIsoId || undefined,
+      templateId: tpl.id,
+      templateName: isKo ? tpl.koName : tpl.name,
+      lineOrArea: newAuditArea.trim() || 'Line 01',
+      auditor: currentUser.name,
+      auditDate: '2026-12-11',
+      status: 'Draft',
+      items,
+      summaryNote: '',
+    });
+    if (createdId) {
+      setActiveChecksheetId(createdId);
+      setDraftChecksheetItems(items);
+      setDraftSummaryNote('');
+      notify(
+        isKo
+          ? `새 감사 체크시트 ${createdId} 생성 완료 — 항목별 판정을 입력하세요.`
+          : `Đã tạo Checksheet ${createdId} — chọn Đạt / Minor / Major từng dòng.`
+      );
+    }
+  };
 
   const avgDefectRate = (
     filteredVendors.reduce((a, v) => a + v.defectRate, 0) /
@@ -762,58 +913,160 @@ export const QualityPage: React.FC = () => {
 
       {/* ISO TAB */}
       {subTab === 'iso' && (
-        <div className="bg-white border border-[#D4CCB8]">
-          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8]">
-            <h3 className="font-serif-editorial text-base font-bold">
-              {isKo
-                ? 'F. ISO 표준 인증 및 유효기간 관리'
-                : 'F. Quản lý Hồ sơ & Hiệu lực Chứng nhận ISO'}
-            </h3>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
-                  <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
-                  <th className="py-2 px-3 text-left">{isKo ? 'ISO 표준' : 'Tiêu chuẩn ISO'}</th>
-                  <th className="py-2 px-3 text-left">{isKo ? '인증 문서 상태' : 'Tình trạng hồ sơ'}</th>
-                  <th className="py-2 px-3 text-left">{isKo ? '만료일' : 'Ngày hết hạn'}</th>
-                  <th className="py-2 px-3 text-left">{isKo ? '감사 결과' : 'Kết quả Audit'}</th>
-                  <th className="py-2 px-3 text-right">{isKo ? '지적 건수' : 'Điểm chưa tuân thủ'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5DEC9]">
-                {filteredIso.map((row) => (
-                  <tr key={row.id} className="hover:bg-[#FAF7F0]">
-                    <td className="py-2.5 px-3 font-bold">{row.vendorId}</td>
-                    <td className="py-2.5 px-3 font-mono-data font-semibold">{row.standard}</td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={
-                          row.documentStatus === 'Valid'
-                            ? 'text-[#15803D] font-bold'
-                            : row.documentStatus === 'Action Required'
-                              ? 'text-[#B91C1C] font-bold'
-                              : 'text-[#B45309] font-bold'
-                        }
-                      >
-                        {row.documentStatus}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono-data">{row.expiryDate}</td>
-                    <td className="py-2.5 px-3">{row.auditStatus}</td>
-                    <td className="py-2.5 px-3 text-right font-mono-data font-bold">
-                      {row.nonComplianceCount}
-                    </td>
+        <div className="space-y-4">
+          {expiringIsoList.length > 0 && (
+            <div className="bg-[#FEF3C7] border border-[#F59E0B] px-4 py-2.5 text-xs text-[#92400E] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-[#B45309]" />
+                <span>
+                  <strong>
+                    {isKo
+                      ? `만료 임박·갱신 필요 인증 (${expiringIsoList.length}건):`
+                      : `Cảnh báo chứng nhận sắp hết hạn ≤ 60 ngày (${expiringIsoList.length} hồ sơ):`}
+                  </strong>{' '}
+                  {expiringIsoList
+                    .map((r) => {
+                      const d = getDaysUntilExpiry(r.expiryDate);
+                      return `${r.vendorId} ${r.standard} (${d < 0 ? (isKo ? '만료' : 'Quá hạn') : `${d}d`})`;
+                    })
+                    .join(' · ')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('audit')}
+                className="font-bold underline cursor-pointer text-[#92400E]"
+              >
+                {isKo ? '체크시트 감사로 이동 →' : 'Mở Checksheet Audit →'}
+              </button>
+            </div>
+          )}
+
+          <div className="bg-white border border-[#D4CCB8]">
+            <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-serif-editorial text-base font-bold">
+                {isKo
+                  ? 'F. ISO 표준 인증, 유효기간 경보 및 인증서 파일 관리'
+                  : 'F. Quản lý Hồ sơ, Cảnh báo Hạn & Tệp Chứng nhận ISO'}
+              </h3>
+              <span className="text-[11px] font-mono-data text-[#64748B]">
+                {isKo ? '기준일: 2026-12-11' : 'Mốc đối chiếu: 2026-12-11'}
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                    <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? 'ISO 표준' : 'Tiêu chuẩn'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '인증번호 / 기관' : 'Số CN / Tổ chức'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '만료일 / 잔여' : 'Hết hạn / Còn lại'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '문서 & 인증서' : 'Hồ sơ & Tệp PDF'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '감사 결과' : 'Audit gần nhất'}</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '지적' : 'NC'}</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '관리' : 'Thao tác'}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#E5DEC9]">
+                  {filteredIso.map((row) => {
+                    const daysLeft = getDaysUntilExpiry(row.expiryDate);
+                    const editable = canApproveQuality && canEditVendor(row.vendorId);
+                    return (
+                      <tr key={row.id} className="hover:bg-[#FAF7F0]">
+                        <td className="py-2.5 px-3 font-bold text-[#0B192C]">{row.vendorId}</td>
+                        <td className="py-2.5 px-3 font-mono-data font-semibold">{row.standard}</td>
+                        <td className="py-2.5 px-3 text-[11px]">
+                          <div className="font-mono-data font-semibold text-[#14181F]">
+                            {row.certificateNo || '—'}
+                          </div>
+                          <div className="text-[#64748B]">{row.certBody || '—'}</div>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono-data whitespace-nowrap">
+                          <span>{row.expiryDate}</span>
+                          <span
+                            className={`ml-1.5 px-1.5 py-0.5 text-[10px] font-bold ${
+                              daysLeft < 0
+                                ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                                : daysLeft <= 60
+                                  ? 'bg-[#FEF3C7] text-[#B45309]'
+                                  : 'bg-[#DCFCE7] text-[#15803D]'
+                            }`}
+                          >
+                            {daysLeft < 0 ? (isKo ? '만료' : 'Quá hạn') : `${daysLeft}d`}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 space-y-1">
+                          <div
+                            className={
+                              row.documentStatus === 'Valid'
+                                ? 'text-[#15803D] font-bold'
+                                : row.documentStatus === 'Action Required'
+                                  ? 'text-[#B91C1C] font-bold'
+                                  : 'text-[#B45309] font-bold'
+                            }
+                          >
+                            {row.documentStatus}
+                          </div>
+                          {row.certificateFile ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenOrDownloadIsoCert(row)}
+                              className="inline-flex items-center gap-1 text-[11px] text-[#0B192C] hover:underline font-medium cursor-pointer"
+                            >
+                              <Paperclip className="w-3 h-3" />
+                              <span className="truncate max-w-[140px]">{row.certificateFile.name}</span>
+                            </button>
+                          ) : (
+                            <span className="text-[10px] italic text-[#94A3B8]">
+                              {isKo ? '인증서 미첨부' : 'Chưa đính kèm PDF'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-[11px]">
+                          <div
+                            className={`font-bold ${
+                              row.auditStatus === 'Passed'
+                                ? 'text-[#15803D]'
+                                : row.auditStatus === 'Minor NC'
+                                  ? 'text-[#B91C1C]'
+                                  : 'text-[#B45309]'
+                            }`}
+                          >
+                            {row.auditStatus}
+                          </div>
+                          {row.lastAuditDate && (
+                            <div className="font-mono-data text-[#64748B]">{row.lastAuditDate}</div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono-data font-bold">
+                          {row.nonComplianceCount}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {editable ? (
+                            <button
+                              type="button"
+                              onClick={() => openEditIsoModal(row)}
+                              className="px-2 py-1 border border-[#0B192C] text-[#0B192C] bg-white hover:bg-[#0B192C] hover:text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              {isKo ? '갱신·첨부' : 'Cập nhật / PDF'}
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-[#94A3B8]">
+                              {isKo ? '조회전용' : 'Chỉ xem'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {/* DEDICATED AUDIT FINDINGS & VERIFICATION SCREEN (Locked to Manager / QA Lead / Admin) */}
+      {/* DEDICATED AUDIT CHECKSHEET GRADER & ISO VERIFICATION */}
       {subTab === 'audit' && (
         <div className="space-y-4">
           {!canApproveQuality && (
@@ -821,11 +1074,213 @@ export const QualityPage: React.FC = () => {
               <Lock className="w-3.5 h-3.5 shrink-0" />
               <span>
                 {isKo
-                  ? 'Audit 판정 변경 및 Passed 승인은 Vendor Manager 또는 QA Lead / Group Admin 전용입니다.'
-                  : 'Chỉ Vendor Manager, QA Lead hoặc Group Admin mới được thay đổi kết quả Audit & xác nhận Passed.'}
+                  ? 'Audit 체크시트 생성·채점 및 Passed 확정은 Vendor Manager 또는 QA Lead / Group Admin 전용입니다.'
+                  : 'Chỉ Vendor Manager, QA Lead hoặc Group Admin mới được tạo Checksheet Audit, chấm điểm & xác nhận Passed.'}
               </span>
             </div>
           )}
+
+          {/* Quick Checksheet Creator */}
+          {canApproveQuality && (
+            <form
+              onSubmit={handleCreateChecksheet}
+              className="bg-white border border-[#D4CCB8] p-4 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end text-xs"
+            >
+              <div className="md:col-span-2">
+                <label className="block text-[10px] font-bold uppercase text-[#64748B] mb-1">
+                  Vendor
+                </label>
+                <select
+                  value={currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : newAuditVendor}
+                  disabled={currentUser.vendorScope !== 'ALL'}
+                  onChange={(e) => {
+                    setNewAuditVendor(e.target.value as VendorId);
+                    setNewAuditIsoId('');
+                  }}
+                  className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1.5 font-semibold disabled:opacity-75"
+                >
+                  {vendors.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-3">
+                <label className="block text-[10px] font-bold uppercase text-[#64748B] mb-1">
+                  {isKo ? '표준 체크시트 양식' : 'Bộ Checksheet chuẩn'}
+                </label>
+                <select
+                  value={newAuditTemplate}
+                  onChange={(e) => setNewAuditTemplate(e.target.value as AuditTemplateId)}
+                  className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1.5 font-semibold"
+                >
+                  {AUDIT_CHECKSHEET_TEMPLATES.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {isKo ? tpl.koName : tpl.name} ({tpl.items.length})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-[10px] font-bold uppercase text-[#64748B] mb-1">
+                  {isKo ? '점검 라인 / 구역' : 'Dây chuyền / Khu vực'}
+                </label>
+                <input
+                  type="text"
+                  value={newAuditArea}
+                  onChange={(e) => setNewAuditArea(e.target.value)}
+                  placeholder="Line 01 / SMT..."
+                  className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
+                />
+              </div>
+              <div className="md:col-span-3">
+                <label className="block text-[10px] font-bold uppercase text-[#64748B] mb-1">
+                  {isKo ? '연계 ISO 인증 (선택)' : 'Gắn hồ sơ ISO (tùy chọn)'}
+                </label>
+                <select
+                  value={newAuditIsoId}
+                  onChange={(e) => setNewAuditIsoId(e.target.value)}
+                  className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1.5"
+                >
+                  <option value="">
+                    {isKo ? '-- 일반 현장 Audit --' : '-- Audit hiện trường độc lập --'}
+                  </option>
+                  {isoRecords
+                    .filter(
+                      (iso) =>
+                        iso.vendorId ===
+                        (currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : newAuditVendor)
+                    )
+                    .map((iso) => (
+                      <option key={iso.id} value={iso.id}>
+                        {iso.vendorId} · {iso.standard}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="md:col-span-2">
+                <button
+                  type="submit"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white font-bold hover:bg-[#1E3A5F] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {isKo ? '체크시트 시작' : 'Tạo Checksheet'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Active Audit Checksheets List */}
+          <div className="bg-white border border-[#D4CCB8]">
+            <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
+                {isKo
+                  ? `G. 현장 Audit 체크시트 평가 이력 (${filteredChecksheets.length}건)`
+                  : `G. Danh sách Checksheet Đánh giá Hiện trường (${filteredChecksheets.length} phiếu)`}
+              </h3>
+              <span className="text-[11px] font-mono-data text-[#64748B]">
+                {isKo ? '항목별 Pass / Minor / Major 원클릭 판정' : 'Chấm nhanh Đạt / Minor / Major từng tiêu chí'}
+              </span>
+            </div>
+
+            {filteredChecksheets.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#64748B] italic">
+                {isKo ? '등록된 Audit 체크시트가 없습니다.' : 'Chưa có phiếu Checksheet Audit nào trong phạm vi đang lọc.'}
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E5DEC9]">
+                {filteredChecksheets.map((cs) => {
+                  const linkedIso = cs.isoRecordId
+                    ? isoRecords.find((r) => r.id === cs.isoRecordId)
+                    : undefined;
+                  return (
+                    <div
+                      key={cs.id}
+                      className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-[#FAF7F0]"
+                    >
+                      <div className="space-y-1 max-w-2xl">
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-mono-data">
+                          <span className="font-bold text-[#0B192C]">{cs.id}</span>
+                          <span>·</span>
+                          <span className="font-bold">{cs.vendorId}</span>
+                          <span>·</span>
+                          <span className="text-[#475569]">{cs.lineOrArea}</span>
+                          {linkedIso && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-bold bg-[#E2E8F0] text-[#0B192C]">
+                              {linkedIso.standard}
+                            </span>
+                          )}
+                          <span
+                            className={`px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                              cs.status === 'Completed'
+                                ? 'bg-[#DCFCE7] text-[#15803D]'
+                                : 'bg-[#FEF3C7] text-[#B45309]'
+                            }`}
+                          >
+                            {cs.status}
+                          </span>
+                        </div>
+                        <div className="font-serif-editorial text-base font-bold text-[#14181F]">
+                          {cs.templateName}
+                        </div>
+                        <div className="text-[11px] text-[#475569]">
+                          {isKo ? '감사자:' : 'Auditor:'} <strong>{cs.auditor}</strong> ·{' '}
+                          <span className="font-mono-data">{cs.auditDate}</span>
+                          {cs.summaryNote ? ` — ${cs.summaryNote}` : ''}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="text-right font-mono-data">
+                          <div
+                            className={`text-xl font-black ${
+                              cs.scorePct >= 90
+                                ? 'text-[#15803D]'
+                                : cs.scorePct >= 75
+                                  ? 'text-[#B45309]'
+                                  : 'text-[#B91C1C]'
+                            }`}
+                          >
+                            {cs.scorePct}%
+                          </div>
+                          <div className="text-[10px] text-[#64748B]">
+                            Minor: <strong className="text-[#B45309]">{cs.minorCount}</strong> · Major:{' '}
+                            <strong className="text-[#B91C1C]">{cs.majorCount}</strong>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openChecksheetGrader(cs.id)}
+                            className="px-3 py-1.5 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
+                          >
+                            {canApproveQuality && canEditVendor(cs.vendorId)
+                              ? isKo
+                                ? '체크시트 채점'
+                                : 'Chấm điểm / Mở'
+                              : isKo
+                                ? '상세 보기'
+                                : 'Xem Checksheet'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPrintChecksheetId(cs.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#D4CCB8] bg-white text-[#14181F] text-xs font-semibold hover:border-[#0B192C] cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            {isKo ? '인쇄' : 'In'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Quick ISO Status Summary Cards (Synced from Checksheets) */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {filteredIso.map((row) => {
               const canApproveThisAudit = canApproveQuality && canEditVendor(row.vendorId);
@@ -1400,6 +1855,582 @@ export const QualityPage: React.FC = () => {
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* ISO CERTIFICATE RENEWAL & PDF ATTACHMENT MODAL */}
+      {editingIso && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setEditingIsoId(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateIsoRecord(editingIso.id, {
+                certificateNo: isoEditNo.trim() || undefined,
+                certBody: isoEditBody.trim() || undefined,
+                expiryDate: isoEditExpiry,
+                documentStatus: isoEditDocStatus,
+              });
+              setEditingIsoId(null);
+              notify(
+                isKo
+                  ? `${editingIso.vendorId} ${editingIso.standard} 인증 정보 업데이트 완료.`
+                  : `Đã cập nhật hồ sơ chứng nhận ${editingIso.standard} cho ${editingIso.vendorId}.`
+              );
+            }}
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-md w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+              <span className="text-sm font-bold font-mono-data">
+                {editingIso.vendorId} · {editingIso.standard}
+              </span>
+              <button type="button" onClick={() => setEditingIsoId(null)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '인증번호' : 'Số chứng chỉ'}
+                  </label>
+                  <input
+                    type="text"
+                    value={isoEditNo}
+                    onChange={(e) => setIsoEditNo(e.target.value)}
+                    placeholder="TUV-VN-9001-..."
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-mono-data"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '인증기관' : 'Tổ chức cấp (CB)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={isoEditBody}
+                    onChange={(e) => setIsoEditBody(e.target.value)}
+                    placeholder="TÜV, SGS, BSI..."
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '유효기간 만료일' : 'Ngày hết hạn mới'}
+                  </label>
+                  <input
+                    required
+                    type="date"
+                    value={isoEditExpiry}
+                    onChange={(e) => setIsoEditExpiry(e.target.value)}
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-mono-data"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '문서 상태' : 'Tình trạng hồ sơ'}
+                  </label>
+                  <select
+                    value={isoEditDocStatus}
+                    onChange={(e) =>
+                      setIsoEditDocStatus(e.target.value as IsoComplianceRecord['documentStatus'])
+                    }
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-semibold"
+                  >
+                    <option value="Valid">Valid</option>
+                    <option value="Renewal Pending">Renewal Pending</option>
+                    <option value="Action Required">Action Required</option>
+                  </select>
+                </div>
+              </div>
+              <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-[#0B192C]">
+                    {isKo ? 'ISO 인증서 파일 (PDF / 이미지)' : 'Tệp Chứng nhận ISO (PDF / Ảnh)'}
+                  </span>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B192C] text-white text-[11px] font-semibold cursor-pointer">
+                    <Upload className="w-3 h-3" />
+                    {uploadingIsoCert
+                      ? isKo
+                        ? '업로드 중...'
+                        : 'Đang tải...'
+                      : isKo
+                        ? '파일 업로드'
+                        : 'Tải lên PDF/Ảnh'}
+                    <input
+                      type="file"
+                      accept=".pdf,image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        setUploadingIsoCert(true);
+                        try {
+                          const uploaded = await uploadEvidenceFile(f);
+                          updateIsoRecord(editingIso.id, { certificateFile: uploaded });
+                          notify(
+                            isKo
+                              ? `인증서 파일 (${uploaded.name}) 첨부 완료.`
+                              : `Đã đính kèm chứng nhận ${uploaded.name}.`
+                          );
+                        } finally {
+                          setUploadingIsoCert(false);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                {editingIso.certificateFile ? (
+                  <div className="flex items-center justify-between text-[11px] bg-[#FAF7F0] border border-[#E5DEC9] px-2.5 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenOrDownloadIsoCert(editingIso)}
+                      className="inline-flex items-center gap-1.5 text-[#0B192C] font-semibold hover:underline cursor-pointer truncate"
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{editingIso.certificateFile.name}</span>
+                    </button>
+                    <Download className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-[#64748B] italic">
+                    {isKo ? '첨부된 인증서 파일이 없습니다.' : 'Chưa có file chứng nhận nào được tải lên.'}
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingIsoId(null)}
+                  className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
+                >
+                  {isKo ? '닫기' : 'Đóng'}
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
+                >
+                  {isKo ? '저장' : 'Lưu hồ sơ ISO'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* STREAMLINED AUDIT CHECKSHEET GRADER MODAL */}
+      {activeChecksheet && (() => {
+        const canGradeThisSheet = canApproveQuality && canEditVendor(activeChecksheet.vendorId);
+        const evaluable = draftChecksheetItems.filter((it) => it.result !== 'N/A');
+        const liveScorePts = evaluable.reduce((s, it) => {
+          if (it.result === 'Pass') return s + 1;
+          if (it.result === 'Minor NC') return s + 0.5;
+          return s;
+        }, 0);
+        const liveScorePct =
+          evaluable.length > 0 ? Math.round((liveScorePts / evaluable.length) * 100) : 100;
+        const liveMinor = draftChecksheetItems.filter((it) => it.result === 'Minor NC').length;
+        const liveMajor = draftChecksheetItems.filter((it) => it.result === 'Major NC').length;
+        const liveVerdict =
+          liveMajor > 0 ? 'Major NC' : liveMinor > 0 ? 'Minor NC' : 'Passed';
+
+        const setItemPatch = (itemId: string, patch: Partial<AuditChecksheetItem>) => {
+          setDraftChecksheetItems((prev) =>
+            prev.map((it) => (it.id === itemId ? { ...it, ...patch } : it))
+          );
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+            onClick={() => setActiveChecksheetId(null)}
+          >
+            <div
+              className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-[#0B192C] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10">
+                <div>
+                  <div className="text-[11px] font-mono-data uppercase text-[#94A3B8]">
+                    {activeChecksheet.id} · {activeChecksheet.vendorId} · {activeChecksheet.lineOrArea}
+                  </div>
+                  <h3 className="font-serif-editorial text-lg font-bold">
+                    {activeChecksheet.templateName}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-4">
+                  <div className="text-right font-mono-data">
+                    <div className="text-lg font-black text-[#FDE68A]">
+                      {liveScorePct}% · {liveVerdict}
+                    </div>
+                    <div className="text-[10px] text-[#CBD5E1]">
+                      Minor: {liveMinor} · Major: {liveMajor}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPrintChecksheetId(activeChecksheet.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1E3A5F] text-white text-xs font-semibold hover:bg-[#334155] cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    {isKo ? '인쇄' : 'In'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveChecksheetId(null)}
+                    className="cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                <div className="divide-y divide-[#D4CCB8] bg-white border border-[#D4CCB8]">
+                  {draftChecksheetItems.map((it, idx) => {
+                    const isNc = it.result === 'Minor NC' || it.result === 'Major NC';
+                    return (
+                      <div key={it.id} className="p-3.5 space-y-2.5">
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                          <div className="space-y-0.5 flex-1">
+                            <div className="font-mono-data text-[11px] font-bold text-[#0B192C]">
+                              #{idx + 1} · {it.clause}
+                            </div>
+                            <div className="font-semibold text-[#14181F] leading-snug">
+                              {isKo && it.koCriterion ? it.koCriterion : it.criterion}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {(
+                              [
+                                { val: 'Pass', label: isKo ? '적합' : 'Đạt', activeCls: 'bg-[#15803D] text-white border-[#15803D]' },
+                                { val: 'Minor NC', label: 'Minor', activeCls: 'bg-[#D97706] text-white border-[#D97706]' },
+                                { val: 'Major NC', label: 'Major', activeCls: 'bg-[#B91C1C] text-white border-[#B91C1C]' },
+                                { val: 'N/A', label: 'N/A', activeCls: 'bg-[#475569] text-white border-[#475569]' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.val}
+                                type="button"
+                                disabled={!canGradeThisSheet}
+                                onClick={() => setItemPatch(it.id, { result: opt.val as AuditItemResult })}
+                                className={`px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                                  it.result === opt.val
+                                    ? opt.activeCls
+                                    : 'bg-[#FAF7F0] text-[#475569] border-[#D4CCB8] hover:border-[#0B192C]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {isNc && (
+                          <div className="bg-[#FFFBEB] border border-[#FCD34D] p-2.5 flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              disabled={!canGradeThisSheet}
+                              value={it.finding || ''}
+                              onChange={(e) => setItemPatch(it.id, { finding: e.target.value })}
+                              placeholder={
+                                isKo
+                                  ? '부적합 내용(Finding) 간단 입력...'
+                                  : 'Nhập nhanh ghi chú lỗi phát hiện tại hiện trường...'
+                              }
+                              className="flex-1 min-w-[220px] border border-[#D4CCB8] bg-white px-2.5 py-1 text-xs"
+                            />
+                            {canGradeThisSheet && (
+                              <label className="inline-flex items-center gap-1 px-2.5 py-1 border border-[#D4CCB8] bg-white text-[11px] font-semibold cursor-pointer hover:border-[#0B192C]">
+                                <Camera className="w-3.5 h-3.5" />
+                                {uploadingAuditItemPhotoId === it.id
+                                  ? '...'
+                                  : isKo
+                                    ? '증빙 사진'
+                                    : '+ Ảnh NC'}
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={async (e) => {
+                                    const f = e.target.files?.[0];
+                                    if (!f) return;
+                                    setUploadingAuditItemPhotoId(it.id);
+                                    try {
+                                      const uploaded = await uploadEvidenceFile(f);
+                                      setItemPatch(it.id, { evidencePhotoUrl: uploaded.url });
+                                    } finally {
+                                      setUploadingAuditItemPhotoId(null);
+                                      e.target.value = '';
+                                    }
+                                  }}
+                                />
+                              </label>
+                            )}
+                            {it.evidencePhotoUrl && (
+                              <img
+                                src={it.evidencePhotoUrl}
+                                alt={`NC ${it.clause}`}
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 object-cover border border-[#D4CCB8]"
+                              />
+                            )}
+                            {it.linkedCapaId ? (
+                              <span className="px-2 py-0.5 bg-[#DCFCE7] text-[#15803D] font-mono-data text-[10px] font-bold">
+                                ✓ {it.linkedCapaId}
+                              </span>
+                            ) : (
+                              canGradeThisSheet && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    addCapa({
+                                      ncrId: activeChecksheet.id,
+                                      vendorId: activeChecksheet.vendorId,
+                                      title: `[Audit ${it.clause}] ${it.finding?.trim() || it.criterion.slice(0, 60)}`,
+                                      preventiveAction:
+                                        it.finding?.trim() ||
+                                        (isKo ? '현장 즉시 시정 및 재발 방지 점검' : 'Khắc phục ngay điểm Audit NC & kiểm tra lại'),
+                                      owner: currentUser.name,
+                                      dueDate: '2026-12-20',
+                                      completionPct: 10,
+                                      status: 'In Progress',
+                                    });
+                                    setItemPatch(it.id, { linkedCapaId: `CAPA-${activeChecksheet.id}` });
+                                    notify(
+                                      isKo
+                                        ? `${it.clause} 지적사항을 CAPA 탭으로 연계 등록했습니다.`
+                                        : `Đã đẩy lỗi ${it.clause} sang tab CAPA để theo dõi khắc phục.`
+                                    );
+                                  }}
+                                  className="px-2.5 py-1 bg-[#B91C1C] text-white text-[11px] font-bold hover:bg-[#991B1B] cursor-pointer"
+                                >
+                                  + {isKo ? 'CAPA 연계' : 'Đẩy sang CAPA'}
+                                </button>
+                              )
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <label className="block font-bold mb-1 text-[#0B192C]">
+                    {isKo ? '감사 총평 (Summary Note)' : 'Nhận xét tổng kết của Auditor'}
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canGradeThisSheet}
+                    value={draftSummaryNote}
+                    onChange={(e) => setDraftSummaryNote(e.target.value)}
+                    placeholder={
+                      isKo ? '전체 감사 요약 및 권고사항...' : 'Tóm tắt kết quả chung và điểm lưu ý...'
+                    }
+                    className="w-full border border-[#D4CCB8] bg-white px-3 py-1.5 disabled:bg-[#F2EDE1]"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D4CCB8]">
+                  <span className="text-[11px] text-[#64748B]">
+                    {activeChecksheet.isoRecordId
+                      ? isKo
+                        ? '완료 시 연계된 ISO 인증 감사 결과가 자동 동기화됩니다.'
+                        : 'Khi Hoàn tất, kết quả và số điểm NC sẽ tự đồng bộ sang hồ sơ ISO liên kết.'
+                      : isKo
+                        ? '독립 현장 체크시트 (ISO 미연계)'
+                        : 'Checksheet hiện trường độc lập.'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveChecksheetId(null)}
+                      className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
+                    >
+                      {isKo ? '닫기' : 'Đóng'}
+                    </button>
+                    {canGradeThisSheet && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateAuditChecksheet(activeChecksheet.id, {
+                              items: draftChecksheetItems,
+                              summaryNote: draftSummaryNote,
+                              status: 'Draft',
+                            });
+                            setActiveChecksheetId(null);
+                            notify(
+                              isKo
+                                ? `체크시트 ${activeChecksheet.id} 임시 저장 완료.`
+                                : `Đã lưu nháp Checksheet ${activeChecksheet.id}.`
+                            );
+                          }}
+                          className="px-3.5 py-1.5 border border-[#0B192C] bg-white text-[#0B192C] font-bold hover:bg-[#F2EDE1] cursor-pointer"
+                        >
+                          {isKo ? '임시 저장' : 'Lưu nháp'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateAuditChecksheet(activeChecksheet.id, {
+                              items: draftChecksheetItems,
+                              summaryNote: draftSummaryNote,
+                              status: 'Completed',
+                            });
+                            setActiveChecksheetId(null);
+                            notify(
+                              isKo
+                                ? `체크시트 ${activeChecksheet.id} 완료 (${liveScorePct}% · ${liveVerdict}).`
+                                : `Đã hoàn tất Checksheet ${activeChecksheet.id} (${liveScorePct}% · ${liveVerdict}).`
+                            );
+                          }}
+                          className="px-4 py-1.5 bg-[#15803D] text-white font-bold hover:bg-[#166534] cursor-pointer"
+                        >
+                          {isKo ? '완료 및 ISO 동기화' : 'Hoàn tất & Đồng bộ ISO'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* PRINTABLE AUDIT CHECKSHEET REPORT MODAL */}
+      {printChecksheet && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          onClick={() => setPrintChecksheetId(null)}
+        >
+          <div
+            className="bg-white border-2 border-[#14181F] max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="no-print flex items-center justify-between border-b border-[#D4CCB8] pb-3">
+              <span className="font-bold uppercase tracking-wider text-[#475569]">
+                {isKo ? '감사 체크시트 인쇄 미리보기' : 'Bản in Biên bản Checksheet Audit'}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#B91C1C] text-white font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  {isKo ? '인쇄 / PDF 저장' : 'In / Lưu PDF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintChecksheetId(null)}
+                  className="px-3 py-1.5 border border-[#D4CCB8] cursor-pointer"
+                >
+                  {isKo ? '닫기' : 'Đóng'}
+                </button>
+              </div>
+            </div>
+
+            <div className="border-b-2 border-[#14181F] pb-3 flex items-start justify-between gap-4">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#475569]">
+                  VENDOR 360° QUALITY & COMPLIANCE AUDIT SHEET
+                </div>
+                <h2 className="font-serif-editorial text-xl font-black text-[#14181F] mt-0.5">
+                  {printChecksheet.templateName}
+                </h2>
+                <div className="font-mono-data text-[11px] text-[#475569] mt-1">
+                  {printChecksheet.id} · Vendor: <strong>{printChecksheet.vendorId}</strong> ·{' '}
+                  {printChecksheet.lineOrArea} · {printChecksheet.auditDate}
+                </div>
+              </div>
+              <div className="text-right font-mono-data border border-[#14181F] px-3 py-2 bg-[#FAF7F0]">
+                <div className="text-[10px] uppercase text-[#64748B]">SCORE</div>
+                <div className="text-2xl font-black text-[#0B192C]">{printChecksheet.scorePct}%</div>
+                <div className="text-[10px] font-bold">{printChecksheet.overallResult}</div>
+              </div>
+            </div>
+
+            <table className="w-full border border-[#D4CCB8]">
+              <thead>
+                <tr className="bg-[#FAF7F0] border-b border-[#D4CCB8] text-[11px] uppercase text-[#475569]">
+                  <th className="py-2 px-2.5 text-left w-20">Clause</th>
+                  <th className="py-2 px-2.5 text-left">
+                    {isKo ? '점검 항목 및 발견 사항' : 'Tiêu chí đánh giá & Ghi chú NC'}
+                  </th>
+                  <th className="py-2 px-2.5 text-center w-24">
+                    {isKo ? '판정' : 'Kết quả'}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5DEC9]">
+                {printChecksheet.items.map((it) => (
+                  <tr key={it.id}>
+                    <td className="py-2 px-2.5 font-mono-data font-bold align-top">{it.clause}</td>
+                    <td className="py-2 px-2.5 align-top space-y-1">
+                      <div className="font-semibold text-[#14181F]">
+                        {isKo && it.koCriterion ? it.koCriterion : it.criterion}
+                      </div>
+                      {it.finding && (
+                        <div className="text-[11px] text-[#B91C1C]">
+                          <strong>Finding:</strong> {it.finding}
+                        </div>
+                      )}
+                      {it.evidencePhotoUrl && (
+                        <img
+                          src={it.evidencePhotoUrl}
+                          alt={`Print NC ${it.clause}`}
+                          referrerPolicy="no-referrer"
+                          className="w-24 h-16 object-cover border border-[#D4CCB8] mt-1"
+                        />
+                      )}
+                    </td>
+                    <td className="py-2 px-2.5 text-center font-mono-data font-bold align-top">
+                      <span
+                        className={
+                          it.result === 'Pass'
+                            ? 'text-[#15803D]'
+                            : it.result === 'Minor NC'
+                              ? 'text-[#B45309]'
+                              : it.result === 'Major NC'
+                                ? 'text-[#B91C1C]'
+                                : 'text-[#64748B]'
+                        }
+                      >
+                        {it.result}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {printChecksheet.summaryNote && (
+              <div className="bg-[#FAF7F0] border border-[#D4CCB8] p-3">
+                <strong>{isKo ? '총평:' : 'Kết luận chung:'}</strong> {printChecksheet.summaryNote}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-6 pt-4 text-center">
+              <div className="border-t border-[#14181F] pt-2">
+                <div className="font-bold">{isKo ? '감사 수행자 (Auditor)' : 'Người đánh giá (Auditor)'}</div>
+                <div className="text-[#475569] mt-1">{printChecksheet.auditor}</div>
+              </div>
+              <div className="border-t border-[#14181F] pt-2">
+                <div className="font-bold">{isKo ? '벤더 확인 (Vendor QA/Manager)' : 'Xác nhận nhà máy (Vendor QA)'}</div>
+                <div className="text-[#475569] mt-1">{printChecksheet.vendorId}</div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

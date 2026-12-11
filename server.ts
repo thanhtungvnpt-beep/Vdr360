@@ -430,6 +430,7 @@ function checkVendorScopeViolation(
       'shiftHandovers',
       'aiInsights',
       'kaizens',
+      'auditChecksheets',
     ]) {
       const prevArr = Array.isArray(prevPayload[createKey]) ? prevPayload[createKey] : [];
       const nextArr = Array.isArray(nextPayload[createKey]) ? nextPayload[createKey] : [];
@@ -457,6 +458,14 @@ function checkVendorScopeViolation(
       ) {
         return `Permission denied (${role}): Line/QA Clerks may update Before/After measurements, photos, and attachments only.`;
       }
+    }
+    if (
+      JSON.stringify(prevPayload.isoRecords || []) !==
+        JSON.stringify(nextPayload.isoRecords || []) ||
+      JSON.stringify(prevPayload.auditChecksheets || []) !==
+        JSON.stringify(nextPayload.auditChecksheets || [])
+    ) {
+      return `Permission denied (${role}): ISO certificates and Audit Checksheets require Vendor Manager, QA Lead, or Admin.`;
     }
   }
 
@@ -537,6 +546,7 @@ function checkVendorScopeViolation(
     'ncrs',
     'capas',
     'isoRecords',
+    'auditChecksheets',
     'manpowerDepts',
     'materials',
     'newModels',

@@ -3,6 +3,7 @@ import {
   IMAGE_ASSETS,
   INITIAL_AI_INSIGHTS,
   INITIAL_ARTICLES,
+  INITIAL_AUDIT_CHECKSHEETS,
   INITIAL_AUDIT_LOGS,
   INITIAL_CAPAS,
   INITIAL_EQUIPMENT,
@@ -27,6 +28,7 @@ import {
 import {
   AiInsight,
   AlertChannelSettings,
+  AuditChecksheet,
   AuditLogEntry,
   CapaRecord,
   CustomerOrderShipment,
@@ -127,6 +129,7 @@ interface PersistedState {
   ncrs: NcrRecord[];
   capas: CapaRecord[];
   isoRecords: IsoComplianceRecord[];
+  auditChecksheets: AuditChecksheet[];
   manpowerDepts: ManpowerDeptBreakdown[];
   skillShortages: SkillShortageRow[];
   materials: MaterialRecord[];
@@ -155,6 +158,7 @@ function getDefaultPersistedState(): PersistedState {
     ncrs: INITIAL_NCRS,
     capas: INITIAL_CAPAS,
     isoRecords: INITIAL_ISO,
+    auditChecksheets: INITIAL_AUDIT_CHECKSHEETS,
     manpowerDepts: INITIAL_MANPOWER_DEPTS,
     skillShortages: INITIAL_SKILL_SHORTAGES,
     materials: INITIAL_MATERIALS,
@@ -188,6 +192,7 @@ function loadInitialState(): PersistedState {
           shipments: parsed.shipments || defaults.shipments,
           shiftHandovers: parsed.shiftHandovers || defaults.shiftHandovers,
           kaizens: parsed.kaizens || defaults.kaizens,
+          auditChecksheets: parsed.auditChecksheets || defaults.auditChecksheets,
         };
       }
     } catch {
@@ -236,6 +241,10 @@ interface PlatformContextValue extends PersistedState {
   addCapa: (capa: Omit<CapaRecord, 'id'>) => void;
   updateCapa: (id: string, patch: Partial<CapaRecord>) => void;
   updateIsoRecord: (id: string, patch: Partial<IsoComplianceRecord>) => void;
+  addAuditChecksheet: (
+    sheet: Omit<AuditChecksheet, 'id' | 'scorePct' | 'minorCount' | 'majorCount' | 'overallResult'>
+  ) => string;
+  updateAuditChecksheet: (id: string, patch: Partial<AuditChecksheet>) => void;
   updateLineOutput: (
     lineId: string,
     actualQty: number,
@@ -678,9 +687,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (data.exists && data.payload) {
         skipNextBroadcastRef.current = true;
         skipNextServerPushRef.current = true;
+        const incoming = data.payload as Partial<PersistedState>;
         setState((prev) => ({
           ...prev,
-          ...(data.payload as Partial<PersistedState>),
+          ...incoming,
+          auditChecksheets: incoming.auditChecksheets || prev.auditChecksheets,
           currentUserId: prev.currentUserId,
         }));
         setLastSyncedAt(data.updatedAt || new Date().toISOString());
@@ -1590,6 +1601,118 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           prev,
           `Cập nhật Audit/ISO ${id}`,
           patch.auditStatus || patch.documentStatus || 'Quality'
+        ),
+      };
+    });
+  };
+
+  const computeAuditStats = (items: AuditChecksheet['items']) => {
+    const evaluable = items.filter((it) => it.result !== 'N/A');
+    const points = evaluable.reduce((sum, it) => {
+      if (it.result === 'Pass') return sum + 1;
+      if (it.result === 'Minor NC') return sum + 0.5;
+      return sum;
+    }, 0);
+    const scorePct = evaluable.length > 0 ? Math.round((points / evaluable.length) * 100) : 100;
+    const minorCount = items.filter((it) => it.result === 'Minor NC').length;
+    const majorCount = items.filter((it) => it.result === 'Major NC').length;
+    const overallResult: AuditChecksheet['overallResult'] =
+      majorCount > 0 ? 'Major NC' : minorCount > 0 ? 'Minor NC' : 'Passed';
+    return { scorePct, minorCount, majorCount, overallResult };
+  };
+
+  const addAuditChecksheet: PlatformContextValue['addAuditChecksheet'] = (sheet) => {
+    if (!(currentUser.canCreate && currentUser.canEdit)) return '';
+    const effectiveVendor =
+      currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : sheet.vendorId;
+    const id = `AUD-${Math.floor(26120 + Math.random() * 900)}`;
+    const stats = computeAuditStats(sheet.items);
+    const newSheet: AuditChecksheet = {
+      ...sheet,
+      id,
+      vendorId: effectiveVendor,
+      ...stats,
+    };
+
+    setState((prev) => {
+      const nextIsoRecords =
+        newSheet.status === 'Completed' && newSheet.isoRecordId
+          ? prev.isoRecords.map((iso) =>
+              iso.id === newSheet.isoRecordId && iso.vendorId === effectiveVendor
+                ? {
+                    ...iso,
+                    lastAuditDate: newSheet.auditDate,
+                    auditStatus: (stats.overallResult === 'Passed'
+                      ? 'Passed'
+                      : 'Minor NC') as IsoComplianceRecord['auditStatus'],
+                    nonComplianceCount: stats.minorCount + stats.majorCount,
+                    documentStatus: (stats.overallResult === 'Passed'
+                      ? 'Valid'
+                      : 'Action Required') as IsoComplianceRecord['documentStatus'],
+                  }
+                : iso
+            )
+          : prev.isoRecords;
+
+      return {
+        ...prev,
+        auditChecksheets: [newSheet, ...prev.auditChecksheets],
+        isoRecords: nextIsoRecords,
+        auditLogs: appendLog(
+          prev,
+          `Lập Checksheet Audit ${id}`,
+          `${effectiveVendor} · ${newSheet.templateName} (${stats.scorePct}%)`
+        ),
+      };
+    });
+    return id;
+  };
+
+  const updateAuditChecksheet: PlatformContextValue['updateAuditChecksheet'] = (id, patch) => {
+    if (!(currentUser.canCreate && currentUser.canEdit)) return;
+    setState((prev) => {
+      const target = prev.auditChecksheets.find((s) => s.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+      const nextItems = patch.items ?? target.items;
+      const stats = computeAuditStats(nextItems);
+      const updated: AuditChecksheet = {
+        ...target,
+        ...patch,
+        vendorId: target.vendorId,
+        items: nextItems,
+        ...stats,
+      };
+
+      const nextIsoRecords =
+        updated.status === 'Completed' && updated.isoRecordId
+          ? prev.isoRecords.map((iso) =>
+              iso.id === updated.isoRecordId && iso.vendorId === updated.vendorId
+                ? {
+                    ...iso,
+                    lastAuditDate: updated.auditDate,
+                    auditStatus: (stats.overallResult === 'Passed'
+                      ? 'Passed'
+                      : 'Minor NC') as IsoComplianceRecord['auditStatus'],
+                    nonComplianceCount: stats.minorCount + stats.majorCount,
+                    documentStatus: (stats.overallResult === 'Passed'
+                      ? 'Valid'
+                      : 'Action Required') as IsoComplianceRecord['documentStatus'],
+                  }
+                : iso
+            )
+          : prev.isoRecords;
+
+      return {
+        ...prev,
+        auditChecksheets: prev.auditChecksheets.map((s) => (s.id === id ? updated : s)),
+        isoRecords: nextIsoRecords,
+        auditLogs: appendLog(
+          prev,
+          `Chấm điểm Audit ${id}`,
+          `${updated.vendorId} · ${updated.status} (${stats.scorePct}% · ${stats.overallResult})`
         ),
       };
     });
@@ -3138,6 +3261,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addCapa,
         updateCapa,
         updateIsoRecord,
+        addAuditChecksheet,
+        updateAuditChecksheet,
         updateLineOutput,
         updateManpowerDept,
         updateMaterial,
