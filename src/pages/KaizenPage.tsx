@@ -2,17 +2,24 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  Camera,
   CheckCircle2,
   Download,
+  FileSpreadsheet,
+  FileText,
   GitBranch,
   Lightbulb,
+  Lock,
   Newspaper,
+  Paperclip,
   Plus,
+  Printer,
   Share2,
   SlidersHorizontal,
   Trash2,
   Upload,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   Bar,
@@ -27,8 +34,10 @@ import {
 import { usePlatform } from '../context/PlatformContext';
 import { DepartmentHeader, KpiEditorialBox } from '../components/EditorialPrimitives';
 import { DEPT_LABELS_I18N, trKaizen } from '../i18n/translations';
+import { getDateRangeLabel } from '../utils/kpiRollup';
 import {
   DepartmentId,
+  EvidenceFile,
   KaizenCategory,
   KaizenProposal,
   KaizenReplication,
@@ -61,6 +70,7 @@ export const KaizenPage: React.FC = () => {
     isVendorLocked,
     currentUser,
     language,
+    dateRange,
     addKaizen,
     updateKaizen,
     scoreAndCertifyKaizen,
@@ -84,6 +94,7 @@ export const KaizenPage: React.FC = () => {
   const canApproveGroupKaizen =
     currentUser.vendorScope === 'ALL' &&
     (currentUser.canApproveAI || currentUser.role === 'Central Group Admin');
+  const rangeLabel = getDateRangeLabel(dateRange, isKo);
 
   const KAIZEN_TABS = [
     { id: 'overview', label: isKo ? '개요 및 벤더 스코어카드' : 'Overview & Scorecard' },
@@ -102,7 +113,7 @@ export const KaizenPage: React.FC = () => {
     setTimeout(() => setNotice(null), 3500);
   };
 
-  // Create Modal state
+  // Create Modal state (with dedicated Before/After photos + attachments)
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newVendor, setNewVendor] = useState<VendorId>(
     currentUser.vendorScope === 'ALL' ? 'KHV' : currentUser.vendorScope
@@ -122,18 +133,32 @@ export const KaizenPage: React.FC = () => {
   const [newManhours, setNewManhours] = useState(80);
   const [newOwner, setNewOwner] = useState(currentUser.name);
   const [newTargetDate, setNewTargetDate] = useState('2026-12-20');
+  const [newBeforePhotoUrl, setNewBeforePhotoUrl] = useState('');
+  const [newAfterPhotoUrl, setNewAfterPhotoUrl] = useState('');
+  const [newAttachments, setNewAttachments] = useState<EvidenceFile[]>([]);
+  const [uploadingCreateMedia, setUploadingCreateMedia] = useState(false);
 
   // Edit Before-After Detail Modal
   const [editingKaizenId, setEditingKaizenId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editBeforeDesc, setEditBeforeDesc] = useState('');
   const [editAfterDesc, setEditAfterDesc] = useState('');
+  const [editMetricName, setEditMetricName] = useState('');
+  const [editMetricUnit, setEditMetricUnit] = useState('');
   const [editBeforeVal, setEditBeforeVal] = useState(0);
   const [editAfterVal, setEditAfterVal] = useState(0);
   const [editSavingsUsd, setEditSavingsUsd] = useState(0);
   const [editManhours, setEditManhours] = useState(0);
+  const [editOwner, setEditOwner] = useState('');
+  const [editTargetDate, setEditTargetDate] = useState('');
   const [editStage, setEditStage] = useState<KaizenStage>('Pilot Test');
+  const [uploadingBeforePhoto, setUploadingBeforePhoto] = useState(false);
+  const [uploadingAfterPhoto, setUploadingAfterPhoto] = useState(false);
   const [uploadingEvidence, setUploadingEvidence] = useState(false);
+
+  // Lightbox Photo Compare & OPL Sheet Print Modal
+  const [photoCompareKaizenId, setPhotoCompareKaizenId] = useState<string | null>(null);
+  const [oplKaizenId, setOplKaizenId] = useState<string | null>(null);
 
   // Scoring & Best Practice Certification Modal (Group Approvers only)
   const [scoringKaizenId, setScoringKaizenId] = useState<string | null>(null);
@@ -312,10 +337,71 @@ export const KaizenPage: React.FC = () => {
     }));
   }, [scopedLineKaizens, isKo]);
 
+  const categoryBreakdown = useMemo(() => {
+    return CATEGORY_OPTIONS.map((cat) => {
+      const items = scopedLineKaizens.filter((k) => k.category === cat);
+      return {
+        category: cat,
+        count: items.length,
+        savingsUsd: items.reduce((s, k) => s + k.monthlySavingsUsd, 0),
+        manhours: items.reduce((s, k) => s + k.manhoursSavedMonth, 0),
+      };
+    });
+  }, [scopedLineKaizens]);
+
   const computeDeltaPct = (k: KaizenProposal) => {
     if (k.beforeValue === 0) return 0;
     const diff = k.lowerIsBetter ? k.beforeValue - k.afterValue : k.afterValue - k.beforeValue;
     return Math.round((diff / Math.abs(k.beforeValue)) * 100);
+  };
+
+  const handleOpenOrDownloadAttachment = (kaizen: KaizenProposal, file: EvidenceFile) => {
+    if (!file.url.startsWith('demo://')) {
+      window.open(file.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const tr = trKaizen(kaizen, language);
+    const linesContent = [
+      `VENDOR 360° — KAIZEN ENGINEERING ATTACHMENT (${file.name})`,
+      `============================================================`,
+      `Kaizen ID     : ${kaizen.id}`,
+      `Vendor / Line : ${kaizen.vendorId} · ${kaizen.lineCode} · ${kaizen.department}`,
+      `Category      : ${kaizen.category} (${kaizen.stage})`,
+      `Title         : ${tr.title}`,
+      `Owner / Date  : ${kaizen.owner} · Target ${kaizen.targetDate}`,
+      `Scorecard     : ${kaizen.scores.totalScore}/100 (Impact ${kaizen.scores.impact}, Feasibility ${kaizen.scores.feasibility}, ROI ${kaizen.scores.costEfficiency}, Scale ${kaizen.scores.scalability})`,
+      ``,
+      `BEFORE (${kaizen.beforeValue} ${tr.metricUnit}):`,
+      `  ${tr.problemBefore}`,
+      ``,
+      `AFTER (${kaizen.afterValue} ${tr.metricUnit}):`,
+      `  ${tr.solutionAfter}`,
+      ``,
+      `VERIFIED IMPACT:`,
+      `  Monthly Savings : $${kaizen.monthlySavingsUsd.toLocaleString()}/month`,
+      `  Manhours Saved  : ${kaizen.manhoursSavedMonth} hours/month`,
+      `  Uploaded By     : ${file.uploadedBy} (${file.uploadedAt})`,
+    ].join('\n');
+    const isCsv = file.name.toLowerCase().endsWith('.csv') || file.name.toLowerCase().endsWith('.xlsx');
+    const downloadBody = isCsv
+      ? `\uFEFFID,Vendor,Line,Metric,Before,After,Unit,MonthlySavingsUSD,Manhours,Score\n"${kaizen.id}","${kaizen.vendorId}","${kaizen.lineCode}","${tr.metricName}",${kaizen.beforeValue},${kaizen.afterValue},"${tr.metricUnit}",${kaizen.monthlySavingsUsd},${kaizen.manhoursSavedMonth},${kaizen.scores.totalScore}\n`
+      : linesContent;
+    const blob = new Blob([downloadBody], {
+      type: isCsv ? 'text/csv;charset=utf-8;' : 'text/plain;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = isCsv ? file.name.replace(/\.xlsx$/i, '.csv') : file.name.replace(/\.pdf$/i, '_Spec.txt');
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    notify(
+      isKo
+        ? `첨부 파일(${file.name}) 요약본을 다운로드했습니다.`
+        : `Đã tải xuống tài liệu kỹ thuật (${file.name}).`
+    );
   };
 
   const openEditModal = (k: KaizenProposal) => {
@@ -323,10 +409,14 @@ export const KaizenPage: React.FC = () => {
     setEditTitle(k.title);
     setEditBeforeDesc(k.problemBefore);
     setEditAfterDesc(k.solutionAfter);
+    setEditMetricName(k.metricName);
+    setEditMetricUnit(k.metricUnit);
     setEditBeforeVal(k.beforeValue);
     setEditAfterVal(k.afterValue);
     setEditSavingsUsd(k.monthlySavingsUsd);
     setEditManhours(k.manhoursSavedMonth);
+    setEditOwner(k.owner);
+    setEditTargetDate(k.targetDate);
     setEditStage(k.stage);
   };
 
@@ -373,6 +463,7 @@ export const KaizenPage: React.FC = () => {
       'ManhoursSaved',
       'Score',
       'BestPractice',
+      'AttachmentsCount',
     ].join(',');
     const rows = scopedLineKaizens.map((k) =>
       [
@@ -391,6 +482,7 @@ export const KaizenPage: React.FC = () => {
         k.manhoursSavedMonth,
         k.scores.totalScore,
         k.isBestPractice ? 'YES' : 'NO',
+        k.evidenceFiles?.length || 0,
       ].join(',')
     );
     const blob = new Blob([`\uFEFF${[header, ...rows].join('\n')}`], {
@@ -414,6 +506,10 @@ export const KaizenPage: React.FC = () => {
   const assignRepKaizen = assignRepKaizenId
     ? kaizens.find((k) => k.id === assignRepKaizenId) || null
     : null;
+  const photoCompareKaizen = photoCompareKaizenId
+    ? kaizens.find((k) => k.id === photoCompareKaizenId) || null
+    : null;
+  const oplKaizen = oplKaizenId ? kaizens.find((k) => k.id === oplKaizenId) || null : null;
 
   const liveWeightedPreview = Math.round(
     scoreImpact * 3 + scoreFeasibility * 2 + scoreCost * 3 + scoreScale * 2
@@ -667,7 +763,7 @@ export const KaizenPage: React.FC = () => {
                       <strong className="font-mono-data">
                         ${topScorecard.totalSavingsUsd.toLocaleString()}
                       </strong>{' '}
-                      절감으로 선두를 기록 중이며, 최다 절감 과제는{' '}
+                      절감으로 선두를 기록 중이며 ({rangeLabel}), 최다 절감 과제는{' '}
                       <strong>{topSavingsKaizen.id}</strong> (
                       {trKaizen(topSavingsKaizen, language).lineCode})입니다.
                     </>
@@ -678,9 +774,9 @@ export const KaizenPage: React.FC = () => {
                       kiệm{' '}
                       <strong className="font-mono-data">
                         ${topScorecard.totalSavingsUsd.toLocaleString()}/tháng
-                      </strong>
-                      . Sáng kiến hiệu quả cao nhất: <strong>{topSavingsKaizen.id}</strong> trên
-                      chuyền <strong>{topSavingsKaizen.lineCode}</strong>.
+                      </strong>{' '}
+                      ({rangeLabel}). Sáng kiến hiệu quả nhất: <strong>{topSavingsKaizen.id}</strong>{' '}
+                      trên chuyền <strong>{topSavingsKaizen.lineCode}</strong>.
                     </>
                   )
                 ) : isKo ? (
@@ -689,6 +785,63 @@ export const KaizenPage: React.FC = () => {
                   'Chưa có đề xuất Kaizen nào trong phạm vi đang chọn.'
                 )}
               </div>
+            </div>
+          </div>
+
+          {/* Category Savings Breakdown Strip */}
+          <div className="bg-white border border-[#D4CCB8] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2 mb-3">
+              <h2 className="font-serif-editorial text-base font-extrabold text-[#14181F]">
+                {isKo
+                  ? '개선 영역별 절감 기여도 (클릭하여 상세 필터)'
+                  : 'Cơ Cấu Tiết Kiệm Theo Nhóm Cải Tiến (Nhấp để xem dây chuyền)'}
+              </h2>
+              <span className="text-[11px] font-mono-data text-[#64748B]">
+                {isKo
+                  ? `연간 환산: $${(totalMonthlySavings * 12).toLocaleString()}/년`
+                  : `Quy đổi năm: ~$${(totalMonthlySavings * 12).toLocaleString()}/năm`}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {categoryBreakdown.map((c) => {
+                const sharePct =
+                  directMonthlySavings > 0
+                    ? Math.round((c.savingsUsd / directMonthlySavings) * 100)
+                    : 0;
+                return (
+                  <button
+                    key={c.category}
+                    type="button"
+                    onClick={() => {
+                      setCategoryFilter(c.category);
+                      setStageFilter('ALL');
+                      setSubTab('before-after');
+                    }}
+                    className="bg-[#FAF7F0] border border-[#D4CCB8] hover:border-[#0B192C] p-3 text-left transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[#0B192C]">
+                      <span className="truncate">{c.category}</span>
+                      <span className="font-mono-data text-[#64748B]">{c.count}</span>
+                    </div>
+                    <div className="text-base font-black font-mono-data text-[#15803D]">
+                      ${c.savingsUsd.toLocaleString()}
+                      <span className="text-[10px] font-normal text-[#64748B]">
+                        /{isKo ? '월' : 'th'}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-[#E5DEC9]">
+                      <div
+                        className="h-full bg-[#0B192C]"
+                        style={{ width: `${Math.max(4, sharePct)}%` }}
+                      />
+                    </div>
+                    <div className="text-[10px] font-mono-data text-[#64748B] flex justify-between">
+                      <span>{c.manhours}h</span>
+                      <span>{sharePct}%</span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -751,17 +904,31 @@ export const KaizenPage: React.FC = () => {
                         {row.repAdopted}/{row.repAssigned}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-data font-bold">
-                        <span
-                          className={
-                            row.avgScore >= 88
-                              ? 'text-[#15803D]'
-                              : row.avgScore >= 80
-                                ? 'text-[#0B192C]'
-                                : 'text-[#B45309]'
-                          }
-                        >
-                          {row.avgScore}
-                        </span>
+                        <div className="inline-flex items-center gap-2 justify-end">
+                          <div className="w-12 h-1.5 bg-[#E5DEC9] hidden sm:block">
+                            <div
+                              className={`h-full ${
+                                row.avgScore >= 88
+                                  ? 'bg-[#15803D]'
+                                  : row.avgScore >= 80
+                                    ? 'bg-[#0B192C]'
+                                    : 'bg-[#D97706]'
+                              }`}
+                              style={{ width: `${Math.min(100, row.avgScore)}%` }}
+                            />
+                          </div>
+                          <span
+                            className={
+                              row.avgScore >= 88
+                                ? 'text-[#15803D]'
+                                : row.avgScore >= 80
+                                  ? 'text-[#0B192C]'
+                                  : 'text-[#B45309]'
+                            }
+                          >
+                            {row.avgScore}
+                          </span>
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-data">
                         {row.manhours.toLocaleString()}h
@@ -922,16 +1089,53 @@ export const KaizenPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Side-by-Side Before -> Impact -> After Comparison Grid */}
+                    {/* Side-by-Side Before -> Impact -> After Comparison Grid WITH VISUAL PHOTOS */}
                     <div className="grid grid-cols-1 md:grid-cols-12 border border-[#D4CCB8] divide-y md:divide-y-0 md:divide-x divide-[#D4CCB8]">
-                      <div className="md:col-span-5 p-3 bg-[#FAF7F0]">
-                        <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#B91C1C] mb-1">
-                          <span>{isKo ? '개선 전 (BEFORE)' : 'TRƯỚC CẢI TIẾN (BEFORE)'}</span>
-                          <span className="font-mono-data">
-                            {raw.beforeValue} {k.metricUnit}
-                          </span>
+                      <div className="md:col-span-5 p-3 bg-[#FAF7F0] flex flex-col justify-between gap-2.5">
+                        <div>
+                          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#B91C1C] mb-1">
+                            <span>{isKo ? '개선 전 (BEFORE)' : 'TRƯỚC CẢI TIẾN (BEFORE)'}</span>
+                            <span className="font-mono-data">
+                              {raw.beforeValue} {k.metricUnit}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#334155] leading-relaxed">{k.problemBefore}</p>
                         </div>
-                        <p className="text-xs text-[#334155] leading-relaxed">{k.problemBefore}</p>
+
+                        {raw.beforeImageUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoCompareKaizenId(raw.id)}
+                            className="group relative block w-full overflow-hidden border border-[#D4CCB8] bg-white text-left cursor-pointer"
+                          >
+                            <img
+                              src={raw.beforeImageUrl}
+                              alt={`Before ${raw.id}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-36 object-cover group-hover:scale-[1.02] transition-transform"
+                            />
+                            <div className="px-2 py-1 bg-[#14181F]/80 text-white text-[10px] font-mono-data flex items-center justify-between">
+                              <span className="inline-flex items-center gap-1">
+                                <Camera className="w-3 h-3 text-[#FCA5A5]" />
+                                {isKo ? '개선 전 현장 사진' : 'Ảnh hiện trạng TRƯỚC'}
+                              </span>
+                              <ZoomIn className="w-3 h-3" />
+                            </div>
+                          </button>
+                        ) : (
+                          <div className="border border-dashed border-[#D4CCB8] bg-white/60 px-3 py-4 text-center text-[11px] text-[#64748B]">
+                            {isKo ? '개선 전 사진 미등록' : 'Chưa có ảnh Trước cải tiến'}
+                            {canEditThis && (
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(raw)}
+                                className="ml-2 underline font-bold text-[#0B192C] cursor-pointer"
+                              >
+                                {isKo ? '업로드' : 'Tải ảnh'}
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="md:col-span-2 p-3 bg-white flex flex-col items-center justify-center text-center">
@@ -952,7 +1156,31 @@ export const KaizenPage: React.FC = () => {
                               : `${deltaPct}%`}
                           </span>
                         </div>
-                        <div className="mt-1 text-[11px] font-mono-data font-bold text-[#0B192C]">
+                        {/* Proportional Before vs After bar */}
+                        <div className="w-full mt-2 space-y-1 text-[9px] font-mono-data text-[#64748B]">
+                          <div className="w-full h-1.5 bg-[#FEE2E2]">
+                            <div className="h-full bg-[#B91C1C]" style={{ width: '100%' }} />
+                          </div>
+                          <div className="w-full h-1.5 bg-[#DCFCE7]">
+                            <div
+                              className="h-full bg-[#15803D]"
+                              style={{
+                                width: `${
+                                  raw.beforeValue > 0
+                                    ? Math.max(
+                                        12,
+                                        Math.min(
+                                          100,
+                                          Math.round((raw.afterValue / raw.beforeValue) * 100)
+                                        )
+                                      )
+                                    : 50
+                                }%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <div className="mt-2 text-[11px] font-mono-data font-bold text-[#0B192C]">
                           ${raw.monthlySavingsUsd.toLocaleString()}/{isKo ? '월' : 'th'}
                         </div>
                         <div className="text-[10px] font-mono-data text-[#64748B]">
@@ -960,36 +1188,105 @@ export const KaizenPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="md:col-span-5 p-3 bg-[#F4FBF6]">
-                        <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#15803D] mb-1">
-                          <span>{isKo ? '개선 후 (AFTER)' : 'SAU CẢI TIẾN (AFTER)'}</span>
-                          <span className="font-mono-data">
-                            {raw.afterValue} {k.metricUnit}
-                          </span>
+                      <div className="md:col-span-5 p-3 bg-[#F4FBF6] flex flex-col justify-between gap-2.5">
+                        <div>
+                          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#15803D] mb-1">
+                            <span>{isKo ? '개선 후 (AFTER)' : 'SAU CẢI TIẾN (AFTER)'}</span>
+                            <span className="font-mono-data">
+                              {raw.afterValue} {k.metricUnit}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#14181F] leading-relaxed">{k.solutionAfter}</p>
                         </div>
-                        <p className="text-xs text-[#14181F] leading-relaxed">{k.solutionAfter}</p>
+
+                        {raw.afterImageUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPhotoCompareKaizenId(raw.id)}
+                            className="group relative block w-full overflow-hidden border border-[#BBF7D0] bg-white text-left cursor-pointer"
+                          >
+                            <img
+                              src={raw.afterImageUrl}
+                              alt={`After ${raw.id}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-36 object-cover group-hover:scale-[1.02] transition-transform"
+                            />
+                            <div className="px-2 py-1 bg-[#14532D]/85 text-white text-[10px] font-mono-data flex items-center justify-between">
+                              <span className="inline-flex items-center gap-1">
+                                <Camera className="w-3 h-3 text-[#86EFAC]" />
+                                {isKo ? '개선 후 완료 사진' : 'Ảnh hiện trạng SAU'}
+                              </span>
+                              <ZoomIn className="w-3 h-3" />
+                            </div>
+                          </button>
+                        ) : (
+                          <div className="border border-dashed border-[#BBF7D0] bg-white/70 px-3 py-4 text-center text-[11px] text-[#64748B]">
+                            {isKo
+                              ? '시범 적용 후 After 사진 업로드 대기'
+                              : 'Chờ cập nhật ảnh Sau cải tiến (sau Pilot)'}
+                            {canEditThis && (
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(raw)}
+                                className="ml-2 underline font-bold text-[#15803D] cursor-pointer"
+                              >
+                                {isKo ? '사진 추가' : '+ Thêm ảnh'}
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    {/* Evidence thumbnails if uploaded */}
-                    {raw.evidenceFiles && raw.evidenceFiles.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#475569]">
-                        <span className="font-semibold">
-                          {isKo ? '현장 증빙:' : 'Ảnh / Chứng từ hiện trường:'}
+                    {/* Dedicated Attachments Strip (SOP, CAD, ROI Excel, PDF) */}
+                    <div className="bg-[#FAF7F0] border border-[#E5DEC9] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 font-bold text-[#0B192C]">
+                          <Paperclip className="w-3.5 h-3.5" />
+                          {isKo ? '첨부 파일:' : 'Tệp đính kèm (SOP/CAD/ROI):'}
                         </span>
-                        {raw.evidenceFiles.map((ev) => (
-                          <a
-                            key={ev.id}
-                            href={ev.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline font-mono-data text-[#0B192C] hover:text-[#B91C1C]"
-                          >
-                            {ev.name}
-                          </a>
-                        ))}
+                        {raw.evidenceFiles && raw.evidenceFiles.length > 0 ? (
+                          raw.evidenceFiles.map((ev) => {
+                            const isExcel =
+                              ev.name.endsWith('.xlsx') ||
+                              ev.name.endsWith('.xls') ||
+                              ev.name.endsWith('.csv');
+                            const isImg = ev.mimeType.startsWith('image/');
+                            return (
+                              <button
+                                key={ev.id}
+                                type="button"
+                                onClick={() => handleOpenOrDownloadAttachment(raw, ev)}
+                                className="inline-flex items-center gap-1.5 bg-white border border-[#D4CCB8] hover:border-[#0B192C] px-2 py-0.5 font-mono-data text-[#0B192C] cursor-pointer"
+                                title={`${ev.uploadedBy} · ${ev.uploadedAt}`}
+                              >
+                                {isImg ? (
+                                  <Camera className="w-3 h-3 text-[#0B192C]" />
+                                ) : isExcel ? (
+                                  <FileSpreadsheet className="w-3 h-3 text-[#15803D]" />
+                                ) : (
+                                  <FileText className="w-3 h-3 text-[#B91C1C]" />
+                                )}
+                                <span className="underline">{ev.name}</span>
+                              </button>
+                            );
+                          })
+                        ) : (
+                          <span className="text-[#64748B]">
+                            {isKo ? '첨부된 문서 없음' : 'Chưa có tệp đính kèm'}
+                          </span>
+                        )}
                       </div>
-                    )}
+                      {canEditThis && (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(raw)}
+                          className="text-[11px] font-bold text-[#0B192C] hover:underline cursor-pointer"
+                        >
+                          {isKo ? '+ 파일 / 사진 관리' : '+ Quản lý ảnh & tệp'}
+                        </button>
+                      )}
+                    </div>
 
                     {/* Action Bar */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -1009,13 +1306,21 @@ export const KaizenPage: React.FC = () => {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setOplKaizenId(raw.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 border border-[#D4CCB8] bg-white hover:border-[#0B192C] text-xs font-semibold cursor-pointer"
+                        >
+                          <Printer className="w-3 h-3 text-[#0B192C]" />
+                          {isKo ? 'OPL 시트' : 'Phiếu OPL'}
+                        </button>
                         {canEditThis && (
                           <button
                             type="button"
                             onClick={() => openEditModal(raw)}
                             className="px-2.5 py-1 border border-[#D4CCB8] bg-[#FAF7F0] hover:border-[#0B192C] text-xs font-semibold cursor-pointer"
                           >
-                            {isKo ? 'Before–After 수정' : 'Cập nhật Before–After'}
+                            {isKo ? 'Before–After / 파일 수정' : 'Cập nhật Before–After & Ảnh'}
                           </button>
                         )}
                         {canApproveGroupKaizen && (
@@ -1037,8 +1342,12 @@ export const KaizenPage: React.FC = () => {
                                 department: raw.department,
                                 vendorId: raw.vendorId,
                                 linkedPage: 'kaizen',
-                                headline: `Kaizen (${raw.vendorId}): ${raw.title}`,
-                                summary: `${raw.metricName}: ${raw.beforeValue} → ${raw.afterValue} ${raw.metricUnit} (Tiết kiệm $${raw.monthlySavingsUsd.toLocaleString()}/tháng).`,
+                                headline: isKo
+                                  ? `Kaizen (${raw.vendorId}): ${k.title}`
+                                  : `Kaizen (${raw.vendorId}): ${k.title}`,
+                                summary: `${k.metricName}: ${raw.beforeValue} → ${raw.afterValue} ${k.metricUnit} (${
+                                  isKo ? '월 절감' : 'Tiết kiệm'
+                                } $${raw.monthlySavingsUsd.toLocaleString()}/${isKo ? '월' : 'tháng'}).`,
                               })
                             }
                             className="inline-flex items-center gap-1 px-2.5 py-1 border border-[#D4CCB8] bg-white hover:border-[#B91C1C] text-xs font-semibold cursor-pointer"
@@ -1162,9 +1471,37 @@ export const KaizenPage: React.FC = () => {
                                 currentUser.vendorScope === v.id);
 
                             if (!rep) {
+                              const canSelfEnroll =
+                                canCreateProposal &&
+                                currentUser.vendorScope !== 'ALL' &&
+                                currentUser.vendorScope === v.id;
                               return (
                                 <td key={v.id} className="py-2.5 px-2.5 text-center text-[#94A3B8]">
-                                  —
+                                  {canSelfEnroll ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const defaultLine =
+                                          lines.find((l) => l.vendorId === v.id)?.lineCode ||
+                                          `${v.id}-L01`;
+                                        updateKaizenReplication(raw.id, v.id, {
+                                          targetLine: defaultLine,
+                                          status: 'In Rollout',
+                                          assignedOwner: currentUser.name,
+                                        });
+                                        notify(
+                                          isKo
+                                            ? `${raw.id} → ${v.id} 수평 전개 신청 완료`
+                                            : `Đã đăng ký áp dụng ${raw.id} tại ${v.id}.`
+                                        );
+                                      }}
+                                      className="px-2 py-0.5 border border-[#0B192C] bg-white text-[#0B192C] text-[10px] font-bold hover:bg-[#0B192C] hover:text-white cursor-pointer"
+                                    >
+                                      {isKo ? '+ 전개 신청' : '+ Đăng ký'}
+                                    </button>
+                                  ) : (
+                                    '—'
+                                  )}
                                 </td>
                               );
                             }
@@ -1246,9 +1583,19 @@ export const KaizenPage: React.FC = () => {
                       <span aria-hidden="true">·</span>
                       <span className="font-mono-data">{raw.lineCode}</span>
                     </div>
-                    <span className="font-mono-data font-bold text-[#15803D]">
-                      {raw.scores.totalScore}/100
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setOplKaizenId(raw.id)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#D4CCB8] bg-[#FAF7F0] hover:border-[#0B192C] text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Printer className="w-3 h-3" />
+                        OPL
+                      </button>
+                      <span className="font-mono-data font-bold text-[#15803D]">
+                        {raw.scores.totalScore}/100
+                      </span>
+                    </div>
                   </div>
 
                   <h3 className="font-serif-editorial text-base font-extrabold text-[#14181F]">
@@ -1256,25 +1603,69 @@ export const KaizenPage: React.FC = () => {
                   </h3>
 
                   <div className="grid grid-cols-2 gap-2 text-xs bg-[#FAF7F0] border border-[#E5DEC9] p-2.5">
-                    <div>
+                    <div className="space-y-1.5">
                       <div className="text-[10px] font-bold uppercase text-[#B91C1C]">Before</div>
                       <div className="font-mono-data font-bold text-[#14181F]">
                         {raw.beforeValue} {bp.metricUnit}
                       </div>
-                      <p className="text-[11px] text-[#475569] mt-0.5 line-clamp-2">
+                      {raw.beforeImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPhotoCompareKaizenId(raw.id)}
+                          className="block w-full border border-[#D4CCB8] overflow-hidden cursor-pointer"
+                        >
+                          <img
+                            src={raw.beforeImageUrl}
+                            alt={`Before ${raw.id}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-24 object-cover"
+                          />
+                        </button>
+                      )}
+                      <p className="text-[11px] text-[#475569] line-clamp-2">
                         {bp.problemBefore}
                       </p>
                     </div>
-                    <div>
+                    <div className="space-y-1.5">
                       <div className="text-[10px] font-bold uppercase text-[#15803D]">After</div>
                       <div className="font-mono-data font-bold text-[#15803D]">
                         {raw.afterValue} {bp.metricUnit}
                       </div>
-                      <p className="text-[11px] text-[#14181F] mt-0.5 line-clamp-2">
+                      {raw.afterImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPhotoCompareKaizenId(raw.id)}
+                          className="block w-full border border-[#BBF7D0] overflow-hidden cursor-pointer"
+                        >
+                          <img
+                            src={raw.afterImageUrl}
+                            alt={`After ${raw.id}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-24 object-cover"
+                          />
+                        </button>
+                      )}
+                      <p className="text-[11px] text-[#14181F] line-clamp-2">
                         {bp.solutionAfter}
                       </p>
                     </div>
                   </div>
+
+                  {raw.evidenceFiles && raw.evidenceFiles.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <Paperclip className="w-3 h-3 text-[#475569]" />
+                      {raw.evidenceFiles.map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={() => handleOpenOrDownloadAttachment(raw, ev)}
+                          className="underline font-mono-data text-[#0B192C] hover:text-[#B91C1C] cursor-pointer"
+                        >
+                          {ev.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Rubric Breakdown */}
                   <div className="grid grid-cols-4 gap-2 text-center text-[11px] border-t border-b border-[#E5DEC9] py-2 font-mono-data">
@@ -1297,15 +1688,43 @@ export const KaizenPage: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5 text-xs">
-                    <div className="font-bold text-[#0B192C] flex items-center gap-1.5">
-                      <GitBranch className="w-3.5 h-3.5" />
-                      {effectiveVendorFilter === 'ALL'
-                        ? isKo
-                          ? `타 벤더 수평 전개 (${visibleReps.length})`
-                          : `Danh sách nhà máy nhận nhân rộng (${visibleReps.length})`
-                        : isKo
-                          ? `${effectiveVendorFilter} 적용 상태`
-                          : `Trạng thái tiếp nhận tại ${effectiveVendorFilter}`}
+                    <div className="font-bold text-[#0B192C] flex items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5">
+                        <GitBranch className="w-3.5 h-3.5" />
+                        {effectiveVendorFilter === 'ALL'
+                          ? isKo
+                            ? `타 벤더 수평 전개 (${visibleReps.length})`
+                            : `Danh sách nhà máy nhận nhân rộng (${visibleReps.length})`
+                          : isKo
+                            ? `${effectiveVendorFilter} 적용 상태`
+                            : `Trạng thái tiếp nhận tại ${effectiveVendorFilter}`}
+                      </span>
+                      {canCreateProposal &&
+                        currentUser.vendorScope !== 'ALL' &&
+                        raw.vendorId !== currentUser.vendorScope &&
+                        !raw.replications.some((r) => r.vendorId === currentUser.vendorScope) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const myV = currentUser.vendorScope as VendorId;
+                              const defaultLine =
+                                lines.find((l) => l.vendorId === myV)?.lineCode || `${myV}-L01`;
+                              updateKaizenReplication(raw.id, myV, {
+                                targetLine: defaultLine,
+                                status: 'In Rollout',
+                                assignedOwner: currentUser.name,
+                              });
+                              notify(
+                                isKo
+                                  ? `${raw.id} → ${myV} 수평 전개 신청 완료`
+                                  : `Đã đăng ký áp dụng ${raw.id} tại ${myV}.`
+                              );
+                            }}
+                            className="px-2 py-0.5 bg-[#0B192C] text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            {isKo ? '+ 우리 공장 적용 신청' : '+ Đăng ký áp dụng'}
+                          </button>
+                        )}
                     </div>
                     {visibleReps.length === 0 ? (
                       <div className="text-[11px] text-[#64748B]">
@@ -1387,11 +1806,17 @@ export const KaizenPage: React.FC = () => {
                 owner: newOwner.trim() || currentUser.name,
                 targetDate: newTargetDate || '2026-12-20',
                 stage: 'Idea',
+                beforeImageUrl: newBeforePhotoUrl || undefined,
+                afterImageUrl: newAfterPhotoUrl || undefined,
+                evidenceFiles: newAttachments,
               });
               setShowCreateModal(false);
               setNewTitle('');
               setNewBeforeDesc('');
               setNewAfterDesc('');
+              setNewBeforePhotoUrl('');
+              setNewAfterPhotoUrl('');
+              setNewAttachments([]);
               setSubTab('before-after');
               notify(
                 isKo
@@ -1633,6 +2058,175 @@ export const KaizenPage: React.FC = () => {
                   : 'Chỉ số càng giảm càng tốt (VD: Cycle Time, PPM, Tỷ lệ lỗi)'}
               </label>
 
+              {/* Dedicated Before & After Photos + File Attachments on Create */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#B91C1C]">
+                      {isKo ? '개선 전 사진 (Before Photo)' : 'Ảnh TRƯỚC cải tiến (Before)'}
+                    </span>
+                    {newBeforePhotoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewBeforePhotoUrl('')}
+                        className="text-[11px] text-[#B91C1C] underline cursor-pointer"
+                      >
+                        {isKo ? '삭제' : 'Xóa'}
+                      </button>
+                    )}
+                  </div>
+                  {newBeforePhotoUrl ? (
+                    <img
+                      src={newBeforePhotoUrl}
+                      alt="Before preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-28 object-cover border border-[#D4CCB8]"
+                    />
+                  ) : (
+                    <label className="flex items-center justify-center gap-1.5 border border-dashed border-[#D4CCB8] py-4 bg-[#FAF7F0] text-[#475569] font-semibold cursor-pointer hover:border-[#0B192C]">
+                      <Camera className="w-4 h-4 text-[#B91C1C]" />
+                      <span>
+                        {uploadingCreateMedia
+                          ? '...'
+                          : isKo
+                            ? '개선 전 현장 사진 선택'
+                            : 'Chọn ảnh hiện trạng Trước'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          setUploadingCreateMedia(true);
+                          try {
+                            const up = await uploadEvidenceFile(f);
+                            setNewBeforePhotoUrl(up.url);
+                          } finally {
+                            setUploadingCreateMedia(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+
+                <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#15803D]">
+                      {isKo ? '개선 후 사진 (After Photo)' : 'Ảnh SAU cải tiến (After)'}
+                    </span>
+                    {newAfterPhotoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewAfterPhotoUrl('')}
+                        className="text-[11px] text-[#B91C1C] underline cursor-pointer"
+                      >
+                        {isKo ? '삭제' : 'Xóa'}
+                      </button>
+                    )}
+                  </div>
+                  {newAfterPhotoUrl ? (
+                    <img
+                      src={newAfterPhotoUrl}
+                      alt="After preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-28 object-cover border border-[#BBF7D0]"
+                    />
+                  ) : (
+                    <label className="flex items-center justify-center gap-1.5 border border-dashed border-[#BBF7D0] py-4 bg-[#F4FBF6] text-[#475569] font-semibold cursor-pointer hover:border-[#15803D]">
+                      <Camera className="w-4 h-4 text-[#15803D]" />
+                      <span>
+                        {uploadingCreateMedia
+                          ? '...'
+                          : isKo
+                            ? '개선 후 사진 선택 (선택사항)'
+                            : 'Chọn ảnh Sau (nếu đã thử nghiệm)'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          setUploadingCreateMedia(true);
+                          try {
+                            const up = await uploadEvidenceFile(f);
+                            setNewAfterPhotoUrl(up.url);
+                          } finally {
+                            setUploadingCreateMedia(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-[#0B192C]">
+                      {isKo
+                        ? '첨부 파일 (SOP, CAD 도면, ROI 엑셀, PDF)'
+                        : 'Tệp đính kèm (SOP, bản vẽ CAD/JIG, Excel ROI, PDF)'}
+                    </div>
+                    <div className="text-[11px] text-[#64748B]">
+                      PNG, JPG, PDF, XLSX, XLS, CSV, DOCX, PPTX (max 3MB)
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF7F0] border border-[#0B192C] font-bold cursor-pointer">
+                    <Paperclip className="w-3.5 h-3.5" />
+                    <span>
+                      {uploadingCreateMedia ? '...' : isKo ? '파일 추가' : '+ Đính kèm tệp'}
+                    </span>
+                    <input
+                      type="file"
+                      multiple
+                      accept=".png,.jpg,.jpeg,.webp,.pdf,.xlsx,.xls,.csv,.doc,.docx,.pptx,.txt"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const files = Array.from(e.target.files || []);
+                        if (files.length === 0) return;
+                        setUploadingCreateMedia(true);
+                        try {
+                          const uploadedList = await Promise.all(
+                            files.map((f) => uploadEvidenceFile(f))
+                          );
+                          setNewAttachments((prev) => [...prev, ...uploadedList]);
+                        } finally {
+                          setUploadingCreateMedia(false);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                {newAttachments.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {newAttachments.map((att) => (
+                      <span
+                        key={att.id}
+                        className="inline-flex items-center gap-1.5 bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-0.5 font-mono-data text-[11px]"
+                      >
+                        <FileText className="w-3 h-3 text-[#0B192C]" />
+                        <span>{att.name}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                          }
+                          className="text-[#B91C1C] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="pt-2 flex justify-end gap-2 border-t border-[#D4CCB8]">
                 <button
                   type="button"
@@ -1653,7 +2247,7 @@ export const KaizenPage: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL 2: EDIT BEFORE-AFTER & UPLOAD EVIDENCE */}
+      {/* MODAL 2: EDIT BEFORE-AFTER, PHOTOS & ATTACHMENTS */}
       {editingKaizen && (
         <div
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
@@ -1663,7 +2257,7 @@ export const KaizenPage: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
           >
-            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between sticky top-0 z-10">
               <h3 className="font-serif-editorial font-bold text-base">
                 {editingKaizen.id} · {editingKaizen.vendorId} ({editingKaizen.lineCode})
               </h3>
@@ -1676,13 +2270,25 @@ export const KaizenPage: React.FC = () => {
               </button>
             </div>
             <div className="p-5 space-y-3 text-xs">
+              {!canCreateProposal && (
+                <div className="bg-[#FEF3C7] border border-[#D97706] text-[#92400E] px-3 py-2 flex items-center gap-2 font-semibold">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isKo
+                      ? '현장 담당자 권한(Line/QA Clerk): Before/After 실측 수치, 현장 사진 및 증빙 파일만 업데이트할 수 있습니다.'
+                      : 'Quyền Line/QA Clerk: Chỉ cập nhật số liệu đo Before/After, ảnh hiện trường và tệp chứng từ (khóa sửa ngân sách & phê duyệt).'}
+                  </span>
+                </div>
+              )}
+
               <div>
                 <label className="block font-bold mb-1">{isKo ? '과제명' : 'Tiêu đề'}</label>
                 <input
                   type="text"
+                  disabled={!canCreateProposal}
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 disabled:bg-[#F1F5F9] disabled:text-[#64748B]"
                 />
               </div>
 
@@ -1691,25 +2297,27 @@ export const KaizenPage: React.FC = () => {
                   <label className="block font-bold mb-1 text-[#B91C1C]">Before</label>
                   <textarea
                     rows={3}
+                    disabled={!canCreateProposal}
                     value={editBeforeDesc}
                     onChange={(e) => setEditBeforeDesc(e.target.value)}
-                    className="w-full border border-[#D4CCB8] bg-white p-2"
+                    className="w-full border border-[#D4CCB8] bg-white p-2 disabled:bg-[#F1F5F9] disabled:text-[#64748B]"
                   />
                 </div>
                 <div>
                   <label className="block font-bold mb-1 text-[#15803D]">After</label>
                   <textarea
                     rows={3}
+                    disabled={!canCreateProposal}
                     value={editAfterDesc}
                     onChange={(e) => setEditAfterDesc(e.target.value)}
-                    className="w-full border border-[#D4CCB8] bg-white p-2"
+                    className="w-full border border-[#D4CCB8] bg-white p-2 disabled:bg-[#F1F5F9] disabled:text-[#64748B]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white border border-[#D4CCB8] p-3">
                 <div>
-                  <label className="block font-bold mb-1">Before ({editingKaizen.metricUnit})</label>
+                  <label className="block font-bold mb-1">Before ({editMetricUnit})</label>
                   <input
                     type="number"
                     step="any"
@@ -1719,7 +2327,7 @@ export const KaizenPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">After ({editingKaizen.metricUnit})</label>
+                  <label className="block font-bold mb-1">After ({editMetricUnit})</label>
                   <input
                     type="number"
                     step="any"
@@ -1735,9 +2343,10 @@ export const KaizenPage: React.FC = () => {
                   <input
                     type="number"
                     min={0}
+                    disabled={!canCreateProposal}
                     value={editSavingsUsd}
                     onChange={(e) => setEditSavingsUsd(Number(e.target.value))}
-                    className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
+                    className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data disabled:bg-[#F1F5F9] disabled:text-[#64748B]"
                   />
                 </div>
                 <div>
@@ -1745,65 +2354,267 @@ export const KaizenPage: React.FC = () => {
                   <input
                     type="number"
                     min={0}
+                    disabled={!canCreateProposal}
                     value={editManhours}
                     onChange={(e) => setEditManhours(Number(e.target.value))}
-                    className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
+                    className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data disabled:bg-[#F1F5F9] disabled:text-[#64748B]"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block font-bold mb-1">{isKo ? '진행 단계' : 'Giai đoạn'}</label>
-                <select
-                  value={editStage}
-                  onChange={(e) => setEditStage(e.target.value as KaizenStage)}
-                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold"
-                >
-                  {STAGE_OPTIONS.filter((st) => {
-                    if (st === 'Best Practice' && !canApproveGroupKaizen) return false;
-                    if (!canCreateProposal && (st === 'Verified' || st === 'Standardized')) {
-                      return st === editingKaizen.stage;
-                    }
-                    return true;
-                  }).map((st) => (
-                    <option key={st} value={st}>
-                      {stageLabel(st)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Field Photo / Evidence Upload */}
-              <div className="bg-white border border-[#D4CCB8] p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <div className="font-bold text-[#14181F]">
-                    {isKo ? 'Before/After 현장 사진 첨부' : 'Đính kèm ảnh hiện trường Before/After'}
-                  </div>
-                  <div className="text-[11px] text-[#64748B]">PNG, JPG, WEBP, PDF (max 3MB)</div>
-                </div>
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF7F0] border border-[#0B192C] font-bold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{uploadingEvidence ? '...' : isKo ? '파일 업로드' : 'Tải ảnh chứng minh'}</span>
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,application/pdf"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      setUploadingEvidence(true);
-                      try {
-                        const uploaded = await uploadEvidenceFile(file);
-                        updateKaizen(editingKaizen.id, {
-                          evidenceFiles: [...(editingKaizen.evidenceFiles || []), uploaded],
-                        });
-                        notify(isKo ? '증빙 파일이 첨부되었습니다.' : 'Đã đính kèm chứng từ.');
-                      } finally {
-                        setUploadingEvidence(false);
+                  <label className="block font-bold mb-1">{isKo ? '진행 단계' : 'Giai đoạn'}</label>
+                  <select
+                    value={editStage}
+                    onChange={(e) => setEditStage(e.target.value as KaizenStage)}
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold"
+                  >
+                    {STAGE_OPTIONS.filter((st) => {
+                      if (st === 'Best Practice' && !canApproveGroupKaizen) return false;
+                      if (!canCreateProposal && (st === 'Verified' || st === 'Standardized')) {
+                        return st === editingKaizen.stage;
                       }
-                    }}
+                      return true;
+                    }).map((st) => (
+                      <option key={st} value={st}>
+                        {stageLabel(st)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">{isKo ? '담당자' : 'Người phụ trách'}</label>
+                  <input
+                    type="text"
+                    disabled={!canCreateProposal}
+                    value={editOwner}
+                    onChange={(e) => setEditOwner(e.target.value)}
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 disabled:bg-[#F1F5F9]"
                   />
-                </label>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">{isKo ? '목표일' : 'Ngày mục tiêu'}</label>
+                  <input
+                    type="date"
+                    disabled={!canCreateProposal}
+                    value={editTargetDate}
+                    onChange={(e) => setEditTargetDate(e.target.value)}
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data disabled:bg-[#F1F5F9]"
+                  />
+                </div>
+              </div>
+
+              {/* Dedicated Before Photo & After Photo Slots */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#B91C1C]">
+                      {isKo ? '개선 전 사진 (Before)' : 'Ảnh TRƯỚC cải tiến (Before)'}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {editingKaizen.beforeImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => updateKaizen(editingKaizen.id, { beforeImageUrl: '' })}
+                          className="text-[11px] text-[#B91C1C] underline cursor-pointer"
+                        >
+                          {isKo ? '삭제' : 'Xóa'}
+                        </button>
+                      )}
+                      <label className="text-[11px] font-bold text-[#0B192C] underline cursor-pointer">
+                        {uploadingBeforePhoto
+                          ? '...'
+                          : editingKaizen.beforeImageUrl
+                            ? isKo
+                              ? '교체'
+                              : 'Đổi ảnh'
+                            : isKo
+                              ? '업로드'
+                              : '+ Tải ảnh'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setUploadingBeforePhoto(true);
+                            try {
+                              const up = await uploadEvidenceFile(file);
+                              updateKaizen(editingKaizen.id, { beforeImageUrl: up.url });
+                              notify(
+                                isKo
+                                  ? '개선 전 사진이 업데이트되었습니다.'
+                                  : 'Đã cập nhật ảnh TRƯỚC cải tiến.'
+                              );
+                            } finally {
+                              setUploadingBeforePhoto(false);
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  {editingKaizen.beforeImageUrl ? (
+                    <img
+                      src={editingKaizen.beforeImageUrl}
+                      alt="Before current"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-32 object-cover border border-[#D4CCB8]"
+                    />
+                  ) : (
+                    <div className="h-24 border border-dashed border-[#D4CCB8] bg-[#FAF7F0] flex items-center justify-center text-[11px] text-[#64748B]">
+                      {isKo ? '사진 없음' : 'Chưa có ảnh Trước'}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#15803D]">
+                      {isKo ? '개선 후 사진 (After)' : 'Ảnh SAU cải tiến (After)'}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {editingKaizen.afterImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => updateKaizen(editingKaizen.id, { afterImageUrl: '' })}
+                          className="text-[11px] text-[#B91C1C] underline cursor-pointer"
+                        >
+                          {isKo ? '삭제' : 'Xóa'}
+                        </button>
+                      )}
+                      <label className="text-[11px] font-bold text-[#15803D] underline cursor-pointer">
+                        {uploadingAfterPhoto
+                          ? '...'
+                          : editingKaizen.afterImageUrl
+                            ? isKo
+                              ? '교체'
+                              : 'Đổi ảnh'
+                            : isKo
+                              ? '업로드'
+                              : '+ Tải ảnh'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setUploadingAfterPhoto(true);
+                            try {
+                              const up = await uploadEvidenceFile(file);
+                              updateKaizen(editingKaizen.id, { afterImageUrl: up.url });
+                              notify(
+                                isKo
+                                  ? '개선 후 사진이 업데이트되었습니다.'
+                                  : 'Đã cập nhật ảnh SAU cải tiến.'
+                              );
+                            } finally {
+                              setUploadingAfterPhoto(false);
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  {editingKaizen.afterImageUrl ? (
+                    <img
+                      src={editingKaizen.afterImageUrl}
+                      alt="After current"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-32 object-cover border border-[#BBF7D0]"
+                    />
+                  ) : (
+                    <div className="h-24 border border-dashed border-[#BBF7D0] bg-[#F4FBF6] flex items-center justify-center text-[11px] text-[#64748B]">
+                      {isKo ? '사진 없음' : 'Chưa có ảnh Sau'}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Engineering Attachments Manager */}
+              <div className="bg-white border border-[#D4CCB8] p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-[#14181F]">
+                      {isKo
+                        ? '기술 첨부 파일 (SOP · CAD · ROI 엑셀 · PDF)'
+                        : 'Tệp đính kèm kỹ thuật (SOP · CAD/JIG · Excel ROI · PDF)'}
+                    </div>
+                    <div className="text-[11px] text-[#64748B]">
+                      PNG, JPG, WEBP, PDF, XLSX, XLS, CSV, DOCX, PPTX (max 3MB)
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF7F0] border border-[#0B192C] font-bold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingEvidence ? '...' : isKo ? '파일 추가' : 'Tải tệp lên'}</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept=".png,.jpg,.jpeg,.webp,.pdf,.xlsx,.xls,.csv,.doc,.docx,.pptx,.txt"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const files = Array.from(e.target.files || []);
+                        if (files.length === 0) return;
+                        setUploadingEvidence(true);
+                        try {
+                          const uploadedList = await Promise.all(
+                            files.map((f) => uploadEvidenceFile(f))
+                          );
+                          updateKaizen(editingKaizen.id, {
+                            evidenceFiles: [...(editingKaizen.evidenceFiles || []), ...uploadedList],
+                          });
+                          notify(
+                            isKo
+                              ? `${uploadedList.length}개 파일이 첨부되었습니다.`
+                              : `Đã đính kèm ${uploadedList.length} tệp mới.`
+                          );
+                        } finally {
+                          setUploadingEvidence(false);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {editingKaizen.evidenceFiles && editingKaizen.evidenceFiles.length > 0 && (
+                  <div className="divide-y divide-[#E5DEC9] border border-[#E5DEC9]">
+                    {editingKaizen.evidenceFiles.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleOpenOrDownloadAttachment(editingKaizen, ev)}
+                          className="inline-flex items-center gap-1.5 font-mono-data text-[#0B192C] underline cursor-pointer truncate"
+                        >
+                          <Paperclip className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{ev.name}</span>
+                        </button>
+                        <div className="flex items-center gap-2 shrink-0 text-[#64748B]">
+                          <span className="hidden sm:inline">{ev.uploadedAt}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateKaizen(editingKaizen.id, {
+                                evidenceFiles: (editingKaizen.evidenceFiles || []).filter(
+                                  (f) => f.id !== ev.id
+                                ),
+                              });
+                              notify(isKo ? '첨부 파일이 삭제되었습니다.' : 'Đã gỡ tệp đính kèm.');
+                            }}
+                            className="text-[#B91C1C] hover:underline cursor-pointer font-semibold"
+                          >
+                            {isKo ? '삭제' : 'Xóa'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 flex justify-end gap-2 border-t border-[#D4CCB8]">
@@ -1821,10 +2632,14 @@ export const KaizenPage: React.FC = () => {
                       title: editTitle.trim() || editingKaizen.title,
                       problemBefore: editBeforeDesc.trim() || editingKaizen.problemBefore,
                       solutionAfter: editAfterDesc.trim() || editingKaizen.solutionAfter,
+                      metricName: editMetricName.trim() || editingKaizen.metricName,
+                      metricUnit: editMetricUnit.trim() || editingKaizen.metricUnit,
                       beforeValue: editBeforeVal,
                       afterValue: editAfterVal,
                       monthlySavingsUsd: editSavingsUsd,
                       manhoursSavedMonth: editManhours,
+                      owner: editOwner.trim() || editingKaizen.owner,
+                      targetDate: editTargetDate || editingKaizen.targetDate,
                       stage: editStage,
                     });
                     setEditingKaizenId(null);
@@ -1866,7 +2681,9 @@ export const KaizenPage: React.FC = () => {
             </div>
             <div className="p-5 space-y-4 text-xs">
               <div className="bg-white border border-[#D4CCB8] p-3">
-                <div className="font-bold text-[#14181F]">{scoringKaizen.title}</div>
+                <div className="font-bold text-[#14181F]">
+                  {trKaizen(scoringKaizen, language).title}
+                </div>
                 <div className="text-[#64748B] mt-0.5 font-mono-data">
                   {scoringKaizen.vendorId} · {scoringKaizen.lineCode} · $
                   {scoringKaizen.monthlySavingsUsd.toLocaleString()}/mo
@@ -2023,7 +2840,8 @@ export const KaizenPage: React.FC = () => {
             </div>
             <div className="p-5 space-y-3 text-xs">
               <div className="bg-white border border-[#D4CCB8] p-2.5 font-semibold">
-                {assignRepKaizen.id} ({assignRepKaizen.vendorId}) — {assignRepKaizen.title}
+                {assignRepKaizen.id} ({assignRepKaizen.vendorId}) —{' '}
+                {trKaizen(assignRepKaizen, language).title}
               </div>
               <div>
                 <label className="block font-bold mb-1">
@@ -2201,6 +3019,279 @@ export const KaizenPage: React.FC = () => {
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL 6: BEFORE VS AFTER VISUAL PHOTO LIGHTBOX COMPARISON */}
+      {photoCompareKaizen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setPhotoCompareKaizenId(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl"
+          >
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-mono-data uppercase text-[#94A3B8]">
+                  {photoCompareKaizen.id} · {photoCompareKaizen.vendorId} ·{' '}
+                  {photoCompareKaizen.lineCode}
+                </div>
+                <h3 className="font-serif-editorial font-bold text-base">
+                  {trKaizen(photoCompareKaizen, language).title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoCompareKaizenId(null)}
+                className="text-[#CBD5E1] hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                <div className="flex items-center justify-between font-bold text-[#B91C1C]">
+                  <span>{isKo ? '개선 전 (BEFORE)' : 'HIỆN TRẠNG TRƯỚC (BEFORE)'}</span>
+                  <span className="font-mono-data">
+                    {photoCompareKaizen.beforeValue}{' '}
+                    {trKaizen(photoCompareKaizen, language).metricUnit}
+                  </span>
+                </div>
+                {photoCompareKaizen.beforeImageUrl ? (
+                  <img
+                    src={photoCompareKaizen.beforeImageUrl}
+                    alt="Before large"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-72 object-cover border border-[#D4CCB8]"
+                  />
+                ) : (
+                  <div className="h-72 bg-[#FAF7F0] border border-dashed border-[#D4CCB8] flex items-center justify-center text-[#64748B]">
+                    {isKo ? '개선 전 사진 미등록' : 'Chưa có ảnh Trước'}
+                  </div>
+                )}
+                <p className="text-[#334155] leading-relaxed">
+                  {trKaizen(photoCompareKaizen, language).problemBefore}
+                </p>
+              </div>
+
+              <div className="bg-white border border-[#BBF7D0] p-3 space-y-2">
+                <div className="flex items-center justify-between font-bold text-[#15803D]">
+                  <span>{isKo ? '개선 후 (AFTER)' : 'GIẢI PHÁP SAU (AFTER)'}</span>
+                  <span className="font-mono-data">
+                    {photoCompareKaizen.afterValue}{' '}
+                    {trKaizen(photoCompareKaizen, language).metricUnit}
+                  </span>
+                </div>
+                {photoCompareKaizen.afterImageUrl ? (
+                  <img
+                    src={photoCompareKaizen.afterImageUrl}
+                    alt="After large"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-72 object-cover border border-[#BBF7D0]"
+                  />
+                ) : (
+                  <div className="h-72 bg-[#F4FBF6] border border-dashed border-[#BBF7D0] flex items-center justify-center text-[#64748B]">
+                    {isKo ? '개선 후 사진 미등록' : 'Chưa có ảnh Sau'}
+                  </div>
+                )}
+                <p className="text-[#14181F] leading-relaxed">
+                  {trKaizen(photoCompareKaizen, language).solutionAfter}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 7: PRINTABLE ONE-POINT LESSON (OPL) / BEFORE-AFTER SHEET */}
+      {oplKaizen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          onClick={() => setOplKaizenId(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border-2 border-[#14181F] max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl"
+          >
+            <div className="no-print bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between sticky top-0 z-10">
+              <span className="text-xs font-bold uppercase tracking-wider">
+                {isKo
+                  ? `KAIZEN OPL 시트 미리보기 (${oplKaizen.id})`
+                  : `PHIẾU CHUẨN HÓA KAIZEN ONE-POINT LESSON (${oplKaizen.id})`}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  {isKo ? '인쇄 / PDF 저장' : 'In / Lưu PDF OPL'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOplKaizenId(null)}
+                  className="text-[#CBD5E1] hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const tr = trKaizen(oplKaizen, language);
+              const deltaPct = computeDeltaPct(oplKaizen);
+              return (
+                <div className="p-6 space-y-5 text-xs">
+                  <div className="border-b-2 border-[#14181F] pb-3 flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#475569]">
+                        VENDOR 360° · STANDARD ONE-POINT LESSON (OPL) · {oplKaizen.category}
+                      </div>
+                      <h2 className="font-serif-editorial text-2xl font-black text-[#14181F] mt-1">
+                        {tr.title}
+                      </h2>
+                      <div className="font-mono-data text-[#475569] mt-1">
+                        {oplKaizen.id} · {oplKaizen.vendorId} · {oplKaizen.lineCode} ·{' '}
+                        {DEPT_LABELS_I18N[language][oplKaizen.department]} ·{' '}
+                        {stageLabel(oplKaizen.stage)}
+                      </div>
+                    </div>
+                    <div className="text-right font-mono-data">
+                      <div className="text-[10px] uppercase text-[#64748B]">Kaizen Score</div>
+                      <div className="text-2xl font-black text-[#15803D]">
+                        {oplKaizen.scores.totalScore}/100
+                      </div>
+                      <div className="text-[11px] font-bold text-[#0B192C]">
+                        +${oplKaizen.monthlySavingsUsd.toLocaleString()}/mo ·{' '}
+                        {oplKaizen.manhoursSavedMonth}h
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* OPL Side-by-Side Before vs After Visuals + Description */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="border border-[#D4CCB8] bg-[#FAF7F0] p-3.5 space-y-2">
+                      <div className="flex items-center justify-between border-b border-[#D4CCB8] pb-1.5">
+                        <span className="font-bold uppercase text-[#B91C1C]">
+                          1. {isKo ? '개선 전 (BEFORE)' : 'TRƯỚC CẢI TIẾN (BEFORE)'}
+                        </span>
+                        <span className="font-mono-data font-bold">
+                          {oplKaizen.beforeValue} {tr.metricUnit}
+                        </span>
+                      </div>
+                      {oplKaizen.beforeImageUrl && (
+                        <img
+                          src={oplKaizen.beforeImageUrl}
+                          alt="OPL Before"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-48 object-cover border border-[#D4CCB8]"
+                        />
+                      )}
+                      <p className="text-[#334155] leading-relaxed">{tr.problemBefore}</p>
+                    </div>
+
+                    <div className="border border-[#BBF7D0] bg-[#F4FBF6] p-3.5 space-y-2">
+                      <div className="flex items-center justify-between border-b border-[#BBF7D0] pb-1.5">
+                        <span className="font-bold uppercase text-[#15803D]">
+                          2. {isKo ? '개선 후 (AFTER)' : 'SAU CẢI TIẾN (AFTER)'}
+                        </span>
+                        <span className="font-mono-data font-bold text-[#15803D]">
+                          {oplKaizen.afterValue} {tr.metricUnit} (
+                          {deltaPct >= 0
+                            ? oplKaizen.lowerIsBetter
+                              ? `-${deltaPct}%`
+                              : `+${deltaPct}%`
+                            : `${deltaPct}%`}
+                          )
+                        </span>
+                      </div>
+                      {oplKaizen.afterImageUrl && (
+                        <img
+                          src={oplKaizen.afterImageUrl}
+                          alt="OPL After"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-48 object-cover border border-[#BBF7D0]"
+                        />
+                      )}
+                      <p className="text-[#14181F] leading-relaxed">{tr.solutionAfter}</p>
+                    </div>
+                  </div>
+
+                  {/* Rubric + Signoff + Attachments */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="border border-[#D4CCB8] p-3 space-y-2">
+                      <div className="font-bold uppercase text-[#0B192C]">
+                        {isKo ? '4대 심사 기준 점수' : 'Bảng Chấm Điểm 4 Tiêu Chí'}
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 text-center font-mono-data">
+                        <div className="bg-[#FAF7F0] p-2">
+                          <div className="text-[10px] text-[#64748B]">Impact 30%</div>
+                          <div className="font-bold">{oplKaizen.scores.impact}/10</div>
+                        </div>
+                        <div className="bg-[#FAF7F0] p-2">
+                          <div className="text-[10px] text-[#64748B]">Feas. 20%</div>
+                          <div className="font-bold">{oplKaizen.scores.feasibility}/10</div>
+                        </div>
+                        <div className="bg-[#FAF7F0] p-2">
+                          <div className="text-[10px] text-[#64748B]">ROI 30%</div>
+                          <div className="font-bold">{oplKaizen.scores.costEfficiency}/10</div>
+                        </div>
+                        <div className="bg-[#FAF7F0] p-2">
+                          <div className="text-[10px] text-[#64748B]">Scale 20%</div>
+                          <div className="font-bold">{oplKaizen.scores.scalability}/10</div>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-[#475569] pt-1">
+                        {isKo ? '제안자:' : 'Đề xuất:'} <strong>{oplKaizen.proposer}</strong> ·{' '}
+                        {isKo ? '담당:' : 'Phụ trách:'} <strong>{oplKaizen.owner}</strong>
+                        {oplKaizen.approvedBy && (
+                          <>
+                            {' '}
+                            · {isKo ? '승인:' : 'Duyệt:'} <strong>{oplKaizen.approvedBy}</strong> (
+                            {oplKaizen.approvedAt})
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="border border-[#D4CCB8] p-3 space-y-2">
+                      <div className="font-bold uppercase text-[#0B192C]">
+                        {isKo
+                          ? `첨부 기술 문서 (${oplKaizen.evidenceFiles?.length || 0})`
+                          : `Tài Liệu Kỹ Thuật Đính Kèm (${oplKaizen.evidenceFiles?.length || 0})`}
+                      </div>
+                      {oplKaizen.evidenceFiles && oplKaizen.evidenceFiles.length > 0 ? (
+                        <div className="space-y-1">
+                          {oplKaizen.evidenceFiles.map((ev) => (
+                            <div
+                              key={ev.id}
+                              className="flex items-center justify-between bg-[#FAF7F0] px-2 py-1"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleOpenOrDownloadAttachment(oplKaizen, ev)}
+                                className="font-mono-data underline text-[#0B192C] cursor-pointer"
+                              >
+                                {ev.name}
+                              </button>
+                              <span className="text-[10px] text-[#64748B]">{ev.uploadedBy}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[#64748B]">
+                          {isKo ? '첨부 문서 없음' : 'Chưa có tệp đính kèm.'}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
         </div>
       )}
     </div>

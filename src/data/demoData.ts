@@ -30,6 +30,10 @@ export const IMAGE_ASSETS = {
   manpowerTeam: '/src/assets/images/mach_assembly_line_1796723662135.jpg',
   materialWarehouse: '/src/assets/images/mach_warehouse_smd_1796723662445.jpg',
   newModelSetup: '/src/assets/images/mach_new_model_jig_1796723661551.jpg',
+  kaizenBeforeFeeder: '/src/assets/images/kaizen_before_feeder_1796983611522.jpg',
+  kaizenAfterFeeder: '/src/assets/images/kaizen_after_feeder_1796983611551.jpg',
+  kaizenBeforeCnc: '/src/assets/images/kaizen_before_cnc_1796983624155.jpg',
+  kaizenAfterCnc: '/src/assets/images/kaizen_after_cnc_1796983624313.jpg',
 };
 
 export const INITIAL_USERS: UserProfile[] = [
@@ -1452,6 +1456,26 @@ export const INITIAL_KAIZENS: KaizenProposal[] = [
     isBestPractice: true,
     approvedBy: 'Trần Nguyên (TN)',
     approvedAt: '06 Dec 2026',
+    beforeImageUrl: IMAGE_ASSETS.kaizenBeforeFeeder,
+    afterImageUrl: IMAGE_ASSETS.kaizenAfterFeeder,
+    evidenceFiles: [
+      {
+        id: 'att-kzn-01-sop',
+        name: 'SOP_SMED_Feeder_Cart_v2.pdf',
+        url: 'demo://kaizen/KZN-2612-01/SOP_SMED_Feeder_Cart_v2.pdf',
+        mimeType: 'application/pdf',
+        uploadedAt: '06 Dec 2026 14:20',
+        uploadedBy: 'Choi Min-Seok (CM)',
+      },
+      {
+        id: 'att-kzn-01-roi',
+        name: 'SMED_TimeStudy_ROI_DRM-L01.xlsx',
+        url: 'demo://kaizen/KZN-2612-01/SMED_TimeStudy_ROI_DRM-L01.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        uploadedAt: '06 Dec 2026 14:25',
+        uploadedBy: 'Trần Văn Bình (SMT Lead)',
+      },
+    ],
     replications: [
       {
         vendorId: 'KHV',
@@ -1509,6 +1533,18 @@ export const INITIAL_KAIZENS: KaizenProposal[] = [
     isBestPractice: true,
     approvedBy: 'Nguyễn Thu Hà (NH)',
     approvedAt: '07 Dec 2026',
+    beforeImageUrl: IMAGE_ASSETS.heroSmt,
+    afterImageUrl: IMAGE_ASSETS.qualityLab,
+    evidenceFiles: [
+      {
+        id: 'att-kzn-02-doe',
+        name: 'QFN48_SolderBridge_DOE_Report.pdf',
+        url: 'demo://kaizen/KZN-2612-02/QFN48_SolderBridge_DOE_Report.pdf',
+        mimeType: 'application/pdf',
+        uploadedAt: '07 Dec 2026 09:40',
+        uploadedBy: 'Nguyễn Văn Tài (VT)',
+      },
+    ],
     replications: [
       {
         vendorId: 'DREAM TECH',
@@ -1559,6 +1595,26 @@ export const INITIAL_KAIZENS: KaizenProposal[] = [
     isBestPractice: true,
     approvedBy: 'Phạm Hoàng Nam (PN)',
     approvedAt: '07 Dec 2026',
+    beforeImageUrl: IMAGE_ASSETS.kaizenBeforeCnc,
+    afterImageUrl: IMAGE_ASSETS.kaizenAfterCnc,
+    evidenceFiles: [
+      {
+        id: 'att-kzn-03-plc',
+        name: 'PLC_TapLife_Interlock_Schematic.pdf',
+        url: 'demo://kaizen/KZN-2612-03/PLC_TapLife_Interlock_Schematic.pdf',
+        mimeType: 'application/pdf',
+        uploadedAt: '07 Dec 2026 11:15',
+        uploadedBy: 'Phạm Quốc Việt (QV)',
+      },
+      {
+        id: 'att-kzn-03-log',
+        name: 'Tap_Breakage_BeforeAfter_Log.csv',
+        url: 'demo://kaizen/KZN-2612-03/Tap_Breakage_BeforeAfter_Log.csv',
+        mimeType: 'text/csv',
+        uploadedAt: '07 Dec 2026 11:20',
+        uploadedBy: 'Nguyễn Văn Hùng (NH)',
+      },
+    ],
     replications: [
       {
         vendorId: 'KTECH',
@@ -1605,6 +1661,18 @@ export const INITIAL_KAIZENS: KaizenProposal[] = [
       totalScore: 85,
     },
     isBestPractice: false,
+    beforeImageUrl: IMAGE_ASSETS.manpowerTeam,
+    afterImageUrl: IMAGE_ASSETS.newModelSetup,
+    evidenceFiles: [
+      {
+        id: 'att-kzn-04-cad',
+        name: 'OpticLens_4Cav_Pallet_Drawing.pdf',
+        url: 'demo://kaizen/KZN-2612-04/OpticLens_4Cav_Pallet_Drawing.pdf',
+        mimeType: 'application/pdf',
+        uploadedAt: '08 Dec 2026 08:10',
+        uploadedBy: 'Ngô Thanh Tùng (TT)',
+      },
+    ],
     replications: [],
   },
   {
@@ -1638,6 +1706,18 @@ export const INITIAL_KAIZENS: KaizenProposal[] = [
       totalScore: 82,
     },
     isBestPractice: false,
+    beforeImageUrl: IMAGE_ASSETS.kaizenBeforeFeeder,
+    afterImageUrl: IMAGE_ASSETS.heroSmt,
+    evidenceFiles: [
+      {
+        id: 'att-kzn-05-n2',
+        name: 'Reflow_N2_Flowmeter_7Day_Data.xlsx',
+        url: 'demo://kaizen/KZN-2612-05/Reflow_N2_Flowmeter_7Day_Data.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        uploadedAt: '08 Dec 2026 10:05',
+        uploadedBy: 'Vũ Minh Đức (MD)',
+      },
+    ],
     replications: [],
   },
   {
@@ -1671,6 +1751,18 @@ export const INITIAL_KAIZENS: KaizenProposal[] = [
       totalScore: 80,
     },
     isBestPractice: false,
+    beforeImageUrl: IMAGE_ASSETS.kaizenBeforeCnc,
+    afterImageUrl: IMAGE_ASSETS.kaizenAfterCnc,
+    evidenceFiles: [
+      {
+        id: 'att-kzn-06-pilot',
+        name: 'Pilot_Scratch_Inspection_Checksheet.pdf',
+        url: 'demo://kaizen/KZN-2612-06/Pilot_Scratch_Inspection_Checksheet.pdf',
+        mimeType: 'application/pdf',
+        uploadedAt: '08 Dec 2026 13:30',
+        uploadedBy: 'Bùi Ngọc Lan (NL)',
+      },
+    ],
     replications: [],
   },
   {
@@ -1704,6 +1796,17 @@ export const INITIAL_KAIZENS: KaizenProposal[] = [
       totalScore: 81,
     },
     isBestPractice: false,
+    beforeImageUrl: IMAGE_ASSETS.eqmCnc,
+    evidenceFiles: [
+      {
+        id: 'att-kzn-07-concept',
+        name: 'AirPurge_Spindle_Concept_Sketch.pdf',
+        url: 'demo://kaizen/KZN-2612-07/AirPurge_Spindle_Concept_Sketch.pdf',
+        mimeType: 'application/pdf',
+        uploadedAt: '08 Dec 2026 15:00',
+        uploadedBy: 'Lê Minh Khang (LK)',
+      },
+    ],
     replications: [],
   },
 ];

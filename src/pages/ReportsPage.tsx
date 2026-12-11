@@ -24,7 +24,7 @@ import {
   getDateRangeMultiplier,
   getTrendSeriesByRange,
 } from '../utils/kpiRollup';
-import { DEPT_LABELS_I18N, trArticle, trIssue, trStatus } from '../i18n/translations';
+import { DEPT_LABELS_I18N, trArticle, trIssue, trKaizen, trStatus } from '../i18n/translations';
 import { DateRangePreset } from '../types/platform';
 
 export const ReportsPage: React.FC = () => {
@@ -38,6 +38,7 @@ export const ReportsPage: React.FC = () => {
     equipment,
     materials,
     newModels,
+    kaizens,
     selectedVendorFilter,
     isVendorLocked,
     currentUser,
@@ -77,6 +78,10 @@ export const ReportsPage: React.FC = () => {
     activeScope === 'ALL' ? issues : issues.filter((i) => i.vendorId === activeScope);
   const filteredArticles =
     activeScope === 'ALL' ? articles : articles.filter((a) => a.vendorId === activeScope);
+  const filteredKaizens =
+    activeScope === 'ALL' ? kaizens : kaizens.filter((k) => k.vendorId === activeScope);
+  const totalKaizenMonthlySavings = filteredKaizens.reduce((s, k) => s + k.monthlySavingsUsd, 0);
+  const certifiedBestPracticesCount = filteredKaizens.filter((k) => k.isBestPractice).length;
   const scopedAuditLogs = useMemo(() => {
     if (activeScope === 'ALL') return auditLogs;
     const token = activeScope.toUpperCase();
@@ -108,8 +113,10 @@ export const ReportsPage: React.FC = () => {
 
   const exportExcel = () => {
     const rowsXml = filteredVendors
-      .map(
-        (v) => `
+      .map((v) => {
+        const vKaizens = kaizens.filter((k) => k.vendorId === v.id);
+        const vKaizenSavings = vKaizens.reduce((sum, k) => sum + k.monthlySavingsUsd, 0);
+        return `
       <Row>
         <Cell><Data ss:Type="String">${v.id}</Data></Cell>
         <Cell><Data ss:Type="String">${v.name}</Data></Cell>
@@ -123,8 +130,10 @@ export const ReportsPage: React.FC = () => {
         <Cell><Data ss:Type="Number">${v.manpowerPlanned}</Data></Cell>
         <Cell><Data ss:Type="Number">${v.materialReadiness}</Data></Cell>
         <Cell><Data ss:Type="Number">${v.newModelProgress}</Data></Cell>
-      </Row>`
-      )
+        <Cell><Data ss:Type="Number">${vKaizens.length}</Data></Cell>
+        <Cell><Data ss:Type="Number">${vKaizenSavings}</Data></Cell>
+      </Row>`;
+      })
       .join('');
 
     const workbookXml = `<?xml version="1.0"?>
@@ -149,6 +158,8 @@ export const ReportsPage: React.FC = () => {
     <Cell><Data ss:Type="String">Manpower Planned</Data></Cell>
     <Cell><Data ss:Type="String">Material %</Data></Cell>
     <Cell><Data ss:Type="String">New Model %</Data></Cell>
+    <Cell><Data ss:Type="String">Kaizen Proposals</Data></Cell>
+    <Cell><Data ss:Type="String">Kaizen Savings USD/mo</Data></Cell>
    </Row>
    ${rowsXml}
   </Table>
@@ -186,9 +197,13 @@ export const ReportsPage: React.FC = () => {
       'ManpowerPlanned',
       'MaterialReadiness',
       'NewModelProgress',
+      'KaizenProposals',
+      'KaizenSavingsUsdMonth',
     ].join(',');
-    const lines = filteredVendors.map((v) =>
-      [
+    const lines = filteredVendors.map((v) => {
+      const vKaizens = kaizens.filter((k) => k.vendorId === v.id);
+      const vKaizenSavings = vKaizens.reduce((sum, k) => sum + k.monthlySavingsUsd, 0);
+      return [
         `"${v.id}"`,
         v.healthScore,
         `"${v.status}"`,
@@ -201,8 +216,10 @@ export const ReportsPage: React.FC = () => {
         v.manpowerPlanned,
         v.materialReadiness,
         v.newModelProgress,
-      ].join(',')
-    );
+        vKaizens.length,
+        vKaizenSavings,
+      ].join(',');
+    });
     const csv = '\uFEFF' + [header, ...lines].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -640,6 +657,45 @@ export const ReportsPage: React.FC = () => {
                 })}
             </div>
           </div>
+
+          {/* Side-by-Side Kaizen & Best Practice Highlights (VI | KO) */}
+          <div className="space-y-3">
+            <h3 className="font-serif-editorial text-sm font-bold uppercase tracking-wider text-[#0B192C] border-b border-[#14181F] pb-1.5">
+              4. Tổng hợp Cải tiến Kaizen & Best Practice / 카이젠 개선 및 우수사례 확산 현황 (${totalKaizenMonthlySavings.toLocaleString()} USD/tháng · ${certifiedBestPracticesCount} BP)
+            </h3>
+            <div className="divide-y divide-[#D4CCB8]">
+              {filteredKaizens.slice(0, 5).map((raw) => {
+                const vi = trKaizen(raw, 'vi');
+                const ko = trKaizen(raw, 'ko');
+                const scoreSum = raw.scores.totalScore;
+                return (
+                  <div
+                    key={raw.id}
+                    className="py-2.5 grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-4 print-avoid-break text-xs"
+                  >
+                    <div className="md:border-r md:border-[#E5DEC9] md:pr-4 print:border-r print:border-[#E5DEC9] print:pr-4 space-y-0.5">
+                      <div className="text-[10px] font-mono-data uppercase text-[#0B192C] font-bold">
+                        {vi.id} · {vi.vendorId} · {vi.lineCode} · {scoreSum}/100 {vi.isBestPractice ? '· ★ Best Practice' : ''}
+                      </div>
+                      <div className="font-bold text-[#14181F]">{vi.title}</div>
+                      <div className="text-[11px] text-[#475569] font-mono-data">
+                        Before: {vi.beforeValue} → After: {vi.afterValue} {vi.metricUnit} · Tiết kiệm ${vi.monthlySavingsUsd.toLocaleString()}/tháng
+                      </div>
+                    </div>
+                    <div className="space-y-0.5">
+                      <div className="text-[10px] font-mono-data uppercase text-[#15803D] font-bold">
+                        {ko.id} · {ko.stage} · {ko.owner}
+                      </div>
+                      <div className="font-bold text-[#14181F]">{ko.title}</div>
+                      <div className="text-[11px] text-[#475569] font-mono-data">
+                        개선 전 {ko.beforeValue} → 후 {ko.afterValue} {ko.metricUnit} · 월 ${ko.monthlySavingsUsd.toLocaleString()} 절감
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       ) : (
         <>
@@ -794,7 +850,7 @@ export const ReportsPage: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <KpiEditorialBox
           label={isKo ? '보고서 유형' : 'Loại báo cáo'}
           value={REPORT_TABS.find((t) => t.id === subTab)?.label || ''}
@@ -813,6 +869,12 @@ export const ReportsPage: React.FC = () => {
           label={isKo ? '미결 이슈' : 'Vấn đề đang theo dõi'}
           value={filteredIssues.filter((i) => i.status !== 'Đã giải quyết').length}
           tone="warn"
+        />
+        <KpiEditorialBox
+          label={isKo ? '카이젠 월 절감액' : 'Tiết kiệm Kaizen/tháng'}
+          value={`$${totalKaizenMonthlySavings.toLocaleString()}`}
+          sublabel={`${filteredKaizens.length} ${isKo ? '제안' : 'đề xuất'} · ${certifiedBestPracticesCount} BP`}
+          tone="good"
         />
       </div>
 
@@ -952,10 +1014,14 @@ export const ReportsPage: React.FC = () => {
                 <th className="py-2 px-3 text-right">{isKo ? '인력' : 'Nhân lực'}</th>
                 <th className="py-2 px-3 text-right">{isKo ? '자재 %' : 'Vật tư %'}</th>
                 <th className="py-2 px-3 text-right">{isKo ? '신모델 %' : 'Model mới %'}</th>
+                <th className="py-2 px-3 text-right">{isKo ? '카이젠 절감' : 'Kaizen ($/tháng)'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5DEC9]">
-              {filteredVendors.map((v) => (
+              {filteredVendors.map((v) => {
+                const vKaizens = kaizens.filter((k) => k.vendorId === v.id);
+                const vSavings = vKaizens.reduce((s, k) => s + k.monthlySavingsUsd, 0);
+                return (
                 <tr key={v.id} className="hover:bg-[#FAF7F0]">
                   <td className="py-2.5 px-3 font-bold">{v.id}</td>
                   <td className="py-2.5 px-3 text-right font-mono-data font-bold">{v.healthScore}%</td>
@@ -973,8 +1039,12 @@ export const ReportsPage: React.FC = () => {
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono-data">{v.materialReadiness}%</td>
                   <td className="py-2.5 px-3 text-right font-mono-data">{v.newModelProgress}%</td>
+                  <td className="py-2.5 px-3 text-right font-mono-data font-bold text-[#15803D]">
+                    ${vSavings.toLocaleString()} <span className="text-[#64748B] font-normal">({vKaizens.length})</span>
+                  </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

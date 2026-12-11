@@ -481,6 +481,7 @@ export const VendorDossierDrawer: React.FC = () => {
     equipment,
     ncrs,
     newModels,
+    kaizens,
     setActivePage,
     setSelectedVendorFilter,
     currentUser,
@@ -488,7 +489,7 @@ export const VendorDossierDrawer: React.FC = () => {
     language,
   } = usePlatform();
 
-  const [tab, setTab] = useState<'overview' | 'lines' | 'eqm-qa' | 'issues'>('overview');
+  const [tab, setTab] = useState<'overview' | 'lines' | 'eqm-qa' | 'issues' | 'kaizen'>('overview');
 
   if (!inspectVendorId) return null;
   const allowedInspectId =
@@ -509,6 +510,15 @@ export const VendorDossierDrawer: React.FC = () => {
   const vendorEqm = equipment.filter((e) => e.vendorId === vendor.id);
   const vendorNcrs = ncrs.filter((n) => n.vendorId === vendor.id);
   const vendorProjects = newModels.filter((p) => p.vendorId === vendor.id);
+  const vendorKaizens = kaizens.filter((k) => k.vendorId === vendor.id);
+  const vendorKaizenMonthlySavings = vendorKaizens.reduce((sum, k) => sum + k.monthlySavingsUsd, 0);
+  const vendorKaizenBestCount = vendorKaizens.filter((k) => k.isBestPractice).length;
+  const vendorYokotenTasks = kaizens
+    .filter((k) => k.isBestPractice)
+    .flatMap((bp) => {
+      const rep = bp.replications.find((r) => r.vendorId === vendor.id && r.status !== 'N/A');
+      return rep ? [{ bp, rep }] : [];
+    });
 
   const jumpToDept = (page: PageId) => {
     setSelectedVendorFilter(vendor.id);
@@ -538,6 +548,7 @@ export const VendorDossierDrawer: React.FC = () => {
     { id: 'lines', label: isKo ? `라인 (${vendorLines.length})` : `Dây chuyền (${vendorLines.length})` },
     { id: 'eqm-qa', label: isKo ? `설비·품질 (${vendorEqm.length})` : `Thiết bị & QA (${vendorEqm.length})` },
     { id: 'issues', label: isKo ? `이슈·신모델 (${vendorIssues.length})` : `Vấn đề & Model (${vendorIssues.length})` },
+    { id: 'kaizen', label: isKo ? `개선·Yokoten (${vendorKaizens.length})` : `Kaizen (${vendorKaizens.length})` },
   ];
 
   return (
@@ -709,6 +720,36 @@ export const VendorDossierDrawer: React.FC = () => {
                     {vendorProjects.length} {isKo ? '프로젝트' : 'dự án'}
                   </div>
                 </button>
+              </div>
+
+              {/* Kaizen / Continuous Improvement Summary Bar */}
+              <div className="bg-white border border-[#D4CCB8] p-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#0B192C]">
+                    {isKo ? '카이젠 개선 & 우수사례 (Yokoten)' : 'Cải tiến Kaizen & Nhân rộng Best Practice'}
+                  </div>
+                  <div className="text-xs text-[#475569] mt-0.5 font-mono-data">
+                    {vendorKaizens.length} {isKo ? '건 제안' : 'đề xuất'} ·{' '}
+                    <strong className="text-[#15803D]">${vendorKaizenMonthlySavings.toLocaleString()}/tháng</strong> ·{' '}
+                    {vendorKaizenBestCount} Best Practice · {vendorYokotenTasks.length} Yokoten
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTab('kaizen')}
+                    className="px-2.5 py-1 border border-[#D4CCB8] bg-[#FAF7F0] text-[11px] font-bold text-[#0B192C] hover:border-[#0B192C] cursor-pointer"
+                  >
+                    {isKo ? '상세 보기' : 'Xem chi tiết'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => jumpToDept('kaizen')}
+                    className="px-2.5 py-1 bg-[#0B192C] text-white text-[11px] font-bold hover:bg-[#1E3A5F] cursor-pointer"
+                  >
+                    {isKo ? '개선 페이지 →' : 'Mở Cải tiến →'}
+                  </button>
+                </div>
               </div>
 
               {/* Dual Charts inside Dossier */}
@@ -946,6 +987,153 @@ export const VendorDossierDrawer: React.FC = () => {
                         <span className="font-mono-data font-bold text-[#14181F]">{nm.overallStatus}</span>
                       </div>
                     ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'kaizen' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-[#D4CCB8] pb-1.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#14181F]">
+                  {isKo
+                    ? `카이젠 개선 제안 (${vendorKaizens.length}) · 월 $${vendorKaizenMonthlySavings.toLocaleString()}`
+                    : `Đề xuất Kaizen Before–After (${vendorKaizens.length}) · $${vendorKaizenMonthlySavings.toLocaleString()}/tháng`}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => jumpToDept('kaizen')}
+                  className="text-xs font-semibold text-[#0B192C] hover:underline cursor-pointer"
+                >
+                  {isKo ? '개선 관리 열기 →' : 'Mở trang Cải tiến →'}
+                </button>
+              </div>
+
+              {vendorKaizens.length === 0 ? (
+                <div className="bg-white border border-[#D4CCB8] p-3 text-xs text-[#475569]">
+                  {isKo ? '등록된 카이젠 개선 제안이 없습니다.' : 'Chưa có đề xuất cải tiến Kaizen nào từ Vendor này.'}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {vendorKaizens.map((raw) => {
+                    const k = trKaizen(raw, language);
+                    const totalScore = k.scores.totalScore;
+                    return (
+                      <div key={k.id} className="bg-white border border-[#D4CCB8] p-3 text-xs space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-data font-bold text-[#0B192C]">
+                            {k.id} · {k.lineCode} · {k.category}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {k.isBestPractice && (
+                              <span className="px-1.5 py-0.5 text-[10px] font-bold bg-[#FEF3C7] text-[#B45309] uppercase">
+                                Best Practice
+                              </span>
+                            )}
+                            <span className="px-1.5 py-0.5 text-[10px] font-bold bg-[#FAF7F0] border border-[#D4CCB8] text-[#14181F]">
+                              {k.stage}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="font-bold text-[#14181F]">{k.title}</div>
+                        <div className="grid grid-cols-2 gap-2 font-mono-data text-[11px] bg-[#FAF7F0] border border-[#E5DEC9] p-2">
+                          <div>
+                            <span className="text-[#B91C1C] font-bold uppercase text-[10px]">Before:</span>{' '}
+                            {k.beforeValue} {k.metricUnit}
+                          </div>
+                          <div>
+                            <span className="text-[#15803D] font-bold uppercase text-[10px]">After:</span>{' '}
+                            {k.afterValue} {k.metricUnit}
+                          </div>
+                        </div>
+                        {(raw.beforeImageUrl || raw.afterImageUrl) && (
+                          <div className="grid grid-cols-2 gap-2">
+                            {raw.beforeImageUrl ? (
+                              <img
+                                src={raw.beforeImageUrl}
+                                alt={`Before ${raw.id}`}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-20 object-cover border border-[#D4CCB8]"
+                              />
+                            ) : (
+                              <div className="h-20 border border-dashed border-[#D4CCB8] flex items-center justify-center text-[10px] text-[#64748B]">
+                                {isKo ? 'Before 사진 없음' : 'Chưa có ảnh Before'}
+                              </div>
+                            )}
+                            {raw.afterImageUrl ? (
+                              <img
+                                src={raw.afterImageUrl}
+                                alt={`After ${raw.id}`}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-20 object-cover border border-[#BBF7D0]"
+                              />
+                            ) : (
+                              <div className="h-20 border border-dashed border-[#D4CCB8] flex items-center justify-center text-[10px] text-[#64748B]">
+                                {isKo ? 'After 사진 대기' : 'Chờ ảnh After'}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between text-[11px] text-[#475569] font-mono-data pt-1 border-t border-[#E5DEC9]">
+                          <span>
+                            {isKo ? '절감:' : 'Tiết kiệm:'}{' '}
+                            <strong className="text-[#15803D]">${k.monthlySavingsUsd.toLocaleString()}/tháng</strong> ·{' '}
+                            {k.manhoursSavedMonth}h/tháng
+                          </span>
+                          <span>
+                            {isKo ? '점수:' : 'Điểm:'} <strong>{totalScore}/100</strong> ·{' '}
+                            {raw.evidenceFiles?.length || 0} {isKo ? '첨부파일' : 'tệp đính kèm'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#14181F] border-b border-[#D4CCB8] pb-1.5 mb-2">
+                  {isKo
+                    ? `타 벤더 우수사례 확산 할당 (${vendorYokotenTasks.length})`
+                    : `Nhân rộng Best Practice được giao (${vendorYokotenTasks.length})`}
+                </h4>
+                {vendorYokotenTasks.length === 0 ? (
+                  <div className="bg-white border border-[#D4CCB8] p-3 text-xs text-[#64748B]">
+                    {isKo ? '할당된 Yokoten 과제가 없습니다.' : 'Chưa có hạng mục Yokoten nào được phân công cho Vendor này.'}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {vendorYokotenTasks.map(({ bp, rep }) => {
+                      const k = trKaizen(bp, language);
+                      return (
+                        <div
+                          key={`${bp.id}-${rep.vendorId}`}
+                          className="bg-white border border-[#D4CCB8] p-2.5 text-xs flex items-center justify-between gap-2"
+                        >
+                          <div>
+                            <div className="font-bold text-[#0B192C]">
+                              {bp.id} ({bp.vendorId}) — {k.title}
+                            </div>
+                            <div className="text-[11px] text-[#64748B]">
+                              {rep.targetLine} · {isKo ? '담당:' : 'Phụ trách:'} {rep.assignedOwner}
+                              {rep.completedDate ? ` · ${rep.completedDate}` : ''}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap ${
+                              rep.status === 'Adopted'
+                                ? 'bg-[#DCFCE7] text-[#15803D]'
+                                : rep.status === 'In Rollout'
+                                  ? 'bg-[#FEF3C7] text-[#B45309]'
+                                  : 'bg-[#F1F5F9] text-[#475569]'
+                            }`}
+                          >
+                            {rep.status}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

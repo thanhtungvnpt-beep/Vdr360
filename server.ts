@@ -437,6 +437,27 @@ function checkVendorScopeViolation(
         return `Permission denied (${role}): Line/QA Clerks can update metrics but cannot create new ${createKey} records.`;
       }
     }
+    const prevK = Array.isArray(prevPayload.kaizens)
+      ? (prevPayload.kaizens as Record<string, unknown>[])
+      : [];
+    const nextK = Array.isArray(nextPayload.kaizens)
+      ? (nextPayload.kaizens as Record<string, unknown>[])
+      : [];
+    const prevKMap = new Map(prevK.map((k) => [String(k.id || ''), k]));
+    for (const nk of nextK) {
+      const pk = prevKMap.get(String(nk.id || ''));
+      if (!pk) continue;
+      if (
+        nk.title !== pk.title ||
+        nk.monthlySavingsUsd !== pk.monthlySavingsUsd ||
+        nk.manhoursSavedMonth !== pk.manhoursSavedMonth ||
+        nk.isBestPractice !== pk.isBestPractice ||
+        JSON.stringify(nk.scores) !== JSON.stringify(pk.scores) ||
+        JSON.stringify(nk.replications) !== JSON.stringify(pk.replications)
+      ) {
+        return `Permission denied (${role}): Line/QA Clerks may update Before/After measurements, photos, and attachments only.`;
+      }
+    }
   }
 
   if (vendorScope === 'ALL') return null;
@@ -866,12 +887,19 @@ app.put('/api/auth/settings', (req, res) => {
   return res.json({ ok: true, strictLoginGate: Boolean(authStore.strictLoginGate) });
 });
 
-// ---------- SECURE EVIDENCE & FIELD PHOTO UPLOADS ----------
-const ALLOWED_UPLOAD_MIME: Record<string, { ext: string }> = {
-  'image/png': { ext: 'png' },
-  'image/jpeg': { ext: 'jpg' },
-  'image/webp': { ext: 'webp' },
+// ---------- SECURE EVIDENCE & FIELD PHOTO / DOCUMENT UPLOADS ----------
+const ALLOWED_UPLOAD_MIME: Record<string, { ext: string; inlineImage?: boolean }> = {
+  'image/png': { ext: 'png', inlineImage: true },
+  'image/jpeg': { ext: 'jpg', inlineImage: true },
+  'image/webp': { ext: 'webp', inlineImage: true },
   'application/pdf': { ext: 'pdf' },
+  'text/csv': { ext: 'csv' },
+  'text/plain': { ext: 'txt' },
+  'application/vnd.ms-excel': { ext: 'xls' },
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { ext: 'xlsx' },
+  'application/msword': { ext: 'doc' },
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { ext: 'docx' },
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': { ext: 'pptx' },
 };
 
 app.post('/api/uploads', (req, res) => {
@@ -883,8 +911,22 @@ app.post('/api/uploads', (req, res) => {
     mimeType?: string;
     base64Data?: string;
   };
-  if (!mimeType || !ALLOWED_UPLOAD_MIME[mimeType] || !base64Data) {
-    return res.status(400).json({ error: 'Allowed formats: PNG, JPG, WEBP, PDF (max 3 MB).' });
+  const resolvedMime =
+    mimeType && ALLOWED_UPLOAD_MIME[mimeType]
+      ? mimeType
+      : filename?.toLowerCase().endsWith('.csv')
+        ? 'text/csv'
+        : filename?.toLowerCase().endsWith('.xlsx')
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : filename?.toLowerCase().endsWith('.xls')
+            ? 'application/vnd.ms-excel'
+            : filename?.toLowerCase().endsWith('.pdf')
+              ? 'application/pdf'
+              : '';
+  if (!resolvedMime || !ALLOWED_UPLOAD_MIME[resolvedMime] || !base64Data) {
+    return res.status(400).json({
+      error: 'Allowed formats: PNG, JPG, WEBP, PDF, XLSX, XLS, CSV, DOCX, PPTX, TXT (max 3 MB).',
+    });
   }
 
   const stripped = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
@@ -893,7 +935,7 @@ app.post('/api/uploads', (req, res) => {
     return res.status(400).json({ error: 'File size must be between 1 byte and 3 MB.' });
   }
 
-  const ext = ALLOWED_UPLOAD_MIME[mimeType].ext;
+  const ext = ALLOWED_UPLOAD_MIME[resolvedMime].ext;
   const fileId = crypto.randomUUID();
   const safeStoredName = `${fileId}.${ext}`;
   const targetPath = path.resolve(UPLOADS_DIR, safeStoredName);
@@ -908,7 +950,7 @@ app.post('/api/uploads', (req, res) => {
       ok: true,
       id: fileId,
       name: displayName,
-      mimeType,
+      mimeType: resolvedMime,
       url: `/api/uploads/${safeStoredName}`,
     });
   } catch {
@@ -918,7 +960,7 @@ app.post('/api/uploads', (req, res) => {
 
 app.get('/api/uploads/:fileName', (req, res) => {
   const { fileName } = req.params;
-  if (!/^[a-f0-9-]+\.(png|jpg|jpeg|webp|pdf)$/i.test(fileName)) {
+  if (!/^[a-f0-9-]+\.(png|jpg|jpeg|webp|pdf|csv|txt|xls|xlsx|doc|docx|pptx)$/i.test(fileName)) {
     return res.status(400).json({ error: 'Invalid file identifier.' });
   }
   const resolvedPath = path.resolve(UPLOADS_DIR, fileName);
@@ -927,6 +969,9 @@ app.get('/api/uploads/:fileName', (req, res) => {
   }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  if (!/\.(png|jpg|jpeg|webp|pdf)$/i.test(fileName)) {
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+  }
   return res.sendFile(resolvedPath);
 });
 

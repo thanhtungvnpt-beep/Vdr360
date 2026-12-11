@@ -466,6 +466,8 @@ export interface KaizenProposal {
   approvedBy?: string;
   approvedAt?: string;
   replications: KaizenReplication[];
+  beforeImageUrl?: string;
+  afterImageUrl?: string;
   evidenceFiles?: EvidenceFile[];
   koTitle?: string;
   koProblemBefore?: string;

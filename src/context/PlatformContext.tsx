@@ -2810,7 +2810,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateKaizen: PlatformContextValue['updateKaizen'] = (id, patch) => {
     if (!currentUser.canEdit) return;
-    const canAdvanceStage = currentUser.canCreate && currentUser.canEdit;
+    const canEditFullProposal = currentUser.canCreate && currentUser.canEdit;
 
     setState((prev) => {
       const target = prev.kaizens.find((k) => k.id === id);
@@ -2823,8 +2823,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!canApproveGroupKaizen && safeStage === 'Best Practice') {
         safeStage = target.stage;
       }
-      if (!canAdvanceStage && (safeStage === 'Verified' || safeStage === 'Standardized')) {
+      if (!canEditFullProposal && (safeStage === 'Verified' || safeStage === 'Standardized')) {
         safeStage = target.stage;
+      }
+
+      if (!canEditFullProposal) {
+        // Line/QA Clerks may only record Before/After field measurements, evidence photos, and Idea/Pilot stage
+        const clerkPatch: Partial<KaizenProposal> = {
+          beforeValue:
+            patch.beforeValue !== undefined && Number.isFinite(patch.beforeValue)
+              ? patch.beforeValue
+              : target.beforeValue,
+          afterValue:
+            patch.afterValue !== undefined && Number.isFinite(patch.afterValue)
+              ? patch.afterValue
+              : target.afterValue,
+          beforeImageUrl:
+            patch.beforeImageUrl !== undefined ? patch.beforeImageUrl : target.beforeImageUrl,
+          afterImageUrl:
+            patch.afterImageUrl !== undefined ? patch.afterImageUrl : target.afterImageUrl,
+          evidenceFiles: patch.evidenceFiles ?? target.evidenceFiles,
+          stage: safeStage,
+        };
+        return {
+          ...prev,
+          kaizens: prev.kaizens.map((k) => (k.id === id ? { ...k, ...clerkPatch } : k)),
+          auditLogs: appendLog(
+            prev,
+            `Cập nhật số liệu Kaizen ${id}`,
+            `${target.vendorId} · ${safeStage}`
+          ),
+        };
       }
 
       const safePatch: Partial<KaizenProposal> = {
@@ -2993,19 +3022,23 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setState((prev) => {
       const target = prev.kaizens.find((k) => k.id === kaizenId);
       if (!target || !target.isBestPractice) return prev;
+      if (target.vendorId === vendorId) return prev;
       const repExists = target.replications.some((r) => r.vendorId === vendorId);
-      if (!repExists && currentUser.vendorScope !== 'ALL') return prev;
 
-      const nextReps = repExists
+      const nextStatus = patch.status ?? 'In Rollout';
+      const defaultLine =
+        prev.lines.find((l) => l.vendorId === vendorId)?.lineCode || `${vendorId}-L01`;
+
+      const nextReps: KaizenReplication[] = repExists
         ? target.replications.map((r) => {
             if (r.vendorId !== vendorId) return r;
-            const nextStatus = patch.status ?? r.status;
+            const resolvedStatus = patch.status ?? r.status;
             return {
               ...r,
               ...patch,
               vendorId,
               completedDate:
-                nextStatus === 'Adopted'
+                resolvedStatus === 'Adopted'
                   ? patch.completedDate || r.completedDate || '08 Dec 2026'
                   : r.completedDate,
               verifiedSavingsUsd:
@@ -3014,7 +3047,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   : r.verifiedSavingsUsd,
             };
           })
-        : target.replications;
+        : [
+            ...target.replications,
+            {
+              vendorId,
+              targetLine: patch.targetLine || defaultLine,
+              status: nextStatus,
+              assignedOwner: patch.assignedOwner || currentUser.name,
+              verifiedSavingsUsd:
+                patch.verifiedSavingsUsd !== undefined
+                  ? Math.max(0, Math.round(patch.verifiedSavingsUsd))
+                  : 0,
+              completedDate: nextStatus === 'Adopted' ? '08 Dec 2026' : undefined,
+            },
+          ];
 
       return {
         ...prev,
@@ -3023,8 +3069,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ),
         auditLogs: appendLog(
           prev,
-          `Cập nhật nhân rộng ${kaizenId}`,
-          `${vendorId} · ${patch.status || 'Rollout'}`
+          repExists ? `Cập nhật nhân rộng ${kaizenId}` : `Đăng ký áp dụng ${kaizenId}`,
+          `${vendorId} · ${patch.status || 'In Rollout'}`
         ),
       };
     });
