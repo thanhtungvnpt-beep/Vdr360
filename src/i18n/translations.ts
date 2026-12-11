@@ -2,6 +2,7 @@ import {
   AiInsight,
   DepartmentId,
   IssueRecord,
+  KaizenProposal,
   Language,
   NewsArticle,
   NotificationItem,
@@ -20,6 +21,7 @@ export const NAV_LABELS_I18N: Record<Language, Record<PageId, string>> = {
     manpower: 'Manpower',
     material: 'Material',
     'new-model': 'New Model',
+    kaizen: 'Cải tiến',
     reports: 'Reports',
     'ai-advisor': 'AI Advisor',
     workflow: 'Workflow',
@@ -33,6 +35,7 @@ export const NAV_LABELS_I18N: Record<Language, Record<PageId, string>> = {
     manpower: '인력관리',
     material: '자재관리',
     'new-model': '신모델 개발',
+    kaizen: '개선관리',
     reports: '보고서',
     'ai-advisor': 'AI 어드바이저',
     workflow: '워크플로우',
@@ -349,3 +352,98 @@ export function trNotification(n: NotificationItem, lang: Language): Notificatio
       .replace('giờ trước', '시간 전'),
   };
 }
+
+const KAIZEN_KO: Record<
+  string,
+  { title: string; problemBefore: string; solutionAfter: string; metricName: string; metricUnit?: string }
+> = {
+  'KZN-2612-01': {
+    title: 'SMT 라인 SMED 퀵 클램프 지그 표준화로 모델 전환 시간 단축',
+    problemBefore:
+      'FPCB 모델 변경 시 수동 볼트 체결 및 레일 수동 정렬에 22분이 소요되어 일일 110분 손실 발생.',
+    solutionAfter:
+      '공압 원터치 퀵 클램프와 포카요케 위치핀, 색상별 오프라인 피더 카트 5S 표준 도입.',
+    metricName: '모델 전환 시간 (Changeover)',
+    metricUnit: '분',
+  },
+  'KZN-2612-02': {
+    title: 'QFN-48 자동 스텐실 하면 세정 주기 및 스퀴지 압력 최적화',
+    problemBefore:
+      '15매 생산마다 스텐실 하면 솔더 잔류로 KHV-L02 교대 초 솔더 브릿지 1,050 PPM 발생.',
+    solutionAfter:
+      '6매마다 건식-용제-진공 복합 세정 설정 및 스퀴지 압력 4.5kgf 소프트웨어 고정 잠금 적용.',
+    metricName: 'QFN-48 솔더 브릿지 불량',
+    metricUnit: 'PPM',
+  },
+  'KZN-2612-03': {
+    title: 'M2 탭 공구 수명 PLC 카운트 인터록으로 공구 파손 방지',
+    problemBefore:
+      '작업자 수동 카운트로 2,500사이클 초과 운전이 빈번해 탭 파손 및 Chassis X3 폐기 발생.',
+    solutionAfter:
+      'CNC 사이클 신호를 PLC와 직결해 2,000사이클 황색 경보 및 2,200사이클 자동 정지 인터록 구축.',
+    metricName: '탭 파손 불량률',
+    metricUnit: '%',
+  },
+  'KZN-2612-04': {
+    title: '옵틱 렌즈 링 4구 동시 원터치 조립 지그 개선',
+    problemBefore:
+      '작업자가 단일 제품을 수작업 파지·체결하여 라인당 12명 투입, 사이클 타임 18.4초 소요.',
+    solutionAfter:
+      '4포켓 팔레트와 중력 가이드 슈트 설계로 손목 회전 동작 축소 및 10명 운영 전환.',
+    metricName: '렌즈 조립 사이클 타임',
+    metricUnit: '초/개',
+  },
+  'KZN-2612-05': {
+    title: '리플로우 로 컨베이어 센서 연동 스마트 질소(N2) 압력 제어 밸브',
+    problemBefore:
+      'HST-L01 로트 대기 15~20분 구간에도 질소 유량을 100% 고정 분사하여 가스 손실 발생.',
+    solutionAfter:
+      '입구 광센서와 비례 제어 밸브를 연동해 대기 시 유량을 35%로 자동 감압(O2 < 800ppm 유지).',
+    metricName: '질소(N2) 일일 사용량',
+    metricUnit: 'm3/일',
+  },
+  'KZN-2612-06': {
+    title: '아노다이징 배출부 2중 ESD 실리콘 패드 및 컨베이어 감속 제어',
+    problemBefore:
+      '경질 ESD 트레이 충돌과 1.35 m/s 고속 배출로 방열판 K9 680매 미세 스크래치 발생(1.04%).',
+    solutionAfter:
+      'Shore 40A ESD 실리콘 완충 패드 보강 및 배출 속도를 1.15 m/s로 하향 조정.',
+    metricName: 'K9 외관 스크래치 불량률',
+    metricUnit: '%',
+  },
+  'KZN-2612-07': {
+    title: 'CNC 스핀들 베어링 보호용 양압 에어 퍼지(Air-Purge) 방진 링 시제품',
+    problemBefore:
+      '미세 알루미늄 칩 유입으로 7014C 베어링 온도가 71°C까지 상승해 수명 급감.',
+    solutionAfter:
+      '0.15 MPa 양압 에어 커튼 링과 58°C 조기 경보 PT100 온도 센서 부착 제안.',
+    metricName: '스핀들 베어링 최고 온도',
+    metricUnit: '°C',
+  },
+};
+
+export function trKaizen(k: KaizenProposal, lang: Language): KaizenProposal {
+  if (lang === 'vi') return k;
+  const ko = KAIZEN_KO[k.id];
+  if (ko) {
+    return {
+      ...k,
+      title: ko.title,
+      problemBefore: ko.problemBefore,
+      solutionAfter: ko.solutionAfter,
+      metricName: ko.metricName,
+      metricUnit: ko.metricUnit || k.metricUnit,
+    };
+  }
+  if (k.koTitle || k.koProblemBefore || k.koSolutionAfter || k.koMetricName) {
+    return {
+      ...k,
+      title: k.koTitle || k.title,
+      problemBefore: k.koProblemBefore || k.problemBefore,
+      solutionAfter: k.koSolutionAfter || k.solutionAfter,
+      metricName: k.koMetricName || k.metricName,
+    };
+  }
+  return k;
+}
+

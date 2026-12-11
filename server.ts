@@ -406,7 +406,7 @@ function checkVendorScopeViolation(
   const { vendorScope, role } = claims;
 
   if (role !== 'Central Group Admin') {
-    for (const delKey of ['issues', 'ncrs', 'articles']) {
+    for (const delKey of ['issues', 'ncrs', 'articles', 'kaizens']) {
       const prevArr = Array.isArray(prevPayload[delKey]) ? prevPayload[delKey] : [];
       const nextArr = Array.isArray(nextPayload[delKey]) ? nextPayload[delKey] : [];
       if (nextArr.length < prevArr.length) {
@@ -416,7 +416,21 @@ function checkVendorScopeViolation(
   }
 
   if (role.startsWith('Line/QA Clerk')) {
-    for (const createKey of ['issues', 'ncrs', 'articles', 'materials', 'transfers']) {
+    for (const createKey of [
+      'issues',
+      'ncrs',
+      'capas',
+      'articles',
+      'materials',
+      'transfers',
+      'equipment',
+      'mroParts',
+      'newModels',
+      'shipments',
+      'shiftHandovers',
+      'aiInsights',
+      'kaizens',
+    ]) {
       const prevArr = Array.isArray(prevPayload[createKey]) ? prevPayload[createKey] : [];
       const nextArr = Array.isArray(nextPayload[createKey]) ? nextPayload[createKey] : [];
       if (nextArr.length > prevArr.length) {
@@ -426,6 +440,74 @@ function checkVendorScopeViolation(
   }
 
   if (vendorScope === 'ALL') return null;
+
+  // Transfers & AI insights across other vendors cannot be modified by vendor-scoped accounts
+  const prevTransfers = JSON.stringify(Array.isArray(prevPayload.transfers) ? prevPayload.transfers : []);
+  const nextTransfers = JSON.stringify(Array.isArray(nextPayload.transfers) ? nextPayload.transfers : []);
+  if (prevTransfers !== nextTransfers) {
+    return `Vendor scope restriction (${vendorScope}): cross-factory equipment transfers require Group EQM Lead.`;
+  }
+
+  const prevAi = Array.isArray(prevPayload.aiInsights)
+    ? (prevPayload.aiInsights as Record<string, unknown>[])
+    : [];
+  const nextAi = Array.isArray(nextPayload.aiInsights)
+    ? (nextPayload.aiInsights as Record<string, unknown>[])
+    : [];
+  if (
+    JSON.stringify(prevAi.filter((r) => r.affectedVendor && r.affectedVendor !== vendorScope)) !==
+    JSON.stringify(nextAi.filter((r) => r.affectedVendor && r.affectedVendor !== vendorScope))
+  ) {
+    return `Vendor scope restriction (${vendorScope}): cannot modify AI insights outside your factory.`;
+  }
+
+  // Kaizen rules for vendor-scoped users:
+  // - Cannot create/modify non-Best-Practice records outside vendorScope
+  // - Cannot self-certify own records as Best Practice
+  // - For foreign Best Practices, may only update their own vendorScope replication entry
+  const prevKaizens = Array.isArray(prevPayload.kaizens)
+    ? (prevPayload.kaizens as Record<string, unknown>[])
+    : [];
+  const nextKaizens = Array.isArray(nextPayload.kaizens)
+    ? (nextPayload.kaizens as Record<string, unknown>[])
+    : [];
+  const prevKaizenMap = new Map(prevKaizens.map((k) => [String(k.id || ''), k]));
+  const nextKaizenMap = new Map(nextKaizens.map((k) => [String(k.id || ''), k]));
+  for (const pk of prevKaizens) {
+    if (pk.vendorId && pk.vendorId !== vendorScope && !nextKaizenMap.has(String(pk.id || ''))) {
+      return `Vendor scope restriction (${vendorScope}): cannot remove Kaizen records outside your factory.`;
+    }
+  }
+  for (const nk of nextKaizens) {
+    const kid = String(nk.id || '');
+    const pk = prevKaizenMap.get(kid);
+    if (nk.vendorId === vendorScope) {
+      const wasBp = Boolean(pk?.isBestPractice);
+      if (!wasBp && (nk.isBestPractice === true || nk.stage === 'Best Practice')) {
+        return `Permission denied (${vendorScope}): Best Practice certification requires Group Lead or Admin.`;
+      }
+      if (pk && JSON.stringify(nk.scores) !== JSON.stringify(pk.scores)) {
+        return `Permission denied (${vendorScope}): Kaizen evaluation scoring requires Group Lead or Admin.`;
+      }
+      if (pk && JSON.stringify(nk.replications) !== JSON.stringify(pk.replications)) {
+        return `Permission denied (${vendorScope}): horizontal replication assignment requires Group Lead or Admin.`;
+      }
+    } else {
+      if (!pk || !pk.isBestPractice) {
+        return `Vendor scope restriction (${vendorScope}): cannot create or modify Kaizen proposals outside your factory.`;
+      }
+      const stripOwnRep = (k: Record<string, unknown>) => {
+        const reps = Array.isArray(k.replications)
+          ? (k.replications as Record<string, unknown>[]).filter((r) => r.vendorId !== vendorScope)
+          : [];
+        return { ...k, replications: reps };
+      };
+      if (JSON.stringify(stripOwnRep(nk)) !== JSON.stringify(stripOwnRep(pk))) {
+        return `Vendor scope restriction (${vendorScope}): can only update your own factory replication status on Group Best Practices.`;
+      }
+    }
+  }
+
   const scopedCollections = [
     'lines',
     'equipment',
@@ -437,6 +519,8 @@ function checkVendorScopeViolation(
     'manpowerDepts',
     'materials',
     'newModels',
+    'shipments',
+    'shiftHandovers',
     'issues',
     'articles',
   ];
@@ -1245,6 +1329,11 @@ app.post('/api/cron/run', async (req, res) => {
     if (!claims) {
       return res.status(401).json({ error: 'Authentication required.' });
     }
+    if (claims.vendorScope !== 'ALL' || claims.role.startsWith('Line/QA Clerk')) {
+      return res.status(403).json({
+        error: `Permission denied (${claims.role}): Group scope required to run manual Morning Digest.`,
+      });
+    }
   }
   const result = await runScheduledMorningDigest('manual');
   return res.json({ ok: true, ...result });
@@ -1276,11 +1365,16 @@ setInterval(() => {
 }, 30000);
 
 app.post('/api/dispatch-alert', async (req, res) => {
+  let effectiveVendorScope = 'ALL';
   if (isAuthActive()) {
     const claims = verifyBearerToken(req);
     if (!claims) {
       return res.status(401).json({ error: 'Authentication required to dispatch external alerts.' });
     }
+    if (claims.role.startsWith('Line/QA Clerk')) {
+      return res.status(403).json({ error: 'Permission denied: Line/QA Clerks cannot dispatch external alerts.' });
+    }
+    effectiveVendorScope = claims.vendorScope;
   }
   const { channel, title, summary, vendor, webhookUrl, recipient } = req.body as {
     channel?: string;
@@ -1290,12 +1384,17 @@ app.post('/api/dispatch-alert', async (req, res) => {
     webhookUrl?: string;
     recipient?: string;
   };
+  if (effectiveVendorScope !== 'ALL' && vendor && vendor !== effectiveVendorScope) {
+    return res.status(403).json({
+      error: `Vendor scope restriction (${effectiveVendorScope}): cannot dispatch alerts for ${vendor}.`,
+    });
+  }
 
   const result = await executeOutboundDispatch({
     channel: channel || 'Email Digest',
     title: title || 'VENDOR DAILY Alert',
     summary,
-    vendor,
+    vendor: effectiveVendorScope !== 'ALL' ? effectiveVendorScope : vendor,
     webhookUrl,
     recipient,
   });

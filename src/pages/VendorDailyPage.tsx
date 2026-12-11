@@ -87,6 +87,10 @@ export const VendorDailyPage: React.FC = () => {
     articles,
     aiInsights,
     lines,
+    equipment,
+    materials,
+    newModels,
+    ncrs,
     setActivePage,
     setSelectedVendorFilter,
     selectedVendorFilter,
@@ -103,26 +107,43 @@ export const VendorDailyPage: React.FC = () => {
 
   const [archiveOpen, setArchiveOpen] = useState(false);
   const isKo = language === 'ko';
+  const effectiveVendorFilter: VendorId | 'ALL' = isVendorLocked
+    ? (currentUser.vendorScope as VendorId)
+    : selectedVendorFilter;
+  const canApproveNews =
+    currentUser.role === 'Central Group Admin' ||
+    (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
+
+  const scopedVendors = isVendorLocked
+    ? vendors.filter((v) => v.id === currentUser.vendorScope)
+    : vendors;
 
   const displayedVendors =
-    selectedVendorFilter === 'ALL'
-      ? vendors
-      : vendors.filter((v) => v.id === selectedVendorFilter);
+    effectiveVendorFilter === 'ALL'
+      ? scopedVendors
+      : scopedVendors.filter((v) => v.id === effectiveVendorFilter);
 
   const avgHealth = Math.round(
     displayedVendors.reduce((acc, v) => acc + v.healthScore, 0) /
       Math.max(1, displayedVendors.length)
   );
   const totalLines = displayedVendors.reduce((acc, v) => acc + v.linesCount, 0);
+  const runningLinesCount = lines.filter(
+    (l) =>
+      l.status === 'Running' &&
+      (!isVendorLocked || l.vendorId === currentUser.vendorScope) &&
+      (effectiveVendorFilter === 'ALL' || l.vendorId === effectiveVendorFilter)
+  ).length;
   const openIssues = issues.filter(
     (i) =>
       i.status !== 'Đã giải quyết' &&
-      (selectedVendorFilter === 'ALL' || i.vendorId === selectedVendorFilter)
+      (!isVendorLocked || i.vendorId === currentUser.vendorScope) &&
+      (effectiveVendorFilter === 'ALL' || i.vendorId === effectiveVendorFilter)
   );
 
-  const stableCount = vendors.filter((v) => v.status === 'ỔN ĐỊNH').length;
-  const warnCount = vendors.filter((v) => v.status === 'CẢNH BÁO').length;
-  const riskCount = vendors.filter((v) => v.status === 'RỦI RO').length;
+  const stableCount = displayedVendors.filter((v) => v.status === 'ỔN ĐỊNH').length;
+  const warnCount = displayedVendors.filter((v) => v.status === 'CẢNH BÁO').length;
+  const riskCount = displayedVendors.filter((v) => v.status === 'RỦI RO').length;
 
   const statusDistribution = [
     { name: isKo ? '안정' : 'Ổn định', value: stableCount, color: '#16A34A' },
@@ -146,12 +167,10 @@ export const VendorDailyPage: React.FC = () => {
       Math.max(1, displayedVendors.reduce((a, v) => a + v.totalEquipment, 0))) *
       100
   );
-  const qualityScore = Math.round(
-    100 -
-      (displayedVendors.reduce((a, v) => a + v.defectRate, 0) /
-        Math.max(1, displayedVendors.length)) *
-        14
-  );
+  const avgDefectRate =
+    displayedVendors.reduce((a, v) => a + v.defectRate, 0) /
+    Math.max(1, displayedVendors.length);
+  const qualityScore = Math.max(45, Math.min(99, Math.round(100 - avgDefectRate * 12)));
   const manpowerRate = Math.round(
     (displayedVendors.reduce((a, v) => a + v.manpowerActual, 0) /
       Math.max(1, displayedVendors.reduce((a, v) => a + v.manpowerPlanned, 0))) *
@@ -181,39 +200,113 @@ export const VendorDailyPage: React.FC = () => {
     { id: 'new-model', label: isKo ? '신모델' : 'Model mới', value: newModelRate, icon: <Layers className="w-4 h-4 text-[#0B192C]" />, tone: newModelRate >= 82 ? 'good' : 'warn' },
   ];
 
-  const pendingWarnings = aiInsights.slice(0, 3).map((w) => trAiInsight(w, language));
+  const scopedAiInsights = aiInsights.filter(
+    (w) =>
+      (!isVendorLocked || w.affectedVendor === currentUser.vendorScope) &&
+      (effectiveVendorFilter === 'ALL' || w.affectedVendor === effectiveVendorFilter)
+  );
+  const pendingAiCount = scopedAiInsights.filter((a) => a.approvalStatus === 'Pending Approval').length;
+  const pendingWarnings = scopedAiInsights.slice(0, 3).map((w) => trAiInsight(w, language));
+
   const publishedArticles = articles
     .filter((a) => (a.publishStatus ?? 'Published') === 'Published')
+    .filter((a) => !isVendorLocked || a.vendorId === currentUser.vendorScope)
+    .filter((a) => effectiveVendorFilter === 'ALL' || a.vendorId === effectiveVendorFilter)
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
-  const pendingReviewCount = articles.filter((a) => a.publishStatus === 'Pending Review').length;
+  const pendingReviewCount = canApproveNews
+    ? articles.filter((a) => a.publishStatus === 'Pending Review').length
+    : 0;
   const topNews = publishedArticles.slice(0, 3).map((a) => ({ raw: a, tr: trArticle(a, language) }));
-  const leadArticle = publishedArticles[0] || articles[0];
+  const leadArticle = publishedArticles[0] || null;
+  const leadTranslated = leadArticle ? trArticle(leadArticle, language) : null;
 
   const dynamicAlerts = publishedArticles
     .filter((a) => a.sourceType === 'Auto-Dispatch' || a.pinned)
-    .slice(0, 2)
+    .slice(0, 3)
     .map((a) => {
       const trA = trArticle(a, language);
       return { label: trA.headline, page: a.linkedPage, vendor: a.vendorId as VendorId | 'ALL' };
     });
 
-  const baseTickerItems = isKo
-    ? [
-        { label: '신모델 라인 셋업 진행 중 (8건 중 6건 정상 일정)', page: 'new-model' as PageId, vendor: 'ALL' as const },
-        { label: 'HSTEC 핵심 설비 3대 예방보전 완료', page: 'eqm' as PageId, vendor: 'HSTEC' as VendorId },
-        { label: 'HOJEONG VINA 라인 생산 효율 +4% 향상', page: 'production' as PageId, vendor: 'HOJEONG VINA' as VendorId },
-        { label: 'KTECH CNC ON3 라인용 레이저 정렬 장비 긴급 이관', page: 'eqm' as PageId, vendor: 'KTECH' as VendorId },
-        { label: 'DAAL 야간조 CNC 숙련 기술자 14명 긴급 지원 투입', page: 'manpower' as PageId, vendor: 'DAAL' as VendorId },
-      ]
-    : [
-        { label: 'Các Model mới đang được triển khai (6/8 đúng kế hoạch)', page: 'new-model' as PageId, vendor: 'ALL' as const },
-        { label: 'HSTEC hoàn thành bảo dưỡng 3 thiết bị trọng yếu', page: 'eqm' as PageId, vendor: 'HSTEC' as VendorId },
-        { label: 'HOJEONG VINA nâng hiệu suất Line thêm 4%', page: 'production' as PageId, vendor: 'HOJEONG VINA' as VendorId },
-        { label: 'KTECH điều chuyển Laser Alignment Rig cho Line CNC ON3', page: 'eqm' as PageId, vendor: 'KTECH' as VendorId },
-        { label: 'DAAL tăng cường 14 kỹ thuật viên vận hành CNC ca đêm', page: 'manpower' as PageId, vendor: 'DAAL' as VendorId },
-      ];
+  const scopedModels = newModels.filter(
+    (m) =>
+      (!isVendorLocked || m.vendorId === currentUser.vendorScope) &&
+      (effectiveVendorFilter === 'ALL' || m.vendorId === effectiveVendorFilter)
+  );
+  const onTrackModels = scopedModels.filter(
+    (m) => m.overallStatus === 'On Schedule' || m.overallStatus === 'Completed'
+  ).length;
+  const breakdownEqm = equipment.filter(
+    (e) =>
+      e.status === 'Breakdown' &&
+      (!isVendorLocked || e.vendorId === currentUser.vendorScope) &&
+      (effectiveVendorFilter === 'ALL' || e.vendorId === effectiveVendorFilter)
+  );
+  const criticalMaterials = materials.filter(
+    (m) =>
+      (m.shortageQty > 0 || m.purchaseStatus === 'Delayed') &&
+      (!isVendorLocked || m.vendorId === currentUser.vendorScope) &&
+      (effectiveVendorFilter === 'ALL' || m.vendorId === effectiveVendorFilter)
+  );
+  const openNcrs = ncrs.filter(
+    (n) =>
+      n.status !== 'Closed' &&
+      (!isVendorLocked || n.vendorId === currentUser.vendorScope) &&
+      (effectiveVendorFilter === 'ALL' || n.vendorId === effectiveVendorFilter)
+  );
+  const topVendor = [...displayedVendors].sort((a, b) => b.healthScore - a.healthScore)[0];
 
-  const tickerItems = [...dynamicAlerts, ...baseTickerItems];
+  const liveTickerItems: { label: string; page: PageId; vendor: VendorId | 'ALL' }[] = [];
+  if (scopedModels.length > 0) {
+    liveTickerItems.push({
+      label: isKo
+        ? `신모델 프로젝트 진행 현황: ${onTrackModels}/${scopedModels.length}건 정상 일정`
+        : `Triển khai Model mới: ${onTrackModels}/${scopedModels.length} dự án đúng kế hoạch`,
+      page: 'new-model',
+      vendor: effectiveVendorFilter,
+    });
+  }
+  if (breakdownEqm.length > 0) {
+    const firstEqm = breakdownEqm[0];
+    liveTickerItems.push({
+      label: isKo
+        ? `${firstEqm.vendorId} 설비 ${firstEqm.machineCode} 긴급 보전 대기 (총 ${breakdownEqm.length}대 고장)`
+        : `${firstEqm.vendorId}: ${firstEqm.machineCode} đang dừng sự cố (${breakdownEqm.length} thiết bị Breakdown)`,
+      page: 'eqm',
+      vendor: firstEqm.vendorId,
+    });
+  }
+  if (criticalMaterials.length > 0) {
+    const firstMat = criticalMaterials[0];
+    liveTickerItems.push({
+      label: isKo
+        ? `${firstMat.vendorId} 자재 ${firstMat.materialCode} 부족 주의 (${criticalMaterials.length}건)`
+        : `${firstMat.vendorId}: Cảnh báo vật tư ${firstMat.materialCode} (${criticalMaterials.length} mã thiếu/nguy cơ)`,
+      page: 'material',
+      vendor: firstMat.vendorId,
+    });
+  }
+  if (openNcrs.length > 0) {
+    const firstNcr = openNcrs[0];
+    liveTickerItems.push({
+      label: isKo
+        ? `품질 NCR 미결 ${openNcrs.length}건 모니터링 중 (${firstNcr.vendorId} ${firstNcr.id})`
+        : `Chất lượng: ${openNcrs.length} phiếu NCR đang xử lý (ưu tiên ${firstNcr.vendorId} · ${firstNcr.id})`,
+      page: 'quality',
+      vendor: firstNcr.vendorId,
+    });
+  }
+  if (topVendor) {
+    liveTickerItems.push({
+      label: isKo
+        ? `${topVendor.id} 건강도 ${topVendor.healthScore}% · OEE ${topVendor.oee}% 안정 가동`
+        : `${topVendor.id} đạt Health ${topVendor.healthScore}% · OEE ${topVendor.oee}%`,
+      page: 'production',
+      vendor: topVendor.id,
+    });
+  }
+
+  const tickerItems = [...dynamicAlerts, ...liveTickerItems];
 
   return (
     <div className="space-y-4">
@@ -306,14 +399,14 @@ export const VendorDailyPage: React.FC = () => {
             <select
               aria-label={isKo ? '벤더 선택' : 'Lọc theo Vendor trên trang nhất'}
               disabled={isVendorLocked}
-              value={selectedVendorFilter}
+              value={effectiveVendorFilter}
               onChange={(e) => setSelectedVendorFilter(e.target.value as VendorId | 'ALL')}
               className="bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-0.5 text-xs font-semibold text-[#14181F] cursor-pointer disabled:bg-[#FEF3C7] disabled:cursor-not-allowed"
             >
               {!isVendorLocked && (
                 <option value="ALL">{isKo ? '전체 7개 벤더' : 'Tất cả 7 Vendor'}</option>
               )}
-              {vendors.map((v) => (
+              {scopedVendors.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.id}
                 </option>
@@ -364,16 +457,19 @@ export const VendorDailyPage: React.FC = () => {
               onKeyDown={(e) => e.key === 'Enter' && leadArticle && setActiveArticle(leadArticle)}
             >
               <EditorialImage
-                src={IMAGE_ASSETS.heroSmt}
+                src={leadArticle?.imageUrl || IMAGE_ASSETS.heroSmt}
                 alt={
-                  isKo
+                  leadTranslated?.headline ||
+                  (isKo
                     ? '7개 벤더 자동화 SMT 및 정밀 생산 라인 전경'
-                    : 'Toàn cảnh dây chuyền SMT và gia công CNC tại 7 Vendor'
+                    : 'Toàn cảnh dây chuyền SMT và gia công CNC tại 7 Vendor')
                 }
                 caption={
-                  isKo
-                    ? '현장 리포트: 자동화 SMT 라인 및 설비 텔레메트리 모니터링 (DEMO)'
-                    : 'Bản tin hiện trường: Dây chuyền tự động & kiểm tra thông số vận hành (DEMO)'
+                  leadTranslated
+                    ? `${leadTranslated.vendorId} · ${leadTranslated.headline}`
+                    : isKo
+                      ? '현장 리포트: 자동화 SMT 라인 및 설비 텔레메트리 모니터링 (DEMO)'
+                      : 'Bản tin hiện trường: Dây chuyền tự động & kiểm tra thông số vận hành (DEMO)'
                 }
                 className="w-full h-44 md:h-full min-h-[168px] object-cover group-hover:opacity-95 transition-opacity"
               />
@@ -402,8 +498,7 @@ export const VendorDailyPage: React.FC = () => {
                     {totalLines}
                   </div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#475569] mt-0.5">
-                    LINES ({lines.filter((l) => l.status === 'Running').length}{' '}
-                    {isKo ? '가동' : 'chạy'})
+                    LINES ({runningLinesCount} {isKo ? '가동' : 'chạy'})
                   </div>
                 </button>
                 <button
@@ -518,7 +613,11 @@ export const VendorDailyPage: React.FC = () => {
           <div>
             <div className="flex items-center justify-between border-b-2 border-[#14181F] pb-1.5 mb-2">
               <h3 className="font-serif-editorial text-lg font-extrabold tracking-tight uppercase text-[#14181F]">
-                {isKo ? '7개 벤더 한눈에 보기' : '7 VENDOR AT A GLANCE'}
+                {isVendorLocked
+                  ? `${currentUser.vendorScope} AT A GLANCE`
+                  : isKo
+                    ? '7개 벤더 한눈에 보기'
+                    : '7 VENDOR AT A GLANCE'}
               </h3>
               <span className="text-[11px] font-mono-data text-[#64748B]">
                 {isKo ? '클릭하여 상세 보기' : 'Nhấp để xem hồ sơ'}
@@ -532,7 +631,7 @@ export const VendorDailyPage: React.FC = () => {
                 <div className="col-span-4 text-right">{isKo ? '상태' : 'Trạng thái'}</div>
               </div>
               <div className="divide-y divide-[#E5DEC9]">
-                {vendors.map((v) => {
+                {scopedVendors.map((v) => {
                   const vendorIssueCount = issues.filter(
                     (i) => i.vendorId === v.id && i.status !== 'Đã giải quyết'
                   ).length;
@@ -542,7 +641,7 @@ export const VendorDailyPage: React.FC = () => {
                       : v.status === 'CẢNH BÁO'
                         ? '#D97706'
                         : '#16A34A';
-                  const isHighlighted = selectedVendorFilter === v.id;
+                  const isHighlighted = effectiveVendorFilter === v.id;
 
                   return (
                     <button
@@ -669,6 +768,13 @@ export const VendorDailyPage: React.FC = () => {
                 </article>
               );
             })}
+            {topNews.length === 0 && (
+              <div className="sm:col-span-3 bg-white border border-[#D4CCB8] p-6 text-center text-xs text-[#64748B]">
+                {isKo
+                  ? '선택한 벤더에 발행된 기사가 아직 없습니다.'
+                  : 'Chưa có bản tin nào được xuất bản cho phạm vi nhà máy này.'}
+              </div>
+            )}
           </div>
         </div>
 
@@ -718,8 +824,7 @@ export const VendorDailyPage: React.FC = () => {
               onClick={() => setActivePage('ai-advisor')}
               className="px-2 py-0.5 bg-[#B91C1C] text-white text-[11px] font-bold cursor-pointer hover:bg-[#991B1B]"
             >
-              {aiInsights.filter((a) => a.approvalStatus === 'Pending Approval').length}{' '}
-              {isKo ? '건 경보' : 'cảnh báo'}
+              {pendingAiCount} {isKo ? '건 경보' : 'cảnh báo'}
             </button>
           </div>
 
@@ -753,6 +858,11 @@ export const VendorDailyPage: React.FC = () => {
                 <ChevronRight className="w-4 h-4 text-[#64748B] mt-1 shrink-0" />
               </button>
             ))}
+            {pendingWarnings.length === 0 && (
+              <div className="px-3 py-4 text-xs text-[#64748B] text-center">
+                {isKo ? '해당 벤더에 대기 중인 AI 경보가 없습니다.' : 'Không có cảnh báo AI nào cho phạm vi đang chọn.'}
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -770,7 +880,9 @@ export const VendorDailyPage: React.FC = () => {
                 key={idx}
                 type="button"
                 onClick={() => {
-                  setSelectedVendorFilter(item.vendor);
+                  if (!isVendorLocked) {
+                    setSelectedVendorFilter(item.vendor);
+                  }
                   setActivePage(item.page);
                 }}
                 className="text-xs font-medium text-[#14181F] hover:text-[#B91C1C] inline-flex items-center gap-4 cursor-pointer"

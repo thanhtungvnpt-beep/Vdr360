@@ -66,9 +66,9 @@ const CSV_SAMPLES: Record<CsvImportDataset, { filename: string; headers: string[
     headers: ['materialCode', 'availableQty'],
     sample: [
       'materialCode,availableQty',
-      'MAT-PCB-KTC9,14000',
-      'MAT-IC-STM32,9600',
-      'MAT-CAP-0402,30000',
+      'IC-PMIC-982,45000',
+      'ALU-6061-B4,18000',
+      'CARB-END-04,500',
     ].join('\n'),
   },
   'new-model': {
@@ -312,6 +312,16 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
         </div>
 
         <div className="p-5 space-y-4 text-xs">
+          {!currentUser.canEdit && (
+            <div className="bg-[#FEE2E2] border border-[#FCA5A5] px-3 py-2 text-[#B91C1C] flex items-center gap-2 font-semibold">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isKo
+                  ? '현재 계정은 읽기 전용이거나 Excel/CSV 일괄 반영 권한이 없습니다.'
+                  : 'Tài khoản hiện tại không có quyền cập nhật dữ liệu từ Excel/CSV.'}
+              </span>
+            </div>
+          )}
           {isVendorLocked && (
             <div className="bg-[#FEF3C7] border border-[#D97706] px-3 py-2 text-[#92400E] flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -487,7 +497,7 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
             </button>
             <button
               type="button"
-              disabled={parsed.rows.length === 0}
+              disabled={!currentUser.canEdit || parsed.rows.length === 0}
               onClick={handleApply}
               className="px-4 py-2 bg-[#B91C1C] text-white font-bold hover:bg-[#991B1B] disabled:opacity-40 cursor-pointer"
             >
@@ -511,37 +521,49 @@ export const BriefingModeOverlay: React.FC = () => {
     dateRange,
     language,
     setInspectVendorId,
+    currentUser,
+    isVendorLocked,
   } = usePlatform();
+
+  const briefingVendors = useMemo(
+    () =>
+      isVendorLocked
+        ? vendors.filter((v) => v.id === currentUser.vendorScope)
+        : vendors,
+    [isVendorLocked, vendors, currentUser.vendorScope]
+  );
 
   const [vendorIdx, setVendorIdx] = useState(0);
   const [autoPlay, setAutoPlay] = useState(true);
 
   useEffect(() => {
-    if (!briefingMode || !autoPlay || vendors.length === 0) return;
+    if (!briefingMode || !autoPlay || briefingVendors.length <= 1) return;
     const id = window.setInterval(() => {
-      setVendorIdx((prev) => (prev + 1) % vendors.length);
+      setVendorIdx((prev) => (prev + 1) % briefingVendors.length);
     }, 10000);
     return () => window.clearInterval(id);
-  }, [briefingMode, autoPlay, vendors.length]);
+  }, [briefingMode, autoPlay, briefingVendors.length]);
 
   useEffect(() => {
     if (!briefingMode) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setBriefingMode(false);
-      if (e.key === 'ArrowRight') setVendorIdx((p) => (p + 1) % vendors.length);
-      if (e.key === 'ArrowLeft') setVendorIdx((p) => (p - 1 + vendors.length) % vendors.length);
+      if (briefingVendors.length > 1) {
+        if (e.key === 'ArrowRight') setVendorIdx((p) => (p + 1) % briefingVendors.length);
+        if (e.key === 'ArrowLeft') setVendorIdx((p) => (p - 1 + briefingVendors.length) % briefingVendors.length);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [briefingMode, setBriefingMode, vendors.length]);
+  }, [briefingMode, setBriefingMode, briefingVendors.length]);
 
-  if (!briefingMode || vendors.length === 0) return null;
+  if (!briefingMode || briefingVendors.length === 0) return null;
 
   const isKo = language === 'ko';
-  const safeIdx = vendorIdx % vendors.length;
-  const focused = vendors[safeIdx];
+  const safeIdx = vendorIdx % briefingVendors.length;
+  const focused = briefingVendors[safeIdx];
   const avgGroupHealth = Math.round(
-    vendors.reduce((a, v) => a + v.healthScore, 0) / Math.max(1, vendors.length)
+    briefingVendors.reduce((a, v) => a + v.healthScore, 0) / Math.max(1, briefingVendors.length)
   );
   const focusedIssues = issues
     .filter((i) => i.vendorId === focused.id && i.status !== 'Đã giải quyết')
@@ -551,6 +573,7 @@ export const BriefingModeOverlay: React.FC = () => {
     .map((a) => trAiInsight(a, language));
   const latestNews = articles
     .filter((a) => (a.publishStatus ?? 'Published') === 'Published')
+    .filter((a) => !isVendorLocked || a.vendorId === currentUser.vendorScope)
     .slice(0, 3)
     .map((a) => trArticle(a, language));
 
@@ -580,8 +603,9 @@ export const BriefingModeOverlay: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => setVendorIdx((p) => (p - 1 + vendors.length) % vendors.length)}
-            className="p-1.5 bg-[#162D4C] border border-[#334155] hover:bg-[#1E3A5F] cursor-pointer"
+            disabled={briefingVendors.length <= 1}
+            onClick={() => setVendorIdx((p) => (p - 1 + briefingVendors.length) % briefingVendors.length)}
+            className="p-1.5 bg-[#162D4C] border border-[#334155] hover:bg-[#1E3A5F] disabled:opacity-40 cursor-pointer"
             title="Prev Vendor"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -600,8 +624,9 @@ export const BriefingModeOverlay: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setVendorIdx((p) => (p + 1) % vendors.length)}
-            className="p-1.5 bg-[#162D4C] border border-[#334155] hover:bg-[#1E3A5F] cursor-pointer"
+            disabled={briefingVendors.length <= 1}
+            onClick={() => setVendorIdx((p) => (p + 1) % briefingVendors.length)}
+            className="p-1.5 bg-[#162D4C] border border-[#334155] hover:bg-[#1E3A5F] disabled:opacity-40 cursor-pointer"
             title="Next Vendor"
           >
             <ChevronRight className="w-4 h-4" />
@@ -624,7 +649,7 @@ export const BriefingModeOverlay: React.FC = () => {
           <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#14181F] pb-4">
             <div>
               <div className="text-xs font-bold uppercase tracking-widest text-[#475569]">
-                VENDOR {safeIdx + 1} / {vendors.length} · {focused.location}
+                VENDOR {safeIdx + 1} / {briefingVendors.length} · {focused.location}
               </div>
               <h3 className="font-serif-editorial text-4xl font-black text-[#14181F] mt-1">
                 {focused.id} — {focused.name}
@@ -810,7 +835,7 @@ export const BriefingModeOverlay: React.FC = () => {
       {/* Bottom 7-Vendor Strip */}
       <footer className="px-6 py-3 bg-[#071120] border-t border-[#1E293B]">
         <div className="max-w-[1440px] mx-auto grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-          {vendors.map((v, idx) => {
+          {briefingVendors.map((v, idx) => {
             const active = idx === safeIdx;
             return (
               <button

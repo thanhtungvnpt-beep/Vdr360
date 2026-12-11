@@ -43,6 +43,7 @@ const LINKED_PAGES: PageId[] = [
   'manpower',
   'material',
   'new-model',
+  'kaizen',
 ];
 
 export const NewsComposerModal: React.FC = () => {
@@ -53,6 +54,7 @@ export const NewsComposerModal: React.FC = () => {
     publishArticle,
     vendors,
     currentUser,
+    isVendorLocked,
     language,
     setActiveArticle,
     getAuthHeaders,
@@ -61,6 +63,9 @@ export const NewsComposerModal: React.FC = () => {
 
   const isKo = language === 'ko';
   const canPublishDirect = currentUser.vendorScope === 'ALL' && currentUser.canCreate;
+  const selectableVendors = isVendorLocked
+    ? vendors.filter((v) => v.id === currentUser.vendorScope)
+    : vendors;
 
   const [category, setCategory] = useState<NewsArticle['category']>('CẢNH BÁO');
   const [vendorId, setVendorId] = useState<VendorId>('KTECH');
@@ -283,11 +288,12 @@ export const NewsComposerModal: React.FC = () => {
             <div>
               <label className="block font-bold mb-1 text-[#334155]">Vendor</label>
               <select
-                value={vendorId}
+                value={isVendorLocked ? currentUser.vendorScope : vendorId}
+                disabled={isVendorLocked}
                 onChange={(e) => setVendorId(e.target.value as VendorId)}
-                className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold"
+                className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold disabled:bg-[#FEF3C7] disabled:cursor-not-allowed"
               >
-                {vendors.map((v) => (
+                {selectableVendors.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.id}
                   </option>
@@ -625,6 +631,8 @@ export const NewsArchiveModal: React.FC<{ open: boolean; onClose: () => void }> 
     openNewsComposer,
     setActivePage,
     currentUser,
+    isVendorLocked,
+    selectedVendorFilter,
     language,
   } = usePlatform();
   const [filterCat, setFilterCat] = useState<string>('ALL');
@@ -634,6 +642,8 @@ export const NewsArchiveModal: React.FC<{ open: boolean; onClose: () => void }> 
 
   const publishedList = articles
     .filter((a) => (a.publishStatus ?? 'Published') === 'Published')
+    .filter((a) => !isVendorLocked || a.vendorId === currentUser.vendorScope)
+    .filter((a) => selectedVendorFilter === 'ALL' || a.vendorId === selectedVendorFilter)
     .filter((a) => filterCat === 'ALL' || a.category === filterCat)
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
 

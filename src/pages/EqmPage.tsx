@@ -55,6 +55,7 @@ export const EqmPage: React.FC = () => {
     openNewsComposer,
     setActivePage,
     currentUser,
+    isVendorLocked,
     language,
   } = usePlatform();
 
@@ -158,43 +159,56 @@ export const EqmPage: React.FC = () => {
     setShowNewPmModal(true);
   };
 
+  const effectiveVendorFilter: VendorId | 'ALL' =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? currentUser.vendorScope
+      : selectedVendorFilter;
+
   const filteredVendors =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? vendors
-      : vendors.filter((v) => v.id === selectedVendorFilter);
+      : vendors.filter((v) => v.id === effectiveVendorFilter);
   const filteredEquipment =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? equipment
-      : equipment.filter((e) => e.vendorId === selectedVendorFilter);
+      : equipment.filter((e) => e.vendorId === effectiveVendorFilter);
   const filteredEvents =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? maintenanceEvents
-      : maintenanceEvents.filter((m) => m.vendorId === selectedVendorFilter);
+      : maintenanceEvents.filter((m) => m.vendorId === effectiveVendorFilter);
   const filteredMro =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? mroParts
-      : mroParts.filter((p) => p.vendorId === selectedVendorFilter);
+      : mroParts.filter((p) => p.vendorId === effectiveVendorFilter);
+  const filteredTransfers =
+    effectiveVendorFilter === 'ALL'
+      ? transfers
+      : transfers.filter(
+          (t) => t.fromVendor === effectiveVendorFilter || t.toVendor === effectiveVendorFilter
+        );
 
   const totalEqm = filteredVendors.reduce((a, v) => a + v.totalEquipment, 0);
   const runningEqm = filteredVendors.reduce((a, v) => a + v.runningEquipment, 0);
   const breakdownEqm = filteredVendors.reduce((a, v) => a + v.breakdownEquipment, 0);
   const pmDueEqm = filteredVendors.reduce((a, v) => a + v.maintenanceEquipment, 0);
   const availabilityPct = totalEqm ? ((runningEqm / totalEqm) * 100).toFixed(1) : '0.0';
-  const utilizationPct = (Number(availabilityPct) - 2.9).toFixed(1);
+  const utilizationPct = Math.max(0, Number(availabilityPct) - 2.9).toFixed(1);
 
+  const availNum = Number(availabilityPct);
+  const utilNum = Number(utilizationPct);
   const EQM_AVAILABILITY_TREND = [
-    { week: 'W-4', availability: 88.2, utilization: 84.0 },
-    { week: 'W-3', availability: 89.4, utilization: 85.2 },
-    { week: 'W-2', availability: 90.1, utilization: 86.5 },
-    { week: 'W-1', availability: 90.8, utilization: 87.9 },
-    { week: isKo ? '금주' : 'Tuần này', availability: Number(availabilityPct), utilization: Number(utilizationPct) },
+    { week: 'W-4', availability: Math.max(50, Number((availNum - 2.6).toFixed(1))), utilization: Math.max(45, Number((utilNum - 3.9).toFixed(1))) },
+    { week: 'W-3', availability: Math.max(50, Number((availNum - 1.4).toFixed(1))), utilization: Math.max(45, Number((utilNum - 2.7).toFixed(1))) },
+    { week: 'W-2', availability: Math.max(50, Number((availNum - 0.7).toFixed(1))), utilization: Math.max(45, Number((utilNum - 1.4).toFixed(1))) },
+    { week: 'W-1', availability: Math.max(50, Number((availNum - 0.2).toFixed(1))), utilization: Math.max(45, Number((utilNum - 0.5).toFixed(1))) },
+    { week: isKo ? '금주' : 'Tuần này', availability: availNum, utilization: utilNum },
   ];
 
   // Live operational summary metrics for Overview
   const liveBreakdowns = filteredEquipment.filter((e) => e.status === 'Breakdown');
   const liveOverduePm = filteredEquipment.filter((e) => e.pmStatus === 'Overdue');
   const liveShortMro = filteredMro.filter((p) => p.shortageQty > 0);
-  const liveActiveTransfers = transfers.filter((t) => t.status !== 'Completed');
+  const liveActiveTransfers = filteredTransfers.filter((t) => t.status !== 'Completed');
 
   const handleCreateCm = (e: React.FormEvent) => {
     e.preventDefault();
@@ -373,7 +387,7 @@ export const EqmPage: React.FC = () => {
         <KpiEditorialBox
           label={isKo ? '총 보유 설비' : 'Tổng thiết bị'}
           value={totalEqm.toLocaleString()}
-          sublabel={selectedVendorFilter === 'ALL' ? (isKo ? '7개 벤더' : '7 Vendor') : selectedVendorFilter}
+          sublabel={effectiveVendorFilter === 'ALL' ? (isKo ? '7개 벤더' : '7 Vendor') : effectiveVendorFilter}
         />
         <KpiEditorialBox
           label={isKo ? '가동 설비' : 'Đang vận hành'}
@@ -418,8 +432,8 @@ export const EqmPage: React.FC = () => {
                 </span>
                 <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
                   {isKo
-                    ? `${selectedVendorFilter === 'ALL' ? '7개 벤더' : selectedVendorFilter} 설비 가용률 ${availabilityPct}% — 고장 ${breakdownEqm}대 · PM 초과 ${liveOverduePm.length}대`
-                    : `Khả dụng thiết bị ${selectedVendorFilter === 'ALL' ? '7 Vendor' : selectedVendorFilter} đạt ${availabilityPct}% — ${breakdownEqm} máy dừng CM · ${liveOverduePm.length} máy quá hạn PM`}
+                    ? `${effectiveVendorFilter === 'ALL' ? '7개 벤더' : effectiveVendorFilter} 설비 가용률 ${availabilityPct}% — 고장 ${breakdownEqm}대 · PM 초과 ${liveOverduePm.length}대`
+                    : `Khả dụng thiết bị ${effectiveVendorFilter === 'ALL' ? '7 Vendor' : effectiveVendorFilter} đạt ${availabilityPct}% — ${breakdownEqm} máy dừng CM · ${liveOverduePm.length} máy quá hạn PM`}
                 </h2>
                 <EditorialImage
                   src={IMAGE_ASSETS.eqmCnc}
@@ -485,14 +499,16 @@ export const EqmPage: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5DEC9]">
-                      {vendors.map((v) => {
+                      {filteredVendors.map((v) => {
                         const avail = ((v.runningEquipment / v.totalEquipment) * 100).toFixed(1);
                         const isLow = Number(avail) < 88;
                         return (
                           <tr
                             key={v.id}
                             onClick={() => {
-                              setSelectedVendorFilter(v.id);
+                              if (!isVendorLocked) {
+                                setSelectedVendorFilter(v.id);
+                              }
                               setSubTab('registry');
                             }}
                             className="hover:bg-[#FAF7F0] cursor-pointer transition-colors"
@@ -1057,37 +1073,45 @@ export const EqmPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
-                {transfers.map((tr) => (
-                  <tr key={tr.id} className="hover:bg-[#FAF7F0]">
-                    <td className="py-2.5 px-3 font-mono-data font-bold">{tr.id}</td>
-                    <td className="py-2.5 px-3">
-                      <span className="font-mono-data font-semibold">{tr.machineCode}</span> —{' '}
-                      {tr.machineName}
-                    </td>
-                    <td className="py-2.5 px-3 font-bold">{tr.fromVendor}</td>
-                    <td className="py-2.5 px-3 font-bold text-[#0B192C]">{tr.toVendor}</td>
-                    <td className="py-2.5 px-3 text-[#475569]">{tr.reason}</td>
-                    <td className="py-2.5 px-3 font-mono-data">{tr.transferDate}</td>
-                    <td className="py-2.5 px-3">
-                      {canManageTransfer ? (
-                        <select
-                          aria-label={`Transfer status for ${tr.id}`}
-                          value={tr.status}
-                          onChange={(e) =>
-                            updateTransferStatus(tr.id, e.target.value as EquipmentTransfer['status'])
-                          }
-                          className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-bold cursor-pointer"
-                        >
-                          <option value="Approved">Approved</option>
-                          <option value="In Transit">In Transit</option>
-                          <option value="Completed">Completed</option>
-                        </select>
-                      ) : (
-                        <span className="font-bold text-[#15803D]">{tr.status}</span>
-                      )}
+                {filteredTransfers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-[#64748B] italic">
+                      {isKo ? '선택 범위 내 설비 이관 이력이 없습니다.' : 'Chưa có lệnh điều chuyển thiết bị trong phạm vi đang lọc.'}
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredTransfers.map((tr) => (
+                    <tr key={tr.id} className="hover:bg-[#FAF7F0]">
+                      <td className="py-2.5 px-3 font-mono-data font-bold">{tr.id}</td>
+                      <td className="py-2.5 px-3">
+                        <span className="font-mono-data font-semibold">{tr.machineCode}</span> —{' '}
+                        {tr.machineName}
+                      </td>
+                      <td className="py-2.5 px-3 font-bold">{tr.fromVendor}</td>
+                      <td className="py-2.5 px-3 font-bold text-[#0B192C]">{tr.toVendor}</td>
+                      <td className="py-2.5 px-3 text-[#475569]">{tr.reason}</td>
+                      <td className="py-2.5 px-3 font-mono-data">{tr.transferDate}</td>
+                      <td className="py-2.5 px-3">
+                        {canManageTransfer ? (
+                          <select
+                            aria-label={`Transfer status for ${tr.id}`}
+                            value={tr.status}
+                            onChange={(e) =>
+                              updateTransferStatus(tr.id, e.target.value as EquipmentTransfer['status'])
+                            }
+                            className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-bold cursor-pointer"
+                          >
+                            <option value="Approved">Approved</option>
+                            <option value="In Transit">In Transit</option>
+                            <option value="Completed">Completed</option>
+                          </select>
+                        ) : (
+                          <span className="font-bold text-[#15803D]">{tr.status}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

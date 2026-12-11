@@ -275,6 +275,7 @@ export const PAGE_LABELS: Record<PageId, string> = {
   manpower: 'Manpower',
   material: 'Material',
   'new-model': 'New Model',
+  kaizen: 'Cải tiến',
   reports: 'Reports',
   'ai-advisor': 'AI Advisor',
   workflow: 'Workflow',

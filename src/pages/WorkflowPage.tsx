@@ -42,6 +42,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
   const {
     language,
     selectedVendorFilter,
+    isVendorLocked,
     vendors,
     lines,
     equipment,
@@ -67,6 +68,10 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
   } = usePlatform();
 
   const isKo = language === 'ko';
+  const activeScope =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? currentUser.vendorScope
+      : selectedVendorFilter;
   const [activeSubTab, setActiveSubTab] = useState<'daily-flow' | 'pipelines' | 'rbac-matrix'>(
     'daily-flow'
   );
@@ -86,74 +91,74 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
     },
     {
       id: 'rbac-matrix',
-      label: isKo ? '18개 계정·7개 벤더 권한 맵' : 'Ma trận phân quyền 18 tài khoản',
+      label: isKo
+        ? `${users.length}개 계정·7개 벤더 권한 맵`
+        : `Ma trận phân quyền ${users.length} tài khoản`,
     },
   ];
 
   // Vendor-scoped slices
   const scopedVendors = useMemo(
-    () =>
-      selectedVendorFilter === 'ALL'
-        ? vendors
-        : vendors.filter((v) => v.id === selectedVendorFilter),
-    [vendors, selectedVendorFilter]
+    () => (activeScope === 'ALL' ? vendors : vendors.filter((v) => v.id === activeScope)),
+    [vendors, activeScope]
   );
 
   const scopedLines = useMemo(
-    () =>
-      selectedVendorFilter === 'ALL'
-        ? lines
-        : lines.filter((l) => l.vendorId === selectedVendorFilter),
-    [lines, selectedVendorFilter]
+    () => (activeScope === 'ALL' ? lines : lines.filter((l) => l.vendorId === activeScope)),
+    [lines, activeScope]
   );
 
   const scopedEquipment = useMemo(
-    () =>
-      selectedVendorFilter === 'ALL'
-        ? equipment
-        : equipment.filter((e) => e.vendorId === selectedVendorFilter),
-    [equipment, selectedVendorFilter]
+    () => (activeScope === 'ALL' ? equipment : equipment.filter((e) => e.vendorId === activeScope)),
+    [equipment, activeScope]
   );
 
   const scopedNcrs = useMemo(
-    () =>
-      selectedVendorFilter === 'ALL'
-        ? ncrs
-        : ncrs.filter((n) => n.vendorId === selectedVendorFilter),
-    [ncrs, selectedVendorFilter]
+    () => (activeScope === 'ALL' ? ncrs : ncrs.filter((n) => n.vendorId === activeScope)),
+    [ncrs, activeScope]
   );
 
   const scopedCapas = useMemo(
-    () =>
-      selectedVendorFilter === 'ALL'
-        ? capas
-        : capas.filter((c) => c.vendorId === selectedVendorFilter),
-    [capas, selectedVendorFilter]
+    () => (activeScope === 'ALL' ? capas : capas.filter((c) => c.vendorId === activeScope)),
+    [capas, activeScope]
   );
 
   const scopedIssues = useMemo(
-    () =>
-      selectedVendorFilter === 'ALL'
-        ? issues
-        : issues.filter((i) => i.vendorId === selectedVendorFilter),
-    [issues, selectedVendorFilter]
+    () => (activeScope === 'ALL' ? issues : issues.filter((i) => i.vendorId === activeScope)),
+    [issues, activeScope]
   );
 
   const scopedArticles = useMemo(
-    () =>
-      selectedVendorFilter === 'ALL'
-        ? articles
-        : articles.filter((a) => a.vendorId === selectedVendorFilter),
-    [articles, selectedVendorFilter]
+    () => (activeScope === 'ALL' ? articles : articles.filter((a) => a.vendorId === activeScope)),
+    [articles, activeScope]
   );
 
   const scopedAiInsights = useMemo(
     () =>
-      selectedVendorFilter === 'ALL'
+      activeScope === 'ALL'
         ? aiInsights
-        : aiInsights.filter((ins) => ins.affectedVendor === selectedVendorFilter),
-    [aiInsights, selectedVendorFilter]
+        : aiInsights.filter((ins) => ins.affectedVendor === activeScope),
+    [aiInsights, activeScope]
   );
+
+  const scopedDispatchLogs = useMemo(
+    () =>
+      activeScope === 'ALL'
+        ? dispatchLogs
+        : dispatchLogs.filter((d) => d.targetVendor === activeScope || d.targetVendor === 'ALL'),
+    [dispatchLogs, activeScope]
+  );
+
+  const scopedAuditLogs = useMemo(() => {
+    if (activeScope === 'ALL') return auditLogs;
+    const token = activeScope.toUpperCase();
+    return auditLogs.filter(
+      (entry) =>
+        entry.target.toUpperCase().includes(token) ||
+        entry.action.toUpperCase().includes(token) ||
+        entry.role.toUpperCase().includes(token)
+    );
+  }, [auditLogs, activeScope]);
 
   // Live Workflow Counters
   const pendingArticles = scopedArticles.filter((a) => a.publishStatus === 'Pending Review');
@@ -165,7 +170,6 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
 
   const openIssues = scopedIssues.filter((i) => i.status !== 'Đã giải quyết');
   const escalatedIssues = scopedIssues.filter((i) => i.escalated && i.status !== 'Đã giải quyết');
-  const overdueIssues = scopedIssues.filter((i) => i.status === 'Quá hạn');
   const resolvedIssues = scopedIssues.filter((i) => i.status === 'Đã giải quyết');
 
   const pendingAi = scopedAiInsights.filter((a) => a.approvalStatus === 'Pending Approval');
@@ -176,13 +180,22 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
   const openNcrCount = scopedNcrs.filter((n) => n.status !== 'Closed').length;
   const activeCapaCount = scopedCapas.filter((c) => c.status !== 'Completed').length;
 
-  const canPublishDirectly =
+  const canApproveNews =
     currentUser.role === 'Central Group Admin' ||
-    currentUser.role === 'EQM Department Lead' ||
-    currentUser.role === 'Quality Assurance Lead' ||
-    currentUser.role === 'Production Planner';
+    (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
+  const canRunCron =
+    currentUser.role === 'Central Group Admin' ||
+    (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
 
   const handleRunCron = async () => {
+    if (!canRunCron) {
+      setCronFeedback(
+        isKo
+          ? 'Group Admin 또는 본부 부서장만 수동 다이제스트 Cron을 실행할 수 있습니다.'
+          : 'Chỉ Central Admin hoặc Trưởng bộ phận Group mới có quyền kích hoạt Cron Digest.'
+      );
+      return;
+    }
     setCronRunning(true);
     setCronFeedback(null);
     const msg = await runCronDigestNow();
@@ -209,6 +222,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
       tone: breakdownCount > 0 ? ('warn' as const) : ('good' as const),
       icon: FileSpreadsheet,
       primaryActionLabel: isKo ? 'Excel / CSV 업로드' : 'Import Excel / CSV',
+      primaryDisabled: !currentUser.canEdit,
       onPrimaryAction: onOpenCsvImport,
       secondaryActionLabel: isKo ? '연동 채널 설정' : 'Nguồn dữ liệu',
       onSecondaryAction: onOpenSettings,
@@ -225,6 +239,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
       tone: pendingArticles.length > 0 ? ('warn' as const) : ('good' as const),
       icon: Newspaper,
       primaryActionLabel: isKo ? '기사 작성 / 검수' : 'Soạn / Duyệt bản tin',
+      primaryDisabled: !currentUser.canCreate,
       onPrimaryAction: () => openNewsComposer(),
       secondaryActionLabel: 'VENDOR DAILY',
       onSecondaryAction: () => setActivePage('vendor-daily'),
@@ -235,9 +250,9 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
       title: isKo ? 'Cron 일일 다이제스트 자동 발송' : 'Cron tự động gửi Digest 07:30',
       actors: isKo ? '자동 스케줄러 (SMTP / Zalo / Kakao)' : 'Hệ thống tự động (Email / Zalo / Kakao)',
       summary: isKo
-        ? `매일 07:30 호치민 시간 기준 7개 벤더 핵심 리스크 요약본을 경영진 채널로 자동 배포합니다.`
+        ? `매일 07:30 호치민 시간 기준 핵심 리스크 요약본을 경영진 채널로 자동 배포합니다.`
         : `Đúng 07:30 (Asia/Ho_Chi_Minh), hệ thống tự động tổng hợp rủi ro gửi Email, Zalo OA, KakaoWork & Webhook.`,
-      liveMetric: `${integrationStatus?.cron?.enabled === false ? (isKo ? '일시중지' : 'Tạm dừng') : 'ACTIVE 07:30'} · ${dispatchLogs.length} logs`,
+      liveMetric: `${integrationStatus?.cron?.enabled === false ? (isKo ? '일시중지' : 'Tạm dừng') : 'ACTIVE 07:30'} · ${scopedDispatchLogs.length} logs`,
       tone: 'default' as const,
       icon: Send,
       primaryActionLabel: cronRunning
@@ -247,6 +262,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
         : isKo
           ? '즉시 다이제스트 발송'
           : 'Chạy Cron Digest ngay',
+      primaryDisabled: !canRunCron,
       onPrimaryAction: handleRunCron,
       secondaryActionLabel: isKo ? '채널/SMTP 설정' : 'Cấu hình Kênh gửi',
       onSecondaryAction: onOpenSettings,
@@ -263,6 +279,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
       tone: scopedVendors.some((v) => v.status === 'RỦI RO') ? ('risk' as const) : ('good' as const),
       icon: Tv,
       primaryActionLabel: isKo ? 'TV 브리핑 모드 실행' : 'Mở chế độ Giao ban TV',
+      primaryDisabled: false,
       onPrimaryAction: () => setBriefingMode(true),
       secondaryActionLabel: isKo ? 'VI|KO 보고서 열기' : 'Mở Báo cáo VI | KO',
       onSecondaryAction: () => setActivePage('reports'),
@@ -279,6 +296,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
       tone: escalatedIssues.length > 0 || pendingAi.length > 0 ? ('risk' as const) : ('good' as const),
       icon: Bot,
       primaryActionLabel: 'Control Tower',
+      primaryDisabled: false,
       onPrimaryAction: () => setActivePage('control-tower'),
       secondaryActionLabel: 'AI Advisor',
       onSecondaryAction: () => setActivePage('ai-advisor'),
@@ -291,10 +309,11 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
       summary: isKo
         ? `CAPA 완료 확인, 라인 생산량 확정 및 모든 사용자 조작 이력을 타임스탬프 감사 로그에 영구 보존합니다.`
         : `Xác nhận CAPA, chốt sản lượng cuối ca và lưu toàn bộ thao tác người dùng kèm vai trò vào Audit Log.`,
-      liveMetric: `${auditLogs.length} ${isKo ? '감사 이력' : 'Bản ghi Audit'} · ${activeCapaCount} CAPA`,
+      liveMetric: `${scopedAuditLogs.length} ${isKo ? '감사 이력' : 'Bản ghi Audit'} · ${activeCapaCount} CAPA`,
       tone: 'default' as const,
       icon: ShieldCheck,
       primaryActionLabel: isKo ? '감사·RBAC 프로필' : 'Kiểm tra RBAC & Tài khoản',
+      primaryDisabled: false,
       onPrimaryAction: onOpenProfile,
       secondaryActionLabel: isKo ? '품질 CAPA 이동' : 'Mở Quality CAPA',
       onSecondaryAction: () => setActivePage('quality'),
@@ -306,15 +325,15 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
   // RBAC Filtered Accounts
   const filteredAccounts = useMemo(() => {
     return users.filter((u) => {
-      if (selectedVendorFilter !== 'ALL') {
-        if (u.vendorScope !== 'ALL' && u.vendorScope !== selectedVendorFilter) return false;
+      if (activeScope !== 'ALL') {
+        if (u.vendorScope !== 'ALL' && u.vendorScope !== activeScope) return false;
       }
       if (roleTierFilter === 'CENTRAL') return u.vendorScope === 'ALL';
       if (roleTierFilter === 'MANAGER') return u.role.startsWith('Vendor Manager');
       if (roleTierFilter === 'CLERK') return u.role.startsWith('Line/QA Clerk');
       return true;
     });
-  }, [users, selectedVendorFilter, roleTierFilter]);
+  }, [users, activeScope, roleTierFilter]);
 
   const roleTierBadge = (u: UserProfile) => {
     if (u.role === 'Central Group Admin') {
@@ -340,8 +359,8 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
         }
         subtitle={
           isKo
-            ? '07:00 데이터 수집부터 08:00 TV 브리핑, 이슈 에스컬레이션, AI 승인 및 18개 계정 권한 체계를 한 화면에서 추적합니다.'
-            : 'Theo dõi trực quan toàn bộ chu trình từ nhập liệu 07:00, tòa soạn VENDOR DAILY, xử lý sự cố, AI Human-in-the-Loop đến ma trận 18 tài khoản trên 7 vendor.'
+            ? `07:00 데이터 수집부터 08:00 TV 브리핑, 이슈 에스컬레이션, AI 승인 및 ${users.length}개 계정 권한 체계를 한 화면에서 추적합니다.`
+            : `Theo dõi trực quan toàn bộ chu trình từ nhập liệu 07:00, tòa soạn VENDOR DAILY, xử lý sự cố, AI Human-in-the-Loop đến ma trận ${users.length} tài khoản trên 7 vendor.`
         }
         subTabs={subTabs}
         activeSubTab={activeSubTab}
@@ -401,11 +420,11 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
           sublabel={
             sseConnected
               ? isKo
-                ? `실시간 SSE 연결됨 · 발송 ${dispatchLogs.length}건`
-                : `SSE Live kết nối · ${dispatchLogs.length} lượt gửi`
+                ? `실시간 SSE 연결됨 · 발송 ${scopedDispatchLogs.length}건`
+                : `SSE Live kết nối · ${scopedDispatchLogs.length} lượt gửi`
               : isKo
-                ? `로컬 스토리지 모드 · 발송 ${dispatchLogs.length}건`
-                : `Chế độ Local · ${dispatchLogs.length} lượt gửi`
+                ? `로컬 스토리지 모드 · 발송 ${scopedDispatchLogs.length}건`
+                : `Chế độ Local · ${scopedDispatchLogs.length} lượt gửi`
           }
           tone={sseConnected ? 'good' : 'default'}
           onClick={onOpenSettings}
@@ -427,11 +446,11 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                 </h2>
               </div>
               <span className="text-xs font-mono-data text-[#475569]">
-                {selectedVendorFilter === 'ALL'
+                {activeScope === 'ALL'
                   ? isKo
                     ? '전체 7개 벤더 범위'
                     : 'Phạm vi: Toàn bộ 7 Vendor'
-                  : `${isKo ? '벤더 필터' : 'Lọc theo'}: ${selectedVendorFilter}`}
+                  : `${isKo ? '벤더 필터' : 'Phạm vi'}: ${activeScope}`}
               </span>
             </div>
 
@@ -514,8 +533,9 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  disabled={selectedStage.primaryDisabled}
                   onClick={selectedStage.onPrimaryAction}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#B91C1C] text-white text-xs font-bold hover:bg-[#991B1B] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#B91C1C] text-white text-xs font-bold hover:bg-[#991B1B] disabled:bg-[#CBD5E1] disabled:text-[#64748B] disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>{selectedStage.primaryActionLabel}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -553,7 +573,12 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                 </button>
               </div>
               <div className="divide-y divide-[#EFEADF]">
-                {dispatchLogs.slice(0, 6).map((log) => (
+                {scopedDispatchLogs.length === 0 && (
+                  <p className="py-4 text-xs text-[#64748B] italic text-center">
+                    {isKo ? '선택 범위 내 발송 이력이 없습니다.' : 'Chưa có lượt gửi cảnh báo trong phạm vi này.'}
+                  </p>
+                )}
+                {scopedDispatchLogs.slice(0, 6).map((log) => (
                   <div key={log.id} className="py-2 flex items-start justify-between gap-3 text-xs">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -598,11 +623,16 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                   </h3>
                 </div>
                 <span className="text-[11px] font-mono-data text-[#64748B]">
-                  {auditLogs.length} {isKo ? '건 기록' : 'bản ghi'}
+                  {scopedAuditLogs.length} {isKo ? '건 기록' : 'bản ghi'}
                 </span>
               </div>
               <div className="divide-y divide-[#EFEADF]">
-                {auditLogs.slice(0, 6).map((entry) => (
+                {scopedAuditLogs.length === 0 && (
+                  <p className="py-4 text-xs text-[#64748B] italic text-center">
+                    {isKo ? '선택 범위 내 감사 기록이 없습니다.' : 'Chưa có nhật ký thao tác trong phạm vi này.'}
+                  </p>
+                )}
+                {scopedAuditLogs.slice(0, 6).map((entry) => (
                   <div key={entry.id} className="py-2 flex items-start justify-between gap-3 text-xs">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -733,7 +763,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                 </h2>
               </div>
               <div className="flex items-center gap-2">
-                {currentUser.canEdit && (
+                {currentUser.canCreate && (
                   <button
                     type="button"
                     onClick={() => openNewsComposer()}
@@ -757,10 +787,10 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                 {
                   title: isKo ? '1. 현장 제출 (승인 대기)' : '1. Chờ duyệt (Pending Review)',
                   desc: isKo
-                    ? 'Vendor Manager가 제출한 기사 · 그룹 관리자 검토 필요'
+                    ? 'Vendor Manager가 제출한 기사 · 편집국 검토 필요'
                     : 'Bản tin từ Quản lý Vendor gửi lên — chờ Admin/Trưởng bộ phận phê duyệt',
                   items: pendingArticles,
-                  canApproveHere: canPublishDirectly,
+                  canApproveHere: canApproveNews,
                 },
                 {
                   title: isKo ? '2. 초안 / 편집 보류' : '2. Bản nháp / Biên tập song ngữ',
@@ -768,7 +798,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                     ? 'AI VI↔KO 번역 및 보충 취재 중인 기사'
                     : 'Tin đang biên tập và dịch song ngữ VI ↔ KO trước khi lên trang',
                   items: draftArticles,
-                  canApproveHere: canPublishDirectly,
+                  canApproveHere: canApproveNews,
                 },
                 {
                   title: isKo ? '3. 정식 발행 (VENDOR DAILY)' : '3. Đã xuất bản (Trang nhất)',
@@ -1011,13 +1041,17 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                       {isKo ? '해당 벤더 전용 잠금' : 'Khóa riêng Vendor phụ trách'}
                     </td>
                     <td className="py-2.5 px-3 text-[#15803D] font-semibold">
-                      {isKo ? '라인/NCR 보고서 작성만 가능' : 'Chỉ báo cáo sản lượng & mở sự cố/NCR'}
+                      {isKo
+                        ? '일일 라인 실적·진행 상태 업데이트 (신규 마스터 생성 제외)'
+                        : 'Cập nhật số liệu ca & tiến độ ngày (Không tạo mới bản ghi gốc)'}
                     </td>
                     <td className="py-2.5 px-3 text-[#B91C1C] font-semibold">
-                      {isKo ? '뉴스 작성 불가' : 'Không có quyền đăng tin'}
+                      {isKo ? '기사 열람 전용 (작성·승인 불가)' : 'Chỉ đọc bản tin (Không soạn/duyệt)'}
                     </td>
                     <td className="py-2.5 px-3 text-[#B91C1C]">
-                      {isKo ? '편집·삭제·승인 차단(서버 강제)' : 'Chặn Sửa/Xóa/Duyệt (cả UI & Server)'}
+                      {isKo
+                        ? '삭제·완료승인·PO확정·AI승인 차단(UI/서버 강제)'
+                        : 'Chặn Xóa, Đóng NCR/Sự cố, PO & Duyệt AI (cả UI & Server)'}
                     </td>
                   </tr>
                 </tbody>
@@ -1025,7 +1059,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
             </div>
           </section>
 
-          {/* 18 Accounts Interactive Switcher Matrix */}
+          {/* Accounts Interactive Switcher Matrix */}
           <section className="bg-white border border-[#D4CCB8] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-[#E5DFD0]">
               <div className="flex items-center gap-2">
@@ -1033,17 +1067,32 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                 <h2 className="font-serif-editorial text-base font-bold text-[#14181F]">
                   {isKo
                     ? `전체 계정 디렉터리 (${filteredAccounts.length} / ${users.length})`
-                    : `Danh bạ 18 Tài khoản trên 7 Vendor (${filteredAccounts.length} / ${users.length})`}
+                    : `Danh bạ ${users.length} Tài khoản trên 7 Vendor (${filteredAccounts.length} / ${users.length})`}
                 </h2>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    { id: 'ALL', label: isKo ? '전체 (18)' : 'Tất cả (18)' },
-                    { id: 'CENTRAL', label: isKo ? '그룹 본부 (4)' : 'Trung tâm (4)' },
-                    { id: 'MANAGER', label: isKo ? '벤더 관리자 (7)' : 'Vendor Manager (7)' },
-                    { id: 'CLERK', label: isKo ? '라인/QA 서기 (7)' : 'Line/QA Clerk (7)' },
+                    { id: 'ALL', label: isKo ? `전체 (${users.length})` : `Tất cả (${users.length})` },
+                    {
+                      id: 'CENTRAL',
+                      label: isKo
+                        ? `그룹 본부 (${users.filter((u) => u.vendorScope === 'ALL').length})`
+                        : `Trung tâm (${users.filter((u) => u.vendorScope === 'ALL').length})`,
+                    },
+                    {
+                      id: 'MANAGER',
+                      label: isKo
+                        ? `벤더 관리자 (${users.filter((u) => u.role.startsWith('Vendor Manager')).length})`
+                        : `Vendor Manager (${users.filter((u) => u.role.startsWith('Vendor Manager')).length})`,
+                    },
+                    {
+                      id: 'CLERK',
+                      label: isKo
+                        ? `라인/QA 서기 (${users.filter((u) => u.role.startsWith('Line/QA Clerk')).length})`
+                        : `Line/QA Clerk (${users.filter((u) => u.role.startsWith('Line/QA Clerk')).length})`,
+                    },
                   ] as const
                 ).map((btn) => (
                   <button
@@ -1171,6 +1220,11 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                         <span className="inline-flex items-center gap-1 px-2 py-1 bg-[#15803D] text-white text-[11px] font-bold shrink-0">
                           <CheckCircle2 className="w-3 h-3" />
                           <span>{isKo ? '현재 계정' : 'Đang sử dụng'}</span>
+                        </span>
+                      ) : u.active === false ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 bg-[#FEE2E2] text-[#B91C1C] text-[11px] font-bold shrink-0">
+                          <Lock className="w-3 h-3" />
+                          <span>{isKo ? '계정 잠금' : 'Đã khóa'}</span>
                         </span>
                       ) : (
                         <button

@@ -42,6 +42,7 @@ export const ProductionPage: React.FC = () => {
     updateLineOutput,
     setActivePage,
     currentUser,
+    isVendorLocked,
     language,
   } = usePlatform();
 
@@ -95,18 +96,23 @@ export const ProductionPage: React.FC = () => {
 
   const drillLine = drillLineId ? lines.find((l) => l.id === drillLineId) || null : null;
 
+  const effectiveVendorFilter: VendorId | 'ALL' =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? currentUser.vendorScope
+      : selectedVendorFilter;
+
   const filteredVendors =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? vendors
-      : vendors.filter((v) => v.id === selectedVendorFilter);
+      : vendors.filter((v) => v.id === effectiveVendorFilter);
   const filteredLines =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? lines
-      : lines.filter((l) => l.vendorId === selectedVendorFilter);
+      : lines.filter((l) => l.vendorId === effectiveVendorFilter);
   const filteredShipments =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? shipments
-      : shipments.filter((s) => s.vendorId === selectedVendorFilter);
+      : shipments.filter((s) => s.vendorId === effectiveVendorFilter);
 
   const avgOtd = Math.round(
     filteredShipments.reduce((acc, s) => acc + s.otdPct, 0) / Math.max(1, filteredShipments.length)
@@ -134,7 +140,7 @@ export const ProductionPage: React.FC = () => {
   const topVendorInScope = [...filteredVendors].sort((a, b) => b.oee - a.oee)[0];
   const stoppedLinesList = filteredLines.filter((l) => l.status === 'Stopped');
 
-  const oeeChartData = vendors.map((v) => ({
+  const oeeChartData = filteredVendors.map((v) => ({
     vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
     oee: v.oee,
     planned: Math.round((v.plannedOutput * rangeMultiplier) / 1000),
@@ -153,7 +159,7 @@ export const ProductionPage: React.FC = () => {
   const prodIssues = issues.filter(
     (i) =>
       (i.department === 'Production' || i.department === 'New Model') &&
-      (selectedVendorFilter === 'ALL' || i.vendorId === selectedVendorFilter)
+      (effectiveVendorFilter === 'ALL' || i.vendorId === effectiveVendorFilter)
   );
 
   const trLineStatus = (s: ProductionLine['status']) => {
@@ -261,9 +267,9 @@ export const ProductionPage: React.FC = () => {
                 onClick={() => {
                   setPoVendorId(
                     currentUser.vendorScope === 'ALL'
-                      ? selectedVendorFilter === 'ALL'
+                      ? effectiveVendorFilter === 'ALL'
                         ? 'KHV'
-                        : selectedVendorFilter
+                        : effectiveVendorFilter
                       : currentUser.vendorScope
                   );
                   setShowNewPo((v) => !v);
@@ -561,8 +567,8 @@ export const ProductionPage: React.FC = () => {
               </span>
               <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
                 {isKo
-                  ? `${selectedVendorFilter === 'ALL' ? '그룹' : selectedVendorFilter} 생산량 계획 대비 ${achievementPct}% 달성, ${testLinesCount}개 라인 테스트 진행 중`
-                  : `Sản xuất ${selectedVendorFilter === 'ALL' ? 'Group' : selectedVendorFilter} đạt ${achievementPct}% kế hoạch, ${testLinesCount} Line đang Test Model mới`}
+                  ? `${effectiveVendorFilter === 'ALL' ? '그룹' : effectiveVendorFilter} 생산량 계획 대비 ${achievementPct}% 달성, ${testLinesCount}개 라인 테스트 진행 중`
+                  : `Sản xuất ${effectiveVendorFilter === 'ALL' ? 'Group' : effectiveVendorFilter} đạt ${achievementPct}% kế hoạch, ${testLinesCount} Line đang Test Model mới`}
               </h2>
               <EditorialImage
                 src={IMAGE_ASSETS.heroSmt}
@@ -674,7 +680,9 @@ export const ProductionPage: React.FC = () => {
                         <tr
                           key={v.id}
                           onClick={() => {
-                            setSelectedVendorFilter(v.id);
+                            if (!isVendorLocked) {
+                              setSelectedVendorFilter(v.id);
+                            }
                             setSubTab('lines');
                           }}
                           className="hover:bg-[#FAF7F0] cursor-pointer"
@@ -777,37 +785,43 @@ export const ProductionPage: React.FC = () => {
       {/* TEST RUN LOT SPOTLIGHT CARDS */}
       {subTab === 'test-run' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {filteredLines
-            .filter((l) => l.status === 'Test / Setup')
-            .map((l) => {
-              const yieldPct = l.plannedQty ? Math.round((l.actualQty / l.plannedQty) * 100) : 0;
-              return (
-                <div
-                  key={l.id}
-                  onClick={() => openLineDrill(l)}
-                  className="bg-white border border-[#D4CCB8] hover:border-[#0B192C] p-4 space-y-2 cursor-pointer"
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-mono-data font-bold text-[#0B192C]">
-                      {l.lineCode} · {l.vendorId}
-                    </span>
-                    <span className="px-2 py-0.5 bg-[#FEF3C7] text-[#B45309] text-[10px] font-bold uppercase">
-                      {trLineStatus(l.status)}
-                    </span>
+          {filteredLines.filter((l) => l.status === 'Test / Setup').length === 0 ? (
+            <div className="md:col-span-3 bg-white border border-[#D4CCB8] p-6 text-center text-xs text-[#64748B]">
+              {isKo ? '선택 범위 내 Test / Setup 중인 라인이 없습니다.' : 'Hiện không có chuyền nào đang Test / Setup Model mới trong phạm vi.'}
+            </div>
+          ) : (
+            filteredLines
+              .filter((l) => l.status === 'Test / Setup')
+              .map((l) => {
+                const yieldPct = l.plannedQty ? Math.round((l.actualQty / l.plannedQty) * 100) : 0;
+                return (
+                  <div
+                    key={l.id}
+                    onClick={() => openLineDrill(l)}
+                    className="bg-white border border-[#D4CCB8] hover:border-[#0B192C] p-4 space-y-2 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-mono-data font-bold text-[#0B192C]">
+                        {l.lineCode} · {l.vendorId}
+                      </span>
+                      <span className="px-2 py-0.5 bg-[#FEF3C7] text-[#B45309] text-[10px] font-bold uppercase">
+                        {trLineStatus(l.status)}
+                      </span>
+                    </div>
+                    <div className="font-serif-editorial text-base font-bold text-[#14181F]">
+                      {l.modelName}
+                    </div>
+                    <div className="text-xs text-[#475569] font-mono-data">
+                      {isKo ? '트라이얼 수량:' : 'Sản lượng Test:'} {l.actualQty.toLocaleString()} /{' '}
+                      {l.plannedQty.toLocaleString()} ({yieldPct}%)
+                    </div>
+                    <div className="h-2 bg-[#E2E8F0]">
+                      <div className="h-full bg-[#D97706]" style={{ width: `${Math.min(100, yieldPct)}%` }} />
+                    </div>
                   </div>
-                  <div className="font-serif-editorial text-base font-bold text-[#14181F]">
-                    {l.modelName}
-                  </div>
-                  <div className="text-xs text-[#475569] font-mono-data">
-                    {isKo ? '트라이얼 수량:' : 'Sản lượng Test:'} {l.actualQty.toLocaleString()} /{' '}
-                    {l.plannedQty.toLocaleString()} ({yieldPct}%)
-                  </div>
-                  <div className="h-2 bg-[#E2E8F0]">
-                    <div className="h-full bg-[#D97706]" style={{ width: `${Math.min(100, yieldPct)}%` }} />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+          )}
         </div>
       )}
 

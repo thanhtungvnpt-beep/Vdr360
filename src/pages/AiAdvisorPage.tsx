@@ -27,6 +27,7 @@ export const AiAdvisorPage: React.FC = () => {
     materials,
     aiInsights,
     selectedVendorFilter,
+    isVendorLocked,
     reviewAiInsight,
     executeAiInsightAction,
     addAiInsight,
@@ -36,6 +37,24 @@ export const AiAdvisorPage: React.FC = () => {
   } = usePlatform();
 
   const isKo = language === 'ko';
+  const activeScope =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? currentUser.vendorScope
+      : selectedVendorFilter;
+  const canRunLiveAi = currentUser.canCreate || currentUser.canApproveAI;
+
+  const scopedVendors =
+    activeScope === 'ALL' ? vendors : vendors.filter((v) => v.id === activeScope);
+  const scopedIssues =
+    activeScope === 'ALL' ? issues : issues.filter((i) => i.vendorId === activeScope);
+  const scopedEquipment =
+    activeScope === 'ALL' ? equipment : equipment.filter((e) => e.vendorId === activeScope);
+  const scopedNcrs =
+    activeScope === 'ALL' ? ncrs : ncrs.filter((n) => n.vendorId === activeScope);
+  const scopedMaterials =
+    activeScope === 'ALL' ? materials : materials.filter((m) => m.vendorId === activeScope);
+  const scopedNewModels =
+    activeScope === 'ALL' ? newModels : newModels.filter((nm) => nm.vendorId === activeScope);
 
   const AI_TABS = [
     { id: 'insights', label: isKo ? '분석 센터' : 'Trung tâm Phân tích' },
@@ -43,35 +62,66 @@ export const AiAdvisorPage: React.FC = () => {
     { id: 'governance', label: isKo ? '인간 승인 거버넌스' : 'Phê duyệt Con người (Human-in-the-Loop)' },
   ];
 
-  const CAPABILITY_PRESETS = isKo
-    ? [
-        {
-          label: '설비(EQM) ↔ 생산량(OEE) 상관관계',
-          prompt: '7개 벤더의 설비 고장(CM/PM)과 OEE 생산 손실 간의 상관관계를 분석해 주세요.',
-        },
-        {
-          label: '신모델 마감 지연 리스크 예측',
-          prompt: '현재 8개 신모델 프로젝트의 마감 지연 확률을 평가하고 가속화 방안을 제시해 주세요.',
-        },
-        {
-          label: '인력 부족 및 반복 품질 이슈 분석',
-          prompt: 'DAAL의 인력 부족이 라인에 미치는 영향과 HOJEONG/KTECH의 반복 품질 결함을 분석해 주세요.',
-        },
-      ]
-    : [
-        {
-          label: 'Tương quan Thiết bị ↔ Sản lượng (EQM)',
-          prompt: 'Phân tích mối tương quan giữa các sự cố thiết bị (CM/PM) và tổn thất sản lượng OEE trên 7 Vendor.',
-        },
-        {
-          label: 'Dự báo rủi ro trễ hạn Model mới',
-          prompt: 'Đánh giá xác suất trễ deadline của 8 dự án New Model hiện tại và đề xuất giải pháp tăng tốc.',
-        },
-        {
-          label: 'Phân tích thiếu hụt nhân lực & chất lượng',
-          prompt: 'Kiểm tra ảnh hưởng của thiếu hụt nhân lực tại DAAL và các lỗi NCR lặp lại tại HOJEONG/KTECH.',
-        },
-      ];
+  const CAPABILITY_PRESETS =
+    activeScope === 'ALL'
+      ? isKo
+        ? [
+            {
+              label: '설비(EQM) ↔ 생산량(OEE) 상관관계',
+              prompt: `${scopedVendors.length}개 벤더의 설비 고장(CM/PM)과 OEE 생산 손실 간의 상관관계를 분석해 주세요.`,
+            },
+            {
+              label: '신모델 마감 지연 리스크 예측',
+              prompt: `현재 ${scopedNewModels.length}개 신모델 프로젝트의 마감 지연 확률을 평가하고 가속화 방안을 제시해 주세요.`,
+            },
+            {
+              label: '인력 부족 및 반복 품질 이슈 분석',
+              prompt: 'DAAL의 인력 부족이 라인에 미치는 영향과 HOJEONG/KTECH의 반복 품질 결함을 분석해 주세요.',
+            },
+          ]
+        : [
+            {
+              label: 'Tương quan Thiết bị ↔ Sản lượng (EQM)',
+              prompt: `Phân tích mối tương quan giữa các sự cố thiết bị (CM/PM) và tổn thất sản lượng OEE trên ${scopedVendors.length} Vendor.`,
+            },
+            {
+              label: 'Dự báo rủi ro trễ hạn Model mới',
+              prompt: `Đánh giá xác suất trễ deadline của ${scopedNewModels.length} dự án New Model hiện tại và đề xuất giải pháp tăng tốc.`,
+            },
+            {
+              label: 'Phân tích thiếu hụt nhân lực & chất lượng',
+              prompt: 'Kiểm tra ảnh hưởng của thiếu hụt nhân lực tại DAAL và các lỗi NCR lặp lại tại HOJEONG/KTECH.',
+            },
+          ]
+      : isKo
+        ? [
+            {
+              label: `${activeScope} 설비(EQM) ↔ OEE 영향`,
+              prompt: `${activeScope} 공장의 설비 상태(Breakdown/PM)와 라인별 OEE 손실 상관관계를 분석해 주세요.`,
+            },
+            {
+              label: `${activeScope} 신모델·자재 리스크`,
+              prompt: `${activeScope}의 진행 중 신모델 및 자재 부족 현황이 납기(OTD)에 미치는 영향을 진단해 주세요.`,
+            },
+            {
+              label: `${activeScope} 품질(NCR)·인력 개선안`,
+              prompt: `${activeScope}의 미결 NCR/이슈와 인력 부족 원인을 분석하고 즉시 조치 방안을 제시해 주세요.`,
+            },
+          ]
+        : [
+            {
+              label: `${activeScope}: Thiết bị ↔ Sản lượng OEE`,
+              prompt: `Phân tích mối tương quan giữa sự cố thiết bị (Breakdown/PM) và tổn thất OEE tại nhà máy ${activeScope}.`,
+            },
+            {
+              label: `${activeScope}: Rủi ro Model mới & Vật tư`,
+              prompt: `Đánh giá rủi ro tiến độ New Model và thiếu hụt vật tư hiện tại của riêng nhà máy ${activeScope}.`,
+            },
+            {
+              label: `${activeScope}: Chất lượng NCR & Nhân lực`,
+              prompt: `Kiểm tra các lỗi NCR, sự cố mở và tình trạng nhân lực tại ${activeScope} để đề xuất khắc phục.`,
+            },
+          ];
 
   const [subTab, setSubTab] = useState('insights');
   const [query, setQuery] = useState('');
@@ -80,9 +130,9 @@ export const AiAdvisorPage: React.FC = () => {
   const [executionNotice, setExecutionNotice] = useState<string | null>(null);
 
   const filteredInsights = (
-    selectedVendorFilter === 'ALL'
+    activeScope === 'ALL'
       ? aiInsights
-      : aiInsights.filter((a) => a.affectedVendor === selectedVendorFilter)
+      : aiInsights.filter((a) => a.affectedVendor === activeScope)
   ).map((a) => trAiInsight(a, language));
 
   const pendingCount = filteredInsights.filter((a) => a.approvalStatus === 'Pending Approval').length;
@@ -92,11 +142,13 @@ export const AiAdvisorPage: React.FC = () => {
   const rejectedCount = filteredInsights.filter((a) => a.approvalStatus === 'Rejected').length;
 
   const runLiveAnalysis = async (customPrompt?: string) => {
+    if (!canRunLiveAi) return;
     setLoading(true);
     setErrorMsg(null);
     try {
       const operationalSnapshot = {
-        vendors: vendors.map((v) => ({
+        scope: activeScope,
+        vendors: scopedVendors.map((v) => ({
           id: v.id,
           health: v.healthScore,
           status: v.status,
@@ -106,13 +158,21 @@ export const AiAdvisorPage: React.FC = () => {
           materialReadiness: v.materialReadiness,
           newModelProgress: v.newModelProgress,
         })),
-        openIssues: issues
+        openIssues: scopedIssues
           .filter((i) => i.status !== 'Đã giải quyết')
           .map((i) => ({ id: i.id, vendor: i.vendorId, dept: i.department, title: i.title, severity: i.severity })),
-        breakdowns: equipment.filter((e) => e.status !== 'Running').map((e) => ({ code: e.machineCode, vendor: e.vendorId, status: e.status })),
-        openNcrs: ncrs.filter((n) => n.status !== 'Closed').map((n) => ({ id: n.id, vendor: n.vendorId, defect: n.defectType })),
-        materialShortages: materials.filter((m) => m.shortageQty > 0).map((m) => ({ code: m.materialCode, vendor: m.vendorId, shortage: m.shortageQty })),
-        atRiskModels: newModels.filter((nm) => nm.overallStatus !== 'On Schedule').map((nm) => ({ code: nm.projectCode, vendor: nm.vendorId, deadline: nm.deadline })),
+        breakdowns: scopedEquipment
+          .filter((e) => e.status !== 'Running')
+          .map((e) => ({ code: e.machineCode, vendor: e.vendorId, status: e.status })),
+        openNcrs: scopedNcrs
+          .filter((n) => n.status !== 'Closed')
+          .map((n) => ({ id: n.id, vendor: n.vendorId, defect: n.defectType })),
+        materialShortages: scopedMaterials
+          .filter((m) => m.shortageQty > 0)
+          .map((m) => ({ code: m.materialCode, vendor: m.vendorId, shortage: m.shortageQty })),
+        atRiskModels: scopedNewModels
+          .filter((nm) => nm.overallStatus !== 'On Schedule')
+          .map((nm) => ({ code: nm.projectCode, vendor: nm.vendorId, deadline: nm.deadline })),
       };
 
       const res = await fetch('/api/ai-advisor', {
@@ -120,7 +180,7 @@ export const AiAdvisorPage: React.FC = () => {
         headers: getAuthHeaders(),
         body: JSON.stringify({
           prompt: customPrompt ?? query,
-          focusVendor: selectedVendorFilter,
+          focusVendor: activeScope,
           operationalSnapshot,
           language,
         }),
@@ -141,9 +201,10 @@ export const AiAdvisorPage: React.FC = () => {
         'HOJEONG',
         'HOJEONG VINA',
       ];
-      const matchedVendor =
-        validVendorIds.find((v) => String(raw.affectedVendor || '').toUpperCase().includes(v)) ||
-        (selectedVendorFilter !== 'ALL' ? selectedVendorFilter : 'KTECH');
+      const matchedVendor: VendorId =
+        activeScope !== 'ALL'
+          ? activeScope
+          : validVendorIds.find((v) => String(raw.affectedVendor || '').toUpperCase().includes(v)) || 'KTECH';
 
       const validDepts: DepartmentId[] = [
         'Production',
@@ -168,7 +229,11 @@ export const AiAdvisorPage: React.FC = () => {
       const newInsight: AiInsight = {
         id: `AI-${String(aiInsights.length + 1).padStart(2, '0')}`,
         capabilityTag: raw.capabilityTag || 'Gemini Live Executive Analysis',
-        title: raw.title || (isKo ? '7개 벤더 AI 종합 분석' : 'Phân tích AI tổng hợp 7 Vendor'),
+        title:
+          raw.title ||
+          (isKo
+            ? `${activeScope === 'ALL' ? '7개 벤더' : activeScope} AI 종합 분석`
+            : `Phân tích AI tổng hợp (${activeScope === 'ALL' ? '7 Vendor' : activeScope})`),
         affectedVendor: matchedVendor,
         department: matchedDept,
         riskLevel,
@@ -243,69 +308,81 @@ export const AiAdvisorPage: React.FC = () => {
         </div>
       )}
 
-      {/* LIVE AI QUERY BAR */}
+      {/* LIVE AI QUERY BAR (Gated by canCreate / canApproveAI) */}
       <div className="bg-white border-2 border-[#0B192C] p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0B192C]">
             <Cpu className="w-4 h-4 text-[#B91C1C]" />
             <span>
               {isKo
-                ? '현재 7개 벤더 운영 데이터 기반 실시간 AI 분석 요청'
-                : 'Yêu cầu AI Advisor phân tích trực tiếp dữ liệu vận hành hiện tại'}
+                ? `현재 ${activeScope === 'ALL' ? `${scopedVendors.length}개 벤더` : activeScope} 운영 데이터 기반 실시간 AI 분석 요청`
+                : `Yêu cầu AI Advisor phân tích trực tiếp dữ liệu (${activeScope === 'ALL' ? `${scopedVendors.length} Vendor` : activeScope})`}
             </span>
           </div>
           <span className="text-[11px] font-mono-data text-[#64748B]">
-            {isKo ? '서버 사이드 Gemini 분석 · 인간 승인 필수' : 'Server-side Gemini Intelligence · Cần phê duyệt con người'}
+            {isKo
+              ? `범위: ${activeScope} · 인간 승인 필수`
+              : `Phạm vi: ${activeScope} · Cần phê duyệt con người`}
           </span>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            runLiveAnalysis();
-          }}
-          className="flex flex-col sm:flex-row gap-2"
-        >
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              isKo
-                ? '예: KTC-L03 라인 정지가 CNC ON3 일정에 미치는 리스크와 대응 방안을 분석해 주세요...'
-                : 'Ví dụ: Đánh giá rủi ro dây chuyền KTC-L03 ảnh hưởng đến tiến độ CNC ON3 và đề xuất phương án...'
-            }
-            className="flex-1 border border-[#D4CCB8] px-3 py-2 text-xs bg-[#FAF7F0] focus:outline-none focus:border-[#0B192C]"
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <Send className="w-3.5 h-3.5" />
-            {loading
-              ? isKo
-                ? '분석 중...'
-                : 'Đang phân tích...'
-              : isKo
-                ? 'AI 분석 실행'
-                : 'Chạy phân tích AI'}
-          </button>
-        </form>
-
-        <div className="flex flex-wrap gap-2">
-          {CAPABILITY_PRESETS.map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              disabled={loading}
-              onClick={() => runLiveAnalysis(p.prompt)}
-              className="px-2.5 py-1 bg-[#F2EDE1] border border-[#D4CCB8] hover:border-[#0B192C] text-[11px] font-semibold text-[#14181F] cursor-pointer"
+        {canRunLiveAi ? (
+          <>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                runLiveAnalysis();
+              }}
+              className="flex flex-col sm:flex-row gap-2"
             >
-              {p.label}
-            </button>
-          ))}
-        </div>
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={
+                  isKo
+                    ? `${activeScope === 'ALL' ? 'KTC-L03 라인 정지가 CNC ON3 일정에' : `${activeScope} 공정 병목이 생산 목표에`} 미치는 리스크와 대응 방안을 분석해 주세요...`
+                    : `Ví dụ: Đánh giá rủi ro tại ${activeScope === 'ALL' ? 'dây chuyền KTC-L03' : activeScope} và đề xuất phương án khắc phục...`
+                }
+                className="flex-1 border border-[#D4CCB8] px-3 py-2 text-xs bg-[#FAF7F0] focus:outline-none focus:border-[#0B192C]"
+              />
+              <button
+                type="submit"
+                disabled={loading}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {loading
+                  ? isKo
+                    ? '분석 중...'
+                    : 'Đang phân tích...'
+                  : isKo
+                    ? 'AI 분석 실행'
+                    : 'Chạy phân tích AI'}
+              </button>
+            </form>
+
+            <div className="flex flex-wrap gap-2">
+              {CAPABILITY_PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => runLiveAnalysis(p.prompt)}
+                  className="px-2.5 py-1 bg-[#F2EDE1] border border-[#D4CCB8] hover:border-[#0B192C] text-[11px] font-semibold text-[#14181F] cursor-pointer"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="bg-[#FAF7F0] border border-[#D4CCB8] px-3 py-2.5 text-xs text-[#475569]">
+            {isKo
+              ? `현재 역할(${currentUser.role})은 현장 보고 전용이며 실시간 AI 분석 생성 및 승인 권한은 Vendor Manager / Dept Lead / Group Admin에게 있습니다.`
+              : `Vai trò hiện tại (${currentUser.role}) chỉ xem các khuyến nghị trong phạm vi ${activeScope}. Chức năng chạy phân tích AI trực tiếp & phê duyệt thuộc Quản lý Vendor / Trưởng bộ phận / Group Admin.`}
+          </div>
+        )}
 
         {errorMsg && (
           <div className="bg-[#FEE2E2] border border-[#FECACA] text-[#B91C1C] px-3 py-2 text-xs">
@@ -345,7 +422,61 @@ export const AiAdvisorPage: React.FC = () => {
         </div>
       )}
 
+      {subTab === 'governance' && (
+        <div className="bg-white border border-[#D4CCB8] p-4 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+            <h3 className="font-serif-editorial text-base font-bold text-[#0B192C]">
+              {isKo
+                ? 'Human-in-the-Loop (HITL) AI 실행 거버넌스 정책'
+                : 'Quy trình Kiểm soát & Phê duyệt Con người (Human-in-the-Loop)'}
+            </h3>
+            <span className="font-mono-data text-[11px] font-bold text-[#15803D]">
+              {approvedCount}/{filteredInsights.length} {isKo ? '승인율' : 'đã phê duyệt'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="bg-[#FAF7F0] border border-[#D4CCB8] p-3">
+              <div className="font-bold text-[#0B192C] mb-1">
+                {isKo ? '1단계: 사실 vs 예측 분리' : 'Bước 1: Tách bạch Sự thật & Dự báo'}
+              </div>
+              <p className="text-[#475569]">
+                {isKo
+                  ? 'AI는 검증된 수치(Verified Facts)와 예측 가설을 분리 제시하며 임의 실행을 금지합니다.'
+                  : 'Mọi phân tích đều tách riêng Dữ liệu xác thực với Giả thuyết AI, không tự động thay đổi dữ liệu.'}
+              </p>
+            </div>
+            <div className="bg-[#FAF7F0] border border-[#D4CCB8] p-3">
+              <div className="font-bold text-[#B45309] mb-1">
+                {isKo ? '2단계: 권한자 검토 대기' : 'Bước 2: Chờ Thẩm định (Gatekeeper)'}
+              </div>
+              <p className="text-[#475569]">
+                {isKo
+                  ? `현재 ${pendingCount}건의 권고안이 Group Admin / 부서장의 승인을 기다리고 있습니다.`
+                  : `Hiện có ${pendingCount} khuyến nghị đang chờ Group Admin hoặc Trưởng bộ phận phê duyệt.`}
+              </p>
+            </div>
+            <div className="bg-[#FAF7F0] border border-[#D4CCB8] p-3">
+              <div className="font-bold text-[#15803D] mb-1">
+                {isKo ? '3단계: 실행 및 감사 이력' : 'Bước 3: Thực thi & Lưu Audit Log'}
+              </div>
+              <p className="text-[#475569]">
+                {isKo
+                  ? '승인 후 실행 시 설비 이관·PM·CAPA·Control Tower 및 1면 뉴스룸에 자동 반영됩니다.'
+                  : 'Khi bấm Phê duyệt & Thực thi, hệ thống mới cập nhật EQM/CAPA/Control Tower và lưu tên người duyệt.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="space-y-4">
+        {filteredInsights.length === 0 && (
+          <div className="bg-white border border-[#D4CCB8] p-8 text-center text-xs text-[#64748B] italic">
+            {isKo
+              ? `${activeScope} 범위에서 생성된 AI 권고안이 아직 없습니다.`
+              : `Chưa có khuyến nghị AI nào trong phạm vi ${activeScope}.`}
+          </div>
+        )}
         {filteredInsights.map((ins) => (
           <article key={ins.id} className="bg-white border border-[#D4CCB8] p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2.5">

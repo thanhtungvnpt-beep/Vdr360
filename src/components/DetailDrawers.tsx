@@ -49,6 +49,7 @@ import {
   trArticleCategory,
   trIssue,
   trIssueStatus,
+  trKaizen,
   trNotification,
 } from '../i18n/translations';
 import { PageId, VendorId } from '../types/platform';
@@ -66,6 +67,7 @@ export const ArticleModal: React.FC = () => {
     updateArticle,
     deleteArticle,
     currentUser,
+    isVendorLocked,
     language,
   } = usePlatform();
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
@@ -73,20 +75,28 @@ export const ArticleModal: React.FC = () => {
 
   if (!activeArticle) return null;
   const isKo = language === 'ko';
-  const liveArticle = articles.find((a) => a.id === activeArticle.id) || activeArticle;
+  const scopedArticles = isVendorLocked
+    ? articles.filter((a) => a.vendorId === currentUser.vendorScope)
+    : articles;
+  const liveArticle = scopedArticles.find((a) => a.id === activeArticle.id) || activeArticle;
   const art = trArticle(liveArticle, language);
   const artVi = trArticle(liveArticle, 'vi');
   const artKo = trArticle(liveArticle, 'ko');
-  const currentIdx = articles.findIndex((a) => a.id === liveArticle.id);
-  const prevArt = currentIdx > 0 ? articles[currentIdx - 1] : null;
-  const nextArt = currentIdx >= 0 && currentIdx < articles.length - 1 ? articles[currentIdx + 1] : null;
+  const currentIdx = scopedArticles.findIndex((a) => a.id === liveArticle.id);
+  const prevArt = currentIdx > 0 ? scopedArticles[currentIdx - 1] : null;
+  const nextArt =
+    currentIdx >= 0 && currentIdx < scopedArticles.length - 1
+      ? scopedArticles[currentIdx + 1]
+      : null;
   const linkedVendor = vendors.find((v) => v.id === art.vendorId);
   const vendorOpenIssues = issues
     .filter((i) => i.vendorId === art.vendorId && i.status !== 'Đã giải quyết')
     .slice(0, 3)
     .map((i) => trIssue(i, language));
   const isBookmarked = bookmarkedIds.includes(art.id);
-  const isAdmin = currentUser.role === 'Central Group Admin';
+  const isAdmin =
+    currentUser.role === 'Central Group Admin' ||
+    (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
   const status = liveArticle.publishStatus ?? 'Published';
 
   const openDepartment = () => {
@@ -442,7 +452,7 @@ export const ArticleModal: React.FC = () => {
             {isKo ? '이전 기사' : 'Tin trước'}
           </button>
           <span className="font-mono-data text-[11px] text-[#64748B]">
-            {currentIdx + 1} / {articles.length}
+            {currentIdx + 1} / {Math.max(1, scopedArticles.length)}
           </span>
           <button
             type="button"
@@ -473,15 +483,24 @@ export const VendorDossierDrawer: React.FC = () => {
     newModels,
     setActivePage,
     setSelectedVendorFilter,
+    currentUser,
+    isVendorLocked,
     language,
   } = usePlatform();
 
   const [tab, setTab] = useState<'overview' | 'lines' | 'eqm-qa' | 'issues'>('overview');
 
   if (!inspectVendorId) return null;
-  const vendor = vendors.find((v) => v.id === inspectVendorId);
+  const allowedInspectId =
+    isVendorLocked && inspectVendorId !== currentUser.vendorScope
+      ? currentUser.vendorScope
+      : inspectVendorId;
+  const vendor = vendors.find((v) => v.id === allowedInspectId);
   if (!vendor) return null;
   const isKo = language === 'ko';
+  const selectableVendors = isVendorLocked
+    ? vendors.filter((v) => v.id === currentUser.vendorScope)
+    : vendors;
 
   const vendorIssues = issues
     .filter((i) => i.vendorId === vendor.id && i.status !== 'Đã giải quyết')
@@ -508,7 +527,7 @@ export const VendorDossierDrawer: React.FC = () => {
   const deptScores = [
     { dept: isKo ? '생산' : 'SX', score: vendor.oee },
     { dept: isKo ? '설비' : 'TB', score: Math.round((vendor.runningEquipment / vendor.totalEquipment) * 100) },
-    { dept: isKo ? '품질' : 'CL', score: Math.max(50, Math.round(100 - vendor.defectRate * 14)) },
+    { dept: isKo ? '품질' : 'CL', score: Math.max(45, Math.min(99, Math.round(100 - vendor.defectRate * 12))) },
     { dept: isKo ? '인력' : 'NL', score: Math.round((vendor.manpowerActual / vendor.manpowerPlanned) * 100) },
     { dept: isKo ? '자재' : 'VT', score: vendor.materialReadiness },
     { dept: isKo ? '신모델' : 'NM', score: vendor.newModelProgress },
@@ -541,11 +560,12 @@ export const VendorDossierDrawer: React.FC = () => {
             {/* Quick switch between all 7 vendors inside Dossier */}
             <select
               aria-label="Switch Vendor"
+              disabled={isVendorLocked}
               value={vendor.id}
               onChange={(e) => setInspectVendorId(e.target.value as typeof vendor.id)}
-              className="bg-[#1E293B] border border-[#334155] text-white text-xs font-semibold px-2 py-1 cursor-pointer"
+              className="bg-[#1E293B] border border-[#334155] text-white text-xs font-semibold px-2 py-1 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
             >
-              {vendors.map((v) => (
+              {selectableVendors.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.id}
                 </option>
@@ -948,7 +968,10 @@ export const GlobalSearchModal: React.FC<{ open: boolean; onClose: () => void }>
     equipment,
     ncrs,
     newModels,
+    kaizens,
     articles,
+    currentUser,
+    isVendorLocked,
     setActivePage,
     setSelectedVendorFilter,
     setActiveArticle,
@@ -956,105 +979,159 @@ export const GlobalSearchModal: React.FC<{ open: boolean; onClose: () => void }>
     language,
   } = usePlatform();
   const isKo = language === 'ko';
+  const lockedVendor =
+    isVendorLocked && currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : null;
+
+  const suggestionChips = useMemo(() => {
+    if (!lockedVendor) return ['KTECH', 'CNC ON3', 'NCR-408', 'DAAL', 'I-003'];
+    const firstEq = equipment.find((e) => e.vendorId === lockedVendor)?.machineCode;
+    const firstNcr = ncrs.find((n) => n.vendorId === lockedVendor)?.id;
+    const firstIssue = issues.find((i) => i.vendorId === lockedVendor)?.id;
+    const firstModel = newModels.find((m) => m.vendorId === lockedVendor)?.projectCode;
+    return [lockedVendor, firstEq, firstNcr, firstIssue, firstModel].filter(Boolean) as string[];
+  }, [lockedVendor, equipment, ncrs, issues, newModels]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const list: { type: string; title: string; subtitle: string; onSelect: () => void }[] = [];
 
-    vendors.forEach((v) => {
-      if (v.id.toLowerCase().includes(q) || v.name.toLowerCase().includes(q)) {
-        list.push({
-          type: 'Vendor',
-          title: `${v.id} — ${v.name}`,
-          subtitle: `Health ${v.healthScore}% · ${v.status}`,
-          onSelect: () => {
-            setInspectVendorId(v.id);
-            onClose();
-          },
-        });
-      }
-    });
+    vendors
+      .filter((v) => !lockedVendor || v.id === lockedVendor)
+      .forEach((v) => {
+        if (v.id.toLowerCase().includes(q) || v.name.toLowerCase().includes(q)) {
+          list.push({
+            type: 'Vendor',
+            title: `${v.id} — ${v.name}`,
+            subtitle: `Health ${v.healthScore}% · ${v.status}`,
+            onSelect: () => {
+              setInspectVendorId(v.id);
+              onClose();
+            },
+          });
+        }
+      });
 
-    issues.forEach((raw) => {
-      const i = trIssue(raw, language);
-      if (
-        i.id.toLowerCase().includes(q) ||
-        i.title.toLowerCase().includes(q) ||
-        i.vendorId.toLowerCase().includes(q)
-      ) {
-        list.push({
-          type: 'Issue',
-          title: `${i.id}: ${i.title}`,
-          subtitle: `${i.vendorId} · ${i.department}`,
-          onSelect: () => {
-            setSelectedVendorFilter(i.vendorId);
-            setActivePage('control-tower');
-            onClose();
-          },
-        });
-      }
-    });
+    issues
+      .filter((raw) => !lockedVendor || raw.vendorId === lockedVendor)
+      .forEach((raw) => {
+        const i = trIssue(raw, language);
+        if (
+          i.id.toLowerCase().includes(q) ||
+          i.title.toLowerCase().includes(q) ||
+          i.vendorId.toLowerCase().includes(q)
+        ) {
+          list.push({
+            type: 'Issue',
+            title: `${i.id}: ${i.title}`,
+            subtitle: `${i.vendorId} · ${i.department}`,
+            onSelect: () => {
+              if (!lockedVendor) setSelectedVendorFilter(i.vendorId);
+              setActivePage('control-tower');
+              onClose();
+            },
+          });
+        }
+      });
 
-    equipment.forEach((eq) => {
-      if (eq.machineCode.toLowerCase().includes(q) || eq.name.toLowerCase().includes(q)) {
-        list.push({
-          type: isKo ? '설비' : 'Equipment',
-          title: `${eq.machineCode} — ${eq.name}`,
-          subtitle: `${eq.vendorId} · ${eq.lineCode} · ${eq.status}`,
-          onSelect: () => {
-            setSelectedVendorFilter(eq.vendorId);
-            setActivePage('eqm');
-            onClose();
-          },
-        });
-      }
-    });
+    equipment
+      .filter((eq) => !lockedVendor || eq.vendorId === lockedVendor)
+      .forEach((eq) => {
+        if (eq.machineCode.toLowerCase().includes(q) || eq.name.toLowerCase().includes(q)) {
+          list.push({
+            type: isKo ? '설비' : 'Equipment',
+            title: `${eq.machineCode} — ${eq.name}`,
+            subtitle: `${eq.vendorId} · ${eq.lineCode} · ${eq.status}`,
+            onSelect: () => {
+              if (!lockedVendor) setSelectedVendorFilter(eq.vendorId);
+              setActivePage('eqm');
+              onClose();
+            },
+          });
+        }
+      });
 
-    ncrs.forEach((n) => {
-      if (n.id.toLowerCase().includes(q) || n.defectType.toLowerCase().includes(q)) {
-        list.push({
-          type: 'NCR',
-          title: `${n.id}: ${n.defectType}`,
-          subtitle: `${n.vendorId} · ${n.status}`,
-          onSelect: () => {
-            setSelectedVendorFilter(n.vendorId);
-            setActivePage('quality');
-            onClose();
-          },
-        });
-      }
-    });
+    ncrs
+      .filter((n) => !lockedVendor || n.vendorId === lockedVendor)
+      .forEach((n) => {
+        if (n.id.toLowerCase().includes(q) || n.defectType.toLowerCase().includes(q)) {
+          list.push({
+            type: 'NCR',
+            title: `${n.id}: ${n.defectType}`,
+            subtitle: `${n.vendorId} · ${n.status}`,
+            onSelect: () => {
+              if (!lockedVendor) setSelectedVendorFilter(n.vendorId);
+              setActivePage('quality');
+              onClose();
+            },
+          });
+        }
+      });
 
-    newModels.forEach((nm) => {
-      if (nm.projectCode.toLowerCase().includes(q) || nm.projectName.toLowerCase().includes(q)) {
-        list.push({
-          type: isKo ? '신모델' : 'New Model',
-          title: `${nm.projectCode} — ${nm.projectName}`,
-          subtitle: `${nm.vendorId} · ${nm.overallStatus}`,
-          onSelect: () => {
-            setSelectedVendorFilter(nm.vendorId);
-            setActivePage('new-model');
-            onClose();
-          },
-        });
-      }
-    });
+    newModels
+      .filter((nm) => !lockedVendor || nm.vendorId === lockedVendor)
+      .forEach((nm) => {
+        if (nm.projectCode.toLowerCase().includes(q) || nm.projectName.toLowerCase().includes(q)) {
+          list.push({
+            type: isKo ? '신모델' : 'New Model',
+            title: `${nm.projectCode} — ${nm.projectName}`,
+            subtitle: `${nm.vendorId} · ${nm.overallStatus}`,
+            onSelect: () => {
+              if (!lockedVendor) setSelectedVendorFilter(nm.vendorId);
+              setActivePage('new-model');
+              onClose();
+            },
+          });
+        }
+      });
 
-    articles.forEach((raw) => {
-      const a = trArticle(raw, language);
-      if (a.headline.toLowerCase().includes(q) || a.summary.toLowerCase().includes(q)) {
-        list.push({
-          type: isKo ? '뉴스' : 'Bản tin',
-          title: a.headline,
-          subtitle: `${a.vendorId} · ${a.date}`,
-          onSelect: () => {
-            setActiveArticle(raw);
-            onClose();
-          },
-        });
-      }
-    });
+    kaizens
+      .filter((k) => !lockedVendor || k.vendorId === lockedVendor || k.isBestPractice)
+      .forEach((raw) => {
+        const k = trKaizen(raw, language);
+        if (
+          k.id.toLowerCase().includes(q) ||
+          k.title.toLowerCase().includes(q) ||
+          k.lineCode.toLowerCase().includes(q) ||
+          k.metricName.toLowerCase().includes(q)
+        ) {
+          list.push({
+            type: raw.isBestPractice ? 'Best Practice' : 'Kaizen',
+            title: `${raw.id}: ${k.title}`,
+            subtitle: `${raw.vendorId} · ${raw.lineCode} · ${raw.scores.totalScore}/100`,
+            onSelect: () => {
+              if (!lockedVendor) setSelectedVendorFilter(raw.vendorId);
+              setActivePage('kaizen');
+              onClose();
+            },
+          });
+        }
+      });
+
+    articles
+      .filter((raw) => {
+        if (lockedVendor && raw.vendorId !== lockedVendor) return false;
+        const pubStatus = raw.publishStatus ?? 'Published';
+        return (
+          pubStatus === 'Published' ||
+          currentUser.canApproveAI ||
+          raw.author.includes(currentUser.name)
+        );
+      })
+      .forEach((raw) => {
+        const a = trArticle(raw, language);
+        if (a.headline.toLowerCase().includes(q) || a.summary.toLowerCase().includes(q)) {
+          list.push({
+            type: isKo ? '뉴스' : 'Bản tin',
+            title: a.headline,
+            subtitle: `${a.vendorId} · ${a.date}`,
+            onSelect: () => {
+              setActiveArticle(raw);
+              onClose();
+            },
+          });
+        }
+      });
 
     return list.slice(0, 12);
   }, [
@@ -1064,7 +1141,11 @@ export const GlobalSearchModal: React.FC<{ open: boolean; onClose: () => void }>
     equipment,
     ncrs,
     newModels,
+    kaizens,
     articles,
+    lockedVendor,
+    currentUser.canApproveAI,
+    currentUser.name,
     language,
     isKo,
     onClose,
@@ -1093,9 +1174,13 @@ export const GlobalSearchModal: React.FC<{ open: boolean; onClose: () => void }>
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
-              isKo
-                ? '벤더, 설비 코드(CNC-KTC-014), NCR, 이슈(I-003), 신모델 검색...'
-                : 'Tìm kiếm Vendor, mã máy (CNC-KTC-014), NCR, Issue (I-003), Model mới...'
+              lockedVendor
+                ? isKo
+                  ? `[${lockedVendor} 격리] 설비, NCR, 이슈, 신모델 검색...`
+                  : `[Phạm vi ${lockedVendor}] Tìm kiếm thiết bị, NCR, Issue, Model mới...`
+                : isKo
+                  ? '벤더, 설비 코드(CNC-KTC-014), NCR, 이슈(I-003), 신모델 검색...'
+                  : 'Tìm kiếm Vendor, mã máy (CNC-KTC-014), NCR, Issue (I-003), Model mới...'
             }
             className="flex-1 text-sm bg-transparent focus:outline-none text-[#14181F]"
           />
@@ -1107,7 +1192,7 @@ export const GlobalSearchModal: React.FC<{ open: boolean; onClose: () => void }>
           {!query.trim() ? (
             <div className="p-5 text-xs text-[#64748B] flex flex-wrap items-center gap-2">
               <span>{isKo ? '추천 검색어:' : 'Gợi ý tìm kiếm:'}</span>
-              {['KTECH', 'CNC ON3', 'NCR-408', 'DAAL', 'I-003'].map((chip) => (
+              {suggestionChips.map((chip) => (
                 <button
                   key={chip}
                   type="button"
@@ -1155,10 +1240,17 @@ export const NotificationsDrawer: React.FC<{ open: boolean; onClose: () => void 
     markAllNotificationsRead,
     setActivePage,
     setSelectedVendorFilter,
+    currentUser,
+    isVendorLocked,
     language,
   } = usePlatform();
   if (!open) return null;
   const isKo = language === 'ko';
+  const lockedVendor =
+    isVendorLocked && currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : null;
+  const scopedNotifications = lockedVendor
+    ? notifications.filter((n) => n.vendorId === lockedVendor)
+    : notifications;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex justify-end" onClick={onClose}>
@@ -1171,6 +1263,7 @@ export const NotificationsDrawer: React.FC<{ open: boolean; onClose: () => void 
             <Bell className="w-4 h-4" />
             <span className="text-sm font-bold uppercase tracking-wider">
               {isKo ? '운영 알림 센터' : 'Thông báo điều hành'}
+              {lockedVendor ? ` (${lockedVendor})` : ''}
             </span>
           </div>
           <div className="flex items-center gap-3">
@@ -1187,35 +1280,45 @@ export const NotificationsDrawer: React.FC<{ open: boolean; onClose: () => void 
           </div>
         </div>
         <div className="flex-1 overflow-y-auto divide-y divide-[#D4CCB8]">
-          {notifications.map((raw) => {
-            const n = trNotification(raw, language);
-            return (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => {
-                  markNotificationRead(n.id);
-                  setSelectedVendorFilter(n.vendorId);
-                  setActivePage(n.targetPage);
-                  onClose();
-                }}
-                className={`w-full text-left p-4 hover:bg-[#EFE9DA] transition-colors cursor-pointer ${
-                  n.read ? 'opacity-75' : 'bg-white'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-[11px] font-bold uppercase text-[#0B192C]">
-                    {n.vendorId} · {DEPT_LABELS_I18N[language][n.department]}
-                  </span>
-                  <SeverityStamp severity={n.severity} />
-                </div>
-                <div className="text-sm font-semibold text-[#14181F]">{n.title}</div>
-                <div className="text-[11px] text-[#64748B] mt-1">
-                  {n.timestamp} · {n.read ? (isKo ? '읽음' : 'Đã đọc') : isKo ? '안 읽음' : 'Chưa đọc'}
-                </div>
-              </button>
-            );
-          })}
+          {scopedNotifications.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#64748B]">
+              {isKo
+                ? `${lockedVendor || '현재'} 범위에 새 알림이 없습니다.`
+                : `Chưa có thông báo điều hành mới trong phạm vi ${lockedVendor || 'hệ thống'}.`}
+            </div>
+          ) : (
+            scopedNotifications.map((raw) => {
+              const n = trNotification(raw, language);
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => {
+                    markNotificationRead(n.id);
+                    if (!lockedVendor) {
+                      setSelectedVendorFilter(n.vendorId);
+                    }
+                    setActivePage(n.targetPage);
+                    onClose();
+                  }}
+                  className={`w-full text-left p-4 hover:bg-[#EFE9DA] transition-colors cursor-pointer ${
+                    n.read ? 'opacity-75' : 'bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="text-[11px] font-bold uppercase text-[#0B192C]">
+                      {n.vendorId} · {DEPT_LABELS_I18N[language][n.department]}
+                    </span>
+                    <SeverityStamp severity={n.severity} />
+                  </div>
+                  <div className="text-sm font-semibold text-[#14181F]">{n.title}</div>
+                  <div className="text-[11px] text-[#64748B] mt-1">
+                    {n.timestamp} · {n.read ? (isKo ? '읽음' : 'Đã đọc') : isKo ? '안 읽음' : 'Chưa đọc'}
+                  </div>
+                </button>
+              );
+            })
+          )}
         </div>
       </div>
     </div>
@@ -1360,9 +1463,22 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
     }
   };
 
+  const canExportAudit = !currentUser.role.startsWith('Line/QA Clerk');
+  const scopedAuditLogs =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? auditLogs.filter(
+          (l) =>
+            l.target.includes(currentUser.vendorScope) ||
+            l.action.includes(currentUser.vendorScope) ||
+            l.role.includes(currentUser.vendorScope) ||
+            l.user === currentUser.name
+        )
+      : auditLogs;
+
   const exportAuditLogsCsv = () => {
+    if (!canExportAudit) return;
     const header = ['Timestamp', 'User', 'Role', 'Action', 'Target'].join(',');
-    const lines = auditLogs.map((l) =>
+    const lines = scopedAuditLogs.map((l) =>
       [
         `"${l.timestamp.replace(/"/g, '""')}"`,
         `"${l.user.replace(/"/g, '""')}"`,
@@ -1376,7 +1492,7 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'VENDOR_360_AUDIT_LOGS.csv';
+    a.download = `VENDOR_360_AUDIT_LOGS_${currentUser.vendorScope}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1894,28 +2010,37 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-bold uppercase tracking-wider text-[#475569]">
                 {isKo ? '감사 로그 (최근 작업 이력)' : 'Audit Logs (Nhật ký thao tác gần nhất)'}
+                {isVendorLocked && currentUser.vendorScope !== 'ALL' ? ` · ${currentUser.vendorScope}` : ''}
               </div>
-              <button
-                type="button"
-                onClick={exportAuditLogsCsv}
-                className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#0B192C] text-[#0B192C] text-[11px] font-bold hover:bg-[#F2EDE1] cursor-pointer"
-              >
-                <Download className="w-3 h-3" />
-                {isKo ? 'CSV 내보내기' : 'Xuất CSV Audit'}
-              </button>
+              {canExportAudit && (
+                <button
+                  type="button"
+                  onClick={exportAuditLogsCsv}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#0B192C] text-[#0B192C] text-[11px] font-bold hover:bg-[#F2EDE1] cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  {isKo ? 'CSV 내보내기' : 'Xuất CSV Audit'}
+                </button>
+              )}
             </div>
             <div className="bg-white border border-[#D4CCB8] divide-y divide-[#E5DEC9] max-h-48 overflow-y-auto">
-              {auditLogs.map((log) => (
-                <div key={log.id} className="px-3 py-2 text-xs flex items-center justify-between gap-3">
-                  <div>
-                    <span className="font-semibold text-[#14181F]">{log.action}</span>
-                    <span className="text-[#64748B] ml-2">({log.target})</span>
-                  </div>
-                  <div className="text-right text-[11px] text-[#475569] font-mono-data shrink-0">
-                    {log.user} · {log.timestamp}
-                  </div>
+              {scopedAuditLogs.length === 0 ? (
+                <div className="px-3 py-4 text-center text-xs text-[#64748B]">
+                  {isKo ? '현재 범위 내 감사 로그가 없습니다.' : 'Chưa có nhật ký thao tác trong phạm vi tài khoản.'}
                 </div>
-              ))}
+              ) : (
+                scopedAuditLogs.map((log) => (
+                  <div key={log.id} className="px-3 py-2 text-xs flex items-center justify-between gap-3">
+                    <div>
+                      <span className="font-semibold text-[#14181F]">{log.action}</span>
+                      <span className="text-[#64748B] ml-2">({log.target})</span>
+                    </div>
+                    <div className="text-right text-[11px] text-[#475569] font-mono-data shrink-0">
+                      {log.user} · {log.timestamp}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -1930,6 +2055,8 @@ export const SettingsModal: React.FC<{
   onOpenCsvImport?: () => void;
 }> = ({ open, onClose, onOpenCsvImport }) => {
   const {
+    currentUser,
+    isVendorLocked,
     resetDemoData,
     language,
     setLanguage,
@@ -1970,6 +2097,14 @@ export const SettingsModal: React.FC<{
 
   if (!open) return null;
   const isKo = language === 'ko';
+  const canAdminSystem = currentUser.role === 'Central Group Admin';
+  const canConfigureGroupChannels =
+    canAdminSystem || (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
+  const canDispatchOutbound = currentUser.canCreate && currentUser.canEdit;
+  const scopedDispatchLogs =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? dispatchLogs.filter((d) => d.targetVendor === currentUser.vendorScope)
+      : dispatchLogs;
 
   const handlePull = async () => {
     const ok = await syncFromServer();
@@ -2000,18 +2135,22 @@ export const SettingsModal: React.FC<{
   };
 
   const handleTestDispatch = async () => {
+    if (!canDispatchOutbound) return;
     setDispatchBusy(true);
     const channel = alertChannels.webhookUrl.trim() ? 'Webhook' : 'Email Digest';
+    const targetVendor =
+      currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : 'ALL';
     await dispatchOutboundAlert(
       channel,
       `VENDOR DAILY Executive Digest (${alertChannels.dailyDigestTime})`,
-      'ALL',
-      'Snapshot synchronized across 7 Vendors (VOMS/ETMS/GMES).'
+      targetVendor,
+      `Snapshot synchronized (${targetVendor}).`
     );
     setDispatchBusy(false);
   };
 
   const handleRunCronNow = async () => {
+    if (!canConfigureGroupChannels) return;
     setCronBusy(true);
     const detail = await runCronDigestNow();
     setCronBusy(false);
@@ -2022,12 +2161,13 @@ export const SettingsModal: React.FC<{
           : `Đã chạy ngay bản tin Cron Digest: ${detail}`
         : isKo
           ? '크론 실행 권한이 없거나 실패했습니다.'
-          : 'Không thể chạy Cron Digest lúc này.'
+          : 'Không thể chạy Cron Digest lúc này (yêu cầu quyền Group).'
     );
     setTimeout(() => setSyncNotice(null), 4000);
   };
 
   const handleSaveCron = async () => {
+    if (!canAdminSystem) return;
     setCronBusy(true);
     const ok = await updateCronSchedule(cronEnabled, cronTime);
     setCronBusy(false);
@@ -2038,7 +2178,7 @@ export const SettingsModal: React.FC<{
           : `Đã lưu lịch tự động (${cronTime} giờ VN) trên Server.`
         : isKo
           ? '스케줄 저장 실패.'
-          : 'Lưu lịch tự động thất bại.'
+          : 'Lưu lịch tự động thất bại (yêu cầu Central Group Admin).'
     );
     setTimeout(() => setSyncNotice(null), 3000);
   };
@@ -2128,13 +2268,14 @@ export const SettingsModal: React.FC<{
               </button>
               <button
                 type="button"
+                disabled={!currentUser.canEdit}
                 onClick={handlePush}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B192C] bg-white text-[#0B192C] font-semibold hover:bg-[#F2EDE1] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B192C] bg-white text-[#0B192C] font-semibold hover:bg-[#F2EDE1] disabled:opacity-40 cursor-pointer"
               >
                 <Cloud className="w-3.5 h-3.5" />
                 {isKo ? '서버에 저장 & SSE 전파' : 'Đẩy lên Server & Phát SSE'}
               </button>
-              {onOpenCsvImport && (
+              {onOpenCsvImport && currentUser.canEdit && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2164,15 +2305,22 @@ export const SettingsModal: React.FC<{
                   {isKo ? '07:30 서버 자동 브리핑 크론 & 커넥터 상태' : 'Lập lịch Server Cron 07:30 & Trạng thái Kết nối Thật'}
                 </span>
               </div>
-              <button
-                type="button"
-                disabled={cronBusy}
-                onClick={handleRunCronNow}
-                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white font-bold hover:bg-[#991B1B] cursor-pointer"
-              >
-                <Send className="w-3 h-3" />
-                {isKo ? '지금 Cron Digest 실행' : 'Chạy Cron Digest ngay'}
-              </button>
+              {canConfigureGroupChannels ? (
+                <button
+                  type="button"
+                  disabled={cronBusy}
+                  onClick={handleRunCronNow}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white font-bold hover:bg-[#991B1B] cursor-pointer"
+                >
+                  <Send className="w-3 h-3" />
+                  {isKo ? '지금 Cron Digest 실행' : 'Chạy Cron Digest ngay'}
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                  <Lock className="w-3 h-3" />
+                  {isKo ? '그룹 관리자 전용' : 'Chỉ Group Admin / Lead'}
+                </span>
+              )}
             </div>
 
             {integrationStatus && (
@@ -2202,26 +2350,30 @@ export const SettingsModal: React.FC<{
               <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
                 <input
                   type="checkbox"
+                  disabled={!canAdminSystem}
                   checked={cronEnabled}
                   onChange={(e) => setCronEnabled(e.target.checked)}
-                  className="accent-[#0B192C]"
+                  className="accent-[#0B192C] disabled:opacity-50"
                 />
                 <span>{isKo ? '매일 자동 브리핑 (Asia/Ho_Chi_Minh)' : 'Bật Cron tự động mỗi sáng (Giờ VN)'}</span>
               </label>
               <input
                 type="time"
+                disabled={!canAdminSystem}
                 value={cronTime}
                 onChange={(e) => setCronTime(e.target.value)}
-                className="border border-[#D4CCB8] bg-white px-2 py-1 font-mono-data"
+                className="border border-[#D4CCB8] bg-white px-2 py-1 font-mono-data disabled:opacity-50"
               />
-              <button
-                type="button"
-                disabled={cronBusy}
-                onClick={handleSaveCron}
-                className="px-3 py-1 bg-[#0B192C] text-white font-semibold hover:bg-[#1E3A5F] cursor-pointer"
-              >
-                {isKo ? 'Cron 일정 저장' : 'Lưu lịch Cron'}
-              </button>
+              {canAdminSystem && (
+                <button
+                  type="button"
+                  disabled={cronBusy}
+                  onClick={handleSaveCron}
+                  className="px-3 py-1 bg-[#0B192C] text-white font-semibold hover:bg-[#1E3A5F] cursor-pointer"
+                >
+                  {isKo ? 'Cron 일정 저장' : 'Lưu lịch Cron'}
+                </button>
+              )}
               {integrationStatus?.cron.lastRunAt && (
                 <span className="text-[10px] font-mono-data text-[#64748B]">
                   Last: {integrationStatus.cron.lastRunAt.slice(0, 16).replace('T', ' ')}
@@ -2236,108 +2388,131 @@ export const SettingsModal: React.FC<{
               <span className="font-bold uppercase tracking-wider text-[#0B192C]">
                 {isKo ? '외부 알림 채널 & 일일 경영 다이제스트' : 'Kênh Cảnh báo Ra ngoài & Bản tin Sáng (Daily Digest)'}
               </span>
-              <button
-                type="button"
-                disabled={dispatchBusy}
-                onClick={handleTestDispatch}
-                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white font-bold hover:bg-[#991B1B] cursor-pointer"
-              >
-                <Send className="w-3 h-3" />
-                {dispatchBusy
-                  ? isKo
-                    ? '발송 중...'
-                    : 'Đang gửi...'
-                  : isKo
-                    ? '테스트 알림 발송'
-                    : 'Gửi thử Digest / Webhook'}
-              </button>
+              {canDispatchOutbound && (
+                <button
+                  type="button"
+                  disabled={dispatchBusy}
+                  onClick={handleTestDispatch}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white font-bold hover:bg-[#991B1B] cursor-pointer"
+                >
+                  <Send className="w-3 h-3" />
+                  {dispatchBusy
+                    ? isKo
+                      ? '발송 중...'
+                      : 'Đang gửi...'
+                    : isKo
+                      ? '테스트 알림 발송'
+                      : 'Gửi thử Digest / Webhook'}
+                </button>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-bold mb-1 text-[#334155]">
-                  {isKo ? '이메일 수신자 (Email Digest)' : 'Danh sách Email nhận Digest sáng'}
-                </label>
-                <input
-                  type="text"
-                  value={alertChannels.emailRecipients}
-                  onChange={(e) => updateAlertChannels({ emailRecipients: e.target.value })}
-                  className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-mono-data"
-                />
+            {canConfigureGroupChannels ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold mb-1 text-[#334155]">
+                      {isKo ? '이메일 수신자 (Email Digest)' : 'Danh sách Email nhận Digest sáng'}
+                    </label>
+                    <input
+                      type="text"
+                      value={alertChannels.emailRecipients}
+                      onChange={(e) => updateAlertChannels({ emailRecipients: e.target.value })}
+                      className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-mono-data"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold mb-1 text-[#334155]">
+                      {isKo ? '일일 다이제스트 발송 시각' : 'Giờ phát hành Digest hằng ngày'}
+                    </label>
+                    <input
+                      type="text"
+                      value={alertChannels.dailyDigestTime}
+                      onChange={(e) => updateAlertChannels({ dailyDigestTime: e.target.value })}
+                      className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-mono-data"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold mb-1 text-[#334155]">
+                    Webhook URL (Slack / Teams / Lark / Custom HTTPS)
+                  </label>
+                  <input
+                    type="url"
+                    value={alertChannels.webhookUrl}
+                    onChange={(e) => updateAlertChannels({ webhookUrl: e.target.value })}
+                    placeholder="https://hooks.slack.com/services/..."
+                    className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-mono-data"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 pt-1">
+                  <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={alertChannels.zaloOaEnabled}
+                      onChange={(e) => updateAlertChannels({ zaloOaEnabled: e.target.checked })}
+                      className="accent-[#0B192C]"
+                    />
+                    <span>Zalo OA (VN Factory Leads)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={alertChannels.kakaoWorkEnabled}
+                      onChange={(e) => updateAlertChannels({ kakaoWorkEnabled: e.target.checked })}
+                      className="accent-[#0B192C]"
+                    />
+                    <span>KakaoWork (Korea HQ Ops)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={alertChannels.autoDispatchCritical}
+                      onChange={(e) => updateAlertChannels({ autoDispatchCritical: e.target.checked })}
+                      className="accent-[#B91C1C]"
+                    />
+                    <span>{isKo ? '긴급 이슈 발생 시 자동 발송' : 'Tự động gửi khi có sự cố Cao'}</span>
+                  </label>
+                </div>
+              </>
+            ) : (
+              <div className="bg-[#FAF7F0] border border-[#E5DEC9] px-3 py-2 text-[#475569] flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 shrink-0 text-[#B45309]" />
+                <span>
+                  {isKo
+                    ? '외부 채널(Email/Webhook/Zalo) 설정 변경은 Central Group Admin 및 Group Lead만 가능합니다.'
+                    : 'Cấu hình kênh gửi cảnh báo toàn Tập đoàn (Email/Webhook/Zalo/KakaoWork) chỉ dành cho Group Admin / Trưởng bộ phận Group.'}
+                </span>
               </div>
-              <div>
-                <label className="block font-bold mb-1 text-[#334155]">
-                  {isKo ? '일일 다이제스트 발송 시각' : 'Giờ phát hành Digest hằng ngày'}
-                </label>
-                <input
-                  type="text"
-                  value={alertChannels.dailyDigestTime}
-                  onChange={(e) => updateAlertChannels({ dailyDigestTime: e.target.value })}
-                  className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-mono-data"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-bold mb-1 text-[#334155]">
-                Webhook URL (Slack / Teams / Lark / Custom HTTPS)
-              </label>
-              <input
-                type="url"
-                value={alertChannels.webhookUrl}
-                onChange={(e) => updateAlertChannels({ webhookUrl: e.target.value })}
-                placeholder="https://hooks.slack.com/services/..."
-                className="w-full border border-[#D4CCB8] bg-[#FAF7F0] px-2.5 py-1.5 font-mono-data"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-4 pt-1">
-              <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={alertChannels.zaloOaEnabled}
-                  onChange={(e) => updateAlertChannels({ zaloOaEnabled: e.target.checked })}
-                  className="accent-[#0B192C]"
-                />
-                <span>Zalo OA (VN Factory Leads)</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={alertChannels.kakaoWorkEnabled}
-                  onChange={(e) => updateAlertChannels({ kakaoWorkEnabled: e.target.checked })}
-                  className="accent-[#0B192C]"
-                />
-                <span>KakaoWork (Korea HQ Ops)</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 font-semibold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={alertChannels.autoDispatchCritical}
-                  onChange={(e) => updateAlertChannels({ autoDispatchCritical: e.target.checked })}
-                  className="accent-[#B91C1C]"
-                />
-                <span>{isKo ? '긴급 이슈 발생 시 자동 발송' : 'Tự động gửi khi có sự cố Cao'}</span>
-              </label>
-            </div>
+            )}
 
             {/* Dispatch History */}
             <div className="border-t border-[#E5DEC9] pt-2.5">
               <div className="text-[10px] font-bold uppercase text-[#64748B] mb-1.5">
-                {isKo ? `최근 발송 이력 (${dispatchLogs.length})` : `Nhật ký gửi cảnh báo gần nhất (${dispatchLogs.length})`}
+                {isKo
+                  ? `최근 발송 이력 (${scopedDispatchLogs.length})`
+                  : `Nhật ký gửi cảnh báo gần nhất (${scopedDispatchLogs.length})`}
               </div>
               <div className="max-h-28 overflow-y-auto divide-y divide-[#E5DEC9] border border-[#E5DEC9]">
-                {dispatchLogs.slice(0, 6).map((log) => (
-                  <div key={log.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
-                    <div className="truncate">
-                      <span className="font-bold text-[#0B192C]">[{log.channel}]</span>{' '}
-                      <span className="text-[#14181F]">{log.title}</span>
-                    </div>
-                    <div className="shrink-0 font-mono-data text-[#15803D] font-bold">
-                      {log.status} · {log.timestamp.slice(-5)}
-                    </div>
+                {scopedDispatchLogs.length === 0 ? (
+                  <div className="px-2.5 py-3 text-center text-[11px] text-[#64748B]">
+                    {isKo ? '발송 이력이 없습니다.' : 'Chưa có nhật ký gửi cảnh báo trong phạm vi.'}
                   </div>
-                ))}
+                ) : (
+                  scopedDispatchLogs.slice(0, 6).map((log) => (
+                    <div key={log.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                      <div className="truncate">
+                        <span className="font-bold text-[#0B192C]">[{log.channel}]</span>{' '}
+                        <span className="text-[#14181F]">{log.title}</span>
+                      </div>
+                      <div className="shrink-0 font-mono-data text-[#15803D] font-bold">
+                        {log.status} · {log.timestamp.slice(-5)}
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -2350,18 +2525,25 @@ export const SettingsModal: React.FC<{
           </div>
 
           <div className="flex items-center justify-between pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                resetDemoData();
-                setResetDone(true);
-                setTimeout(() => setResetDone(false), 2500);
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#B91C1C] text-white font-semibold hover:bg-[#991B1B] cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              {isKo ? '기본 DEMO 데이터 초기화' : 'Khôi phục dữ liệu DEMO mặc định'}
-            </button>
+            {canAdminSystem ? (
+              <button
+                type="button"
+                onClick={() => {
+                  resetDemoData();
+                  setResetDone(true);
+                  setTimeout(() => setResetDone(false), 2500);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#B91C1C] text-white font-semibold hover:bg-[#991B1B] cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                {isKo ? '기본 DEMO 데이터 초기화' : 'Khôi phục dữ liệu DEMO mặc định'}
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[#64748B]">
+                <Lock className="w-3.5 h-3.5" />
+                {isKo ? '데이터 초기화는 Group Admin 전용입니다.' : 'Khôi phục dữ liệu DEMO chỉ dành cho Central Group Admin.'}
+              </span>
+            )}
             {resetDone && (
               <span className="font-semibold text-[#15803D]">
                 {isKo ? '초기화 완료!' : 'Đã khôi phục!'}

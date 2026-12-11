@@ -23,6 +23,7 @@ import { ProductionPage } from './pages/ProductionPage';
 import { ManpowerPage } from './pages/ManpowerPage';
 import { MaterialPage } from './pages/MaterialPage';
 import { NewModelPage } from './pages/NewModelPage';
+import { KaizenPage } from './pages/KaizenPage';
 import { IssueCenterPage } from './pages/IssueCenterPage';
 import { AiAdvisorPage } from './pages/AiAdvisorPage';
 import { ReportsPage } from './pages/ReportsPage';
@@ -172,6 +173,8 @@ const WorkspaceShell: React.FC = () => {
         return <MaterialPage />;
       case 'new-model':
         return <NewModelPage />;
+      case 'kaizen':
+        return <KaizenPage />;
       case 'control-tower':
         return <IssueCenterPage />;
       case 'ai-advisor':

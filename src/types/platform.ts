@@ -18,6 +18,7 @@ export type PageId =
   | 'manpower'
   | 'material'
   | 'new-model'
+  | 'kaizen'
   | 'reports'
   | 'ai-advisor'
   | 'workflow';
@@ -409,3 +410,66 @@ export interface CustomerOrderShipment {
   status: 'On Track' | 'At Risk' | 'Delayed' | 'Shipped';
   otdPct: number;
 }
+
+export type KaizenCategory =
+  | 'Cycle Time'
+  | 'Quality / Yield'
+  | 'Jig & EQM'
+  | 'Material & Cost'
+  | 'Manpower / Ergonomics';
+
+export type KaizenStage =
+  | 'Idea'
+  | 'Pilot Test'
+  | 'Verified'
+  | 'Standardized'
+  | 'Best Practice';
+
+export interface KaizenReplication {
+  vendorId: VendorId;
+  targetLine: string;
+  status: 'Recommended' | 'In Rollout' | 'Adopted' | 'N/A';
+  assignedOwner: string;
+  completedDate?: string;
+  verifiedSavingsUsd?: number;
+}
+
+export interface KaizenProposal {
+  id: string;
+  vendorId: VendorId;
+  lineCode: string;
+  department: DepartmentId;
+  category: KaizenCategory;
+  title: string;
+  problemBefore: string;
+  solutionAfter: string;
+  metricName: string;
+  metricUnit: string;
+  beforeValue: number;
+  afterValue: number;
+  lowerIsBetter: boolean;
+  monthlySavingsUsd: number;
+  manhoursSavedMonth: number;
+  proposer: string;
+  owner: string;
+  submittedDate: string;
+  targetDate: string;
+  stage: KaizenStage;
+  scores: {
+    impact: number;
+    feasibility: number;
+    costEfficiency: number;
+    scalability: number;
+    totalScore: number;
+  };
+  isBestPractice: boolean;
+  approvedBy?: string;
+  approvedAt?: string;
+  replications: KaizenReplication[];
+  evidenceFiles?: EvidenceFile[];
+  koTitle?: string;
+  koProblemBefore?: string;
+  koSolutionAfter?: string;
+  koMetricName?: string;
+}
+

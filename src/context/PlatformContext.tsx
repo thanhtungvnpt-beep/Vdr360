@@ -8,6 +8,7 @@ import {
   INITIAL_EQUIPMENT,
   INITIAL_ISO,
   INITIAL_ISSUES,
+  INITIAL_KAIZENS,
   INITIAL_LINES,
   INITIAL_MAINTENANCE_EVENTS,
   INITIAL_MANPOWER_DEPTS,
@@ -35,6 +36,8 @@ import {
   EvidenceFile,
   IsoComplianceRecord,
   IssueRecord,
+  KaizenProposal,
+  KaizenReplication,
   Language,
   MaintenanceEvent,
   ManpowerDeptBreakdown,
@@ -137,6 +140,7 @@ interface PersistedState {
   dispatchLogs: OutboundDispatchLog[];
   shipments: CustomerOrderShipment[];
   shiftHandovers: ShiftHandoverRecord[];
+  kaizens: KaizenProposal[];
   currentUserId: string;
 }
 
@@ -164,6 +168,7 @@ function getDefaultPersistedState(): PersistedState {
     dispatchLogs: INITIAL_DISPATCH_LOGS,
     shipments: INITIAL_SHIPMENTS,
     shiftHandovers: INITIAL_SHIFT_HANDOVERS,
+    kaizens: INITIAL_KAIZENS,
     currentUserId: INITIAL_USERS[0].id,
   };
 }
@@ -182,6 +187,7 @@ function loadInitialState(): PersistedState {
           dispatchLogs: parsed.dispatchLogs || defaults.dispatchLogs,
           shipments: parsed.shipments || defaults.shipments,
           shiftHandovers: parsed.shiftHandovers || defaults.shiftHandovers,
+          kaizens: parsed.kaizens || defaults.kaizens,
         };
       }
     } catch {
@@ -268,7 +274,7 @@ interface PlatformContextValue extends PersistedState {
   ) => NewsArticle;
   updateArticle: (id: string, patch: Partial<NewsArticle>) => void;
   deleteArticle: (id: string) => boolean;
-  generateAiMorningBrief: () => NewsArticle;
+  generateAiMorningBrief: () => NewsArticle | null;
   // Multi-user Server Sync, SSE Realtime, Auth & Cron
   lastSyncedAt: string | null;
   syncStatus: 'idle' | 'syncing' | 'synced' | 'offline';
@@ -314,6 +320,29 @@ interface PlatformContextValue extends PersistedState {
   signOffShiftHandover: (id: string) => void;
   runSlaAutoEscalation: () => number;
   uploadEvidenceFile: (file: File) => Promise<EvidenceFile>;
+  // Kaizen / Continuous Improvement
+  addKaizen: (
+    proposal: Omit<
+      KaizenProposal,
+      'id' | 'submittedDate' | 'scores' | 'isBestPractice' | 'replications'
+    >
+  ) => void;
+  updateKaizen: (id: string, patch: Partial<KaizenProposal>) => void;
+  scoreAndCertifyKaizen: (
+    id: string,
+    scores: { impact: number; feasibility: number; costEfficiency: number; scalability: number },
+    promoteBestPractice: boolean
+  ) => void;
+  assignKaizenReplication: (
+    kaizenId: string,
+    replication: Omit<KaizenReplication, 'completedDate'>
+  ) => void;
+  updateKaizenReplication: (
+    kaizenId: string,
+    vendorId: VendorId,
+    patch: Partial<KaizenReplication>
+  ) => void;
+  deleteKaizen: (id: string) => boolean;
   resetDemoData: () => void;
 }
 
@@ -337,7 +366,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [dateRange, setDateRange] = useState<DateRangePreset>('today');
   const [briefingMode, setBriefingMode] = useState(false);
   const [activeArticle, setActiveArticle] = useState<NewsArticle | null>(null);
-  const [inspectVendorId, setInspectVendorId] = useState<VendorId | null>(null);
+  const [inspectVendorId, setInspectVendorIdRaw] = useState<VendorId | null>(null);
   const [isNewsComposerOpen, setIsNewsComposerOpen] = useState(false);
   const [newsComposerPreset, setNewsComposerPreset] = useState<Partial<NewsArticle> | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -388,6 +417,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSelectedVendorFilterRaw(v);
   };
 
+  const setInspectVendorId = (v: VendorId | null) => {
+    if (v && currentUser.vendorScope !== 'ALL' && v !== currentUser.vendorScope) {
+      setInspectVendorIdRaw(currentUser.vendorScope);
+      return;
+    }
+    setInspectVendorIdRaw(v);
+  };
+
   // Real-time Dynamic Vendor KPI & Health Score Rollup
   const computedVendors = useMemo(
     () =>
@@ -413,7 +450,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const openNewsComposer = (preset?: Partial<NewsArticle>) => {
-    setNewsComposerPreset(preset || null);
+    if (!currentUser.canCreate) return;
+    const scopedPreset =
+      currentUser.vendorScope !== 'ALL'
+        ? { ...preset, vendorId: currentUser.vendorScope }
+        : preset;
+    setNewsComposerPreset(scopedPreset || null);
     setIsNewsComposerOpen(true);
   };
 
@@ -911,6 +953,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
     if (targetUser && targetUser.vendorScope !== 'ALL') {
       setSelectedVendorFilterRaw(targetUser.vendorScope);
+      setInspectVendorIdRaw((prev) => (prev && prev !== targetUser.vendorScope ? null : prev));
+      setActiveArticle((prev) => (prev && prev.vendorId !== targetUser.vendorScope ? null : prev));
     } else {
       setSelectedVendorFilterRaw('ALL');
     }
@@ -926,16 +970,26 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const markAllNotificationsRead = () => {
     setState((prev) => ({
       ...prev,
-      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+      notifications: prev.notifications.map((n) =>
+        currentUser.vendorScope === 'ALL' || n.vendorId === currentUser.vendorScope
+          ? { ...n, read: true }
+          : n
+      ),
     }));
   };
 
   const addIssue: PlatformContextValue['addIssue'] = (issue) => {
+    if (!currentUser.canCreate || !currentUser.canEdit) return;
+    const effectiveVendor =
+      currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : issue.vendorId;
+    const canPublishDirect = currentUser.vendorScope === 'ALL' && currentUser.canCreate;
+
     setState((prev) => {
       const nextNum = prev.issues.length + 15;
       const slaHours = issue.severity === 'Cao' ? 4 : issue.severity === 'Trung bình' ? 12 : 24;
       const newIssue: IssueRecord = {
         ...issue,
+        vendorId: effectiveVendor,
         id: `I-0${nextNum}`,
         escalated: false,
         openedAtIso: new Date().toISOString(),
@@ -951,17 +1005,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               id: `art-auto-${Date.now()}`,
               category: 'RỦI RO',
               department: issue.department,
-              vendorId: issue.vendorId,
-              headline: `[Auto-Dispatch] ${issue.vendorId}: ${issue.title}`,
+              vendorId: effectiveVendor,
+              headline: `[Auto-Dispatch] ${effectiveVendor}: ${issue.title}`,
               summary: `${issue.description} — Phụ trách: ${issue.owner} (Hạn: ${issue.deadline}).`,
               fullText: [
-                `Hệ thống Control Tower tự động phát hành tin cảnh báo mức độ Cao cho sự cố ${newIssue.id} tại ${issue.vendorId} (${issue.department}).`,
+                `Hệ thống Control Tower tự động phát hành tin cảnh báo mức độ Cao cho sự cố ${newIssue.id} tại ${effectiveVendor} (${issue.department}).`,
                 `Nguyên nhân sơ bộ: ${issue.rootCause}. Hành động triển khai: ${issue.action}.`,
               ],
-              koHeadline: `[자동 속보] ${issue.vendorId}: ${issue.title}`,
+              koHeadline: `[자동 속보] ${effectiveVendor}: ${issue.title}`,
               koSummary: `${issue.description} — 담당: ${issue.owner} (기한: ${issue.deadline})`,
               koFullText: [
-                `관제탑 시스템이 ${issue.vendorId}(${issue.department})의 긴급 이슈 ${newIssue.id}에 대해 자동 경보 기사를 발행했습니다.`,
+                `관제탑 시스템이 ${effectiveVendor}(${issue.department})의 긴급 이슈 ${newIssue.id}에 대해 자동 경보 기사를 발행했습니다.`,
                 `원인: ${issue.rootCause} / 조치: ${issue.action}`,
               ],
               date: '08 Dec 2026',
@@ -969,7 +1023,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               koAuthor: '관제탑 자동 피드',
               imageUrl: IMAGE_ASSETS.heroSmt,
               linkedPage: 'control-tower',
-              publishStatus: 'Published',
+              publishStatus: canPublishDirect ? 'Published' : 'Pending Review',
               sourceType: 'Auto-Dispatch',
             }
           : null;
@@ -980,7 +1034,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               id: `dsp-${Date.now()}`,
               channel: prev.alertChannels.kakaoWorkEnabled ? 'KakaoWork' : 'Zalo OA',
               title: `Auto Alert ${newIssue.id}: ${issue.title}`,
-              targetVendor: issue.vendorId,
+              targetVendor: effectiveVendor,
               recipient: prev.alertChannels.kakaoWorkEnabled ? 'Korea HQ Ops' : 'VN Ops Zalo Group',
               timestamp: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
               status: 'Simulated',
@@ -992,32 +1046,56 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         issues: [newIssue, ...prev.issues],
         articles: autoArticle ? [autoArticle, ...prev.articles] : prev.articles,
         dispatchLogs: autoDispatchLog ? [autoDispatchLog, ...prev.dispatchLogs] : prev.dispatchLogs,
-        auditLogs: appendLog(prev, `Tạo vấn đề ${newIssue.id}`, `${newIssue.vendorId} · ${newIssue.department}`),
+        auditLogs: appendLog(prev, `Tạo vấn đề ${newIssue.id}`, `${effectiveVendor} · ${issue.department}`),
       };
     });
   };
 
   const updateIssue: PlatformContextValue['updateIssue'] = (id, patch) => {
-    setState((prev) => ({
-      ...prev,
-      issues: prev.issues.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              ...patch,
-              history: [
-                { timestamp: '08 Dec 2026', actor: currentUser.name, note: `Cập nhật trạng thái: ${patch.status ?? item.status}` },
-                ...item.history,
-              ],
-            }
-          : item
-      ),
-      auditLogs: appendLog(prev, `Cập nhật ${id}`, patch.status || 'Chi tiết vấn đề'),
-    }));
+    if (!currentUser.canEdit) return;
+    const canApproveClosure = currentUser.canCreate && currentUser.canEdit;
+
+    setState((prev) => {
+      const target = prev.issues.find((item) => item.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      const safeStatus =
+        !canApproveClosure && patch.status === 'Đã giải quyết'
+          ? target.status
+          : patch.status ?? target.status;
+
+      const { vendorId: _ignoreVendor, ...restPatch } = patch;
+      return {
+        ...prev,
+        issues: prev.issues.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...restPatch,
+                vendorId: target.vendorId,
+                status: safeStatus,
+                history: [
+                  { timestamp: '08 Dec 2026', actor: currentUser.name, note: `Cập nhật trạng thái: ${safeStatus}` },
+                  ...item.history,
+                ],
+              }
+            : item
+        ),
+        auditLogs: appendLog(prev, `Cập nhật ${id}`, safeStatus || 'Chi tiết vấn đề'),
+      };
+    });
   };
 
   const deleteIssue = (id: string): boolean => {
     if (!currentUser.canDelete) return false;
+    const target = state.issues.find((i) => i.id === id);
+    if (!target) return false;
+    if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+      return false;
+    }
     setState((prev) => ({
       ...prev,
       issues: prev.issues.filter((item) => item.id !== id),
@@ -1027,78 +1105,90 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addIssueComment = (issueId: string, text: string) => {
-    if (!text.trim()) return;
-    setState((prev) => ({
-      ...prev,
-      issues: prev.issues.map((item) =>
-        item.id === issueId
-          ? {
-              ...item,
-              comments: [
-                ...item.comments,
-                {
-                  id: `c-${Date.now()}`,
-                  author: currentUser.name,
-                  role: currentUser.role,
-                  timestamp: '08 Dec ' + new Date().toTimeString().slice(0, 5),
-                  text: text.trim(),
-                },
-              ],
-            }
-          : item
-      ),
-      auditLogs: appendLog(prev, `Bình luận trên ${issueId}`, 'Issue Tracker'),
-    }));
+    if (!text.trim() || !currentUser.canEdit) return;
+    setState((prev) => {
+      const target = prev.issues.find((i) => i.id === issueId);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+      return {
+        ...prev,
+        issues: prev.issues.map((item) =>
+          item.id === issueId
+            ? {
+                ...item,
+                comments: [
+                  ...item.comments,
+                  {
+                    id: `c-${Date.now()}`,
+                    author: currentUser.name,
+                    role: currentUser.role,
+                    timestamp: '08 Dec ' + new Date().toTimeString().slice(0, 5),
+                    text: text.trim(),
+                  },
+                ],
+              }
+            : item
+        ),
+        auditLogs: appendLog(prev, `Bình luận trên ${issueId}`, 'Issue Tracker'),
+      };
+    });
   };
 
   const escalateIssue = (issueId: string) => {
+    if (!currentUser.canCreate || !currentUser.canEdit) return;
+    const canPublishDirect = currentUser.vendorScope === 'ALL' && currentUser.canCreate;
+
     setState((prev) => {
       const target = prev.issues.find((i) => i.id === issueId);
-      const autoArticle: NewsArticle | null = target
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      const autoArticle: NewsArticle = {
+        id: `art-esc-${Date.now()}`,
+        category: 'RỦI RO',
+        department: target.department,
+        vendorId: target.vendorId,
+        headline: `KHẨN CẤP (${target.vendorId}): Chuyển cấp ${target.id} — ${target.title}`,
+        summary: `Sự cố được ${currentUser.name} chuyển cấp lên Ban Điều Hành Group. Hành động: ${target.action}`,
+        fullText: [
+          `Vào lúc ${new Date().toTimeString().slice(0, 5)} ngày 08/12/2026, sự cố ${target.id} tại ${target.vendorId} đã được kích hoạt quy trình Escalation khẩn cấp lên Ban Điều Hành Outsourcing Group.`,
+          `Mô tả hiện trường: ${target.description}. Nguyên nhân gốc: ${target.rootCause}.`,
+          `Phương án xử lý đang áp dụng: ${target.action} (Phụ trách: ${target.owner}, Deadline: ${target.deadline}).`,
+        ],
+        koHeadline: `[긴급 에스컬레이션] ${target.vendorId}: ${target.id} — ${target.title}`,
+        koSummary: `${currentUser.name}님이 그룹 경영진으로 긴급 에스컬레이션했습니다. 조치: ${target.action}`,
+        koFullText: [
+          `2026년 12월 8일 ${new Date().toTimeString().slice(0, 5)}, ${target.vendorId}의 ${target.id} 이슈가 그룹 경영진 긴급 에스컬레이션 절차로 상정되었습니다.`,
+          `현장 내용: ${target.description} / 근본 원인: ${target.rootCause}`,
+          `시정 조치: ${target.action} (담당: ${target.owner}, 기한: ${target.deadline})`,
+        ],
+        date: '08 Dec 2026',
+        author: 'Control Tower Escalation',
+        koAuthor: '관제탑 에스컬레이션',
+        imageUrl: IMAGE_ASSETS.heroSmt,
+        linkedPage: 'control-tower',
+        publishStatus: canPublishDirect ? 'Published' : 'Pending Review',
+        sourceType: 'Auto-Dispatch',
+        pinned: canPublishDirect,
+      };
+
+      const autoLog: OutboundDispatchLog | null = prev.alertChannels.autoDispatchCritical
         ? {
-            id: `art-esc-${Date.now()}`,
-            category: 'RỦI RO',
-            department: target.department,
-            vendorId: target.vendorId,
-            headline: `KHẨN CẤP (${target.vendorId}): Chuyển cấp ${target.id} — ${target.title}`,
-            summary: `Sự cố được ${currentUser.name} chuyển cấp lên Ban Điều Hành Group. Hành động: ${target.action}`,
-            fullText: [
-              `Vào lúc ${new Date().toTimeString().slice(0, 5)} ngày 08/12/2026, sự cố ${target.id} tại ${target.vendorId} đã được kích hoạt quy trình Escalation khẩn cấp lên Ban Điều Hành Outsourcing Group.`,
-              `Mô tả hiện trường: ${target.description}. Nguyên nhân gốc: ${target.rootCause}.`,
-              `Phương án xử lý đang áp dụng: ${target.action} (Phụ trách: ${target.owner}, Deadline: ${target.deadline}).`,
-            ],
-            koHeadline: `[긴급 에스컬레이션] ${target.vendorId}: ${target.id} — ${target.title}`,
-            koSummary: `${currentUser.name}님이 그룹 경영진으로 긴급 에스컬레이션했습니다. 조치: ${target.action}`,
-            koFullText: [
-              `2026년 12월 8일 ${new Date().toTimeString().slice(0, 5)}, ${target.vendorId}의 ${target.id} 이슈가 그룹 경영진 긴급 에스컬레이션 절차로 상정되었습니다.`,
-              `현장 내용: ${target.description} / 근본 원인: ${target.rootCause}`,
-              `시정 조치: ${target.action} (담당: ${target.owner}, 기한: ${target.deadline})`,
-            ],
-            date: '08 Dec 2026',
-            author: 'Control Tower Escalation',
-            koAuthor: '관제탑 에스컬레이션',
-            imageUrl: IMAGE_ASSETS.heroSmt,
-            linkedPage: 'control-tower',
-            publishStatus: 'Published',
-            sourceType: 'Auto-Dispatch',
-            pinned: true,
+            id: `dsp-esc-${Date.now()}`,
+            channel: prev.alertChannels.zaloOaEnabled ? 'Zalo OA' : 'Email Digest',
+            title: `ESCALATED ${target.id} (${target.vendorId}): ${target.title}`,
+            targetVendor: target.vendorId,
+            recipient: prev.alertChannels.zaloOaEnabled
+              ? 'VN Factory Directors'
+              : prev.alertChannels.emailRecipients,
+            timestamp: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
+            status: 'Simulated',
           }
         : null;
-
-      const autoLog: OutboundDispatchLog | null =
-        target && prev.alertChannels.autoDispatchCritical
-          ? {
-              id: `dsp-esc-${Date.now()}`,
-              channel: prev.alertChannels.zaloOaEnabled ? 'Zalo OA' : 'Email Digest',
-              title: `ESCALATED ${target.id} (${target.vendorId}): ${target.title}`,
-              targetVendor: target.vendorId,
-              recipient: prev.alertChannels.zaloOaEnabled
-                ? 'VN Factory Directors'
-                : prev.alertChannels.emailRecipients,
-              timestamp: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
-              status: 'Simulated',
-            }
-          : null;
 
       return {
         ...prev,
@@ -1115,23 +1205,21 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               }
             : item
         ),
-        articles: autoArticle ? [autoArticle, ...prev.articles] : prev.articles,
+        articles: [autoArticle, ...prev.articles],
         dispatchLogs: autoLog ? [autoLog, ...prev.dispatchLogs] : prev.dispatchLogs,
-        notifications: target
-          ? [
-              {
-                id: `n-esc-${Date.now()}`,
-                title: `Escalation ${target.id} (${target.vendorId}): ${target.title}`,
-                vendorId: target.vendorId,
-                department: target.department,
-                severity: 'Cao',
-                timestamp: 'Vừa xong',
-                read: false,
-                targetPage: 'control-tower',
-              },
-              ...prev.notifications,
-            ]
-          : prev.notifications,
+        notifications: [
+          {
+            id: `n-esc-${Date.now()}`,
+            title: `Escalation ${target.id} (${target.vendorId}): ${target.title}`,
+            vendorId: target.vendorId,
+            department: target.department,
+            severity: 'Cao',
+            timestamp: 'Vừa xong',
+            read: false,
+            targetPage: 'control-tower',
+          },
+          ...prev.notifications,
+        ],
         auditLogs: appendLog(prev, `Chuyển cấp (Escalate) ${issueId}`, 'Control Tower'),
       };
     });
@@ -1168,7 +1256,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               koAuthor: 'ETMS PRO 자동 속보',
               imageUrl: IMAGE_ASSETS.eqmCnc,
               linkedPage: 'eqm',
-              publishStatus: 'Published',
+              publishStatus:
+                currentUser.vendorScope === 'ALL' && currentUser.canCreate
+                  ? 'Published'
+                  : 'Pending Review',
               sourceType: 'Auto-Dispatch',
             }
           : null;
@@ -1356,7 +1447,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               koAuthor: 'QA 자동 경보',
               imageUrl: IMAGE_ASSETS.qualityLab,
               linkedPage: 'quality',
-              publishStatus: 'Published',
+              publishStatus:
+                currentUser.vendorScope === 'ALL' && currentUser.canCreate
+                  ? 'Published'
+                  : 'Pending Review',
               sourceType: 'Auto-Dispatch',
             }
           : null;
@@ -1410,10 +1504,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const deleteNcr = (id: string): boolean => {
     if (!currentUser.canDelete) return false;
+    const target = state.ncrs.find((n) => n.id === id);
+    if (!target) return false;
+    if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+      return false;
+    }
     setState((prev) => ({
       ...prev,
       ncrs: prev.ncrs.filter((n) => n.id !== id),
-      auditLogs: appendLog(prev, `Xóa ${id}`, 'Quality'),
+      auditLogs: appendLog(prev, `Xóa ${id}`, `${target.vendorId} · Quality`),
     }));
     return true;
   };
@@ -1564,34 +1663,102 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const updateManpowerDept: PlatformContextValue['updateManpowerDept'] = (vendorId, actual) => {
+    if (!currentUser.canCreate || !currentUser.canEdit) return;
+    if (currentUser.vendorScope !== 'ALL' && vendorId !== currentUser.vendorScope) return;
+    const safeActual = Number.isNaN(actual) ? 0 : Math.max(0, Math.min(5000, Math.round(actual)));
     setState((prev) => ({
       ...prev,
       manpowerDepts: prev.manpowerDepts.map((m) =>
         m.vendorId === vendorId
-          ? { ...m, actual, shortage: Math.max(0, m.planned - actual) }
+          ? { ...m, actual: safeActual, shortage: Math.max(0, m.planned - safeActual) }
           : m
       ),
-      auditLogs: appendLog(prev, `Cập nhật nhân lực ${vendorId}`, `Thực tế: ${actual}`),
+      auditLogs: appendLog(prev, `Cập nhật nhân lực ${vendorId}`, `Thực tế: ${safeActual}`),
     }));
   };
 
   const updateMaterial: PlatformContextValue['updateMaterial'] = (id, patch) => {
-    setState((prev) => ({
-      ...prev,
-      materials: prev.materials.map((m) => {
-        if (m.id !== id) return m;
-        const avail = patch.availableQty ?? m.availableQty;
-        return { ...m, ...patch, shortageQty: Math.max(0, m.demandQty - avail) };
-      }),
-      auditLogs: appendLog(prev, `Cập nhật vật tư ${id}`, patch.purchaseStatus || 'Material'),
-    }));
+    if (!currentUser.canEdit) return;
+    const canApprovePo = currentUser.canCreate && currentUser.canEdit;
+
+    setState((prev) => {
+      const target = prev.materials.find((m) => m.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      const nextDemand = canApprovePo
+        ? Math.max(0, Math.round(patch.demandQty ?? target.demandQty))
+        : target.demandQty;
+      const nextAvail = Math.max(0, Math.round(patch.availableQty ?? target.availableQty));
+      const nextShortage = Math.max(0, nextDemand - nextAvail);
+
+      let nextStatus: MaterialRecord['purchaseStatus'] =
+        patch.purchaseStatus ?? target.purchaseStatus;
+      if (!canApprovePo && patch.purchaseStatus === 'PO Approved') {
+        nextStatus = target.purchaseStatus;
+      }
+      if (nextShortage === 0) {
+        nextStatus = 'Sufficient';
+      } else if (nextStatus === 'Sufficient') {
+        nextStatus =
+          target.purchaseStatus !== 'Sufficient' ? target.purchaseStatus : 'PO Pending';
+      }
+
+      return {
+        ...prev,
+        materials: prev.materials.map((m) =>
+          m.id === id
+            ? {
+                ...m,
+                ...patch,
+                vendorId: target.vendorId,
+                demandQty: nextDemand,
+                availableQty: nextAvail,
+                shortageQty: nextShortage,
+                purchaseStatus: nextStatus,
+              }
+            : m
+        ),
+        auditLogs: appendLog(
+          prev,
+          `Cập nhật vật tư ${target.materialCode}`,
+          `Tồn: ${nextAvail} · PO: ${nextStatus}`
+        ),
+      };
+    });
   };
 
   const addMaterial: PlatformContextValue['addMaterial'] = (mat) => {
+    if (!currentUser.canCreate || !currentUser.canEdit) return;
+    const scopedVendor =
+      currentUser.vendorScope === 'ALL' ? mat.vendorId : currentUser.vendorScope;
+    const demandQty = Math.max(0, Math.round(mat.demandQty));
+    const availableQty = Math.max(0, Math.round(mat.availableQty));
+    const shortageQty = Math.max(0, demandQty - availableQty);
+    const purchaseStatus: MaterialRecord['purchaseStatus'] =
+      shortageQty === 0
+        ? 'Sufficient'
+        : mat.purchaseStatus === 'Sufficient'
+          ? 'PO Pending'
+          : mat.purchaseStatus;
+
     setState((prev) => ({
       ...prev,
-      materials: [{ ...mat, id: `MAT-0${prev.materials.length + 1}` }, ...prev.materials],
-      auditLogs: appendLog(prev, `Thêm vật tư ${mat.materialCode}`, mat.vendorId),
+      materials: [
+        {
+          ...mat,
+          id: `MAT-${String(prev.materials.length + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`,
+          vendorId: scopedVendor,
+          demandQty,
+          availableQty,
+          shortageQty,
+          purchaseStatus,
+        },
+        ...prev.materials,
+      ],
+      auditLogs: appendLog(prev, `Thêm vật tư ${mat.materialCode}`, scopedVendor),
     }));
   };
 
@@ -1724,20 +1891,27 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const reviewAiInsight: PlatformContextValue['reviewAiInsight'] = (id, decision) => {
     if (!currentUser.canApproveAI) return;
-    setState((prev) => ({
-      ...prev,
-      aiInsights: prev.aiInsights.map((ins) =>
-        ins.id === id
-          ? {
-              ...ins,
-              approvalStatus: decision,
-              reviewedBy: currentUser.name,
-              reviewedAt: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
-            }
-          : ins
-      ),
-      auditLogs: appendLog(prev, `AI Governance: ${decision} (${id})`, 'AI Advisor'),
-    }));
+    setState((prev) => {
+      const target = prev.aiInsights.find((ins) => ins.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.affectedVendor !== currentUser.vendorScope) {
+        return prev;
+      }
+      return {
+        ...prev,
+        aiInsights: prev.aiInsights.map((ins) =>
+          ins.id === id
+            ? {
+                ...ins,
+                approvalStatus: decision,
+                reviewedBy: currentUser.name,
+                reviewedAt: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
+              }
+            : ins
+        ),
+        auditLogs: appendLog(prev, `AI Governance: ${decision} (${id})`, 'AI Advisor'),
+      };
+    });
   };
 
   // Real One-Click AI Execution Engine
@@ -1745,6 +1919,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!currentUser.canApproveAI) return '';
     const target = state.aiInsights.find((ins) => ins.id === id);
     if (!target) return '';
+    if (currentUser.vendorScope !== 'ALL' && target.affectedVendor !== currentUser.vendorScope) {
+      return '';
+    }
 
     const nowStamp = '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5);
     let summaryNote = '';
@@ -1877,15 +2054,23 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addAiInsight = (insight: AiInsight) => {
+    if (!currentUser.canCreate && !currentUser.canApproveAI) return;
+    const scopedInsight: AiInsight =
+      currentUser.vendorScope !== 'ALL'
+        ? { ...insight, affectedVendor: currentUser.vendorScope }
+        : insight;
+
     setState((prev) => ({
       ...prev,
-      aiInsights: [insight, ...prev.aiInsights],
-      auditLogs: appendLog(prev, `Phân tích AI mới (${insight.affectedVendor})`, 'AI Advisor'),
+      aiInsights: [scopedInsight, ...prev.aiInsights],
+      auditLogs: appendLog(prev, `Phân tích AI mới (${scopedInsight.affectedVendor})`, 'AI Advisor'),
     }));
   };
 
   const publishArticle: PlatformContextValue['publishArticle'] = (article, requestedStatus) => {
     const canPublishDirect = currentUser.vendorScope === 'ALL' && currentUser.canCreate;
+    const scopedVendorId =
+      currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : article.vendorId;
     const finalStatus: NewsArticle['publishStatus'] =
       requestedStatus === 'Draft'
         ? 'Draft'
@@ -1895,14 +2080,19 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const created: NewsArticle = {
       ...article,
+      vendorId: scopedVendorId,
       id: `art-${Date.now()}`,
       date: '08 Dec 2026',
       author: `${currentUser.name} · ${currentUser.role}`,
       koAuthor: `${currentUser.name} · ${currentUser.role}`,
-      publishStatus: finalStatus,
+      publishStatus: currentUser.canCreate ? finalStatus : 'Draft',
       sourceType: article.sourceType || 'Editorial',
       pinned: canPublishDirect ? Boolean(article.pinned) : false,
     };
+
+    if (!currentUser.canCreate) {
+      return created;
+    }
 
     setState((prev) => ({
       ...prev,
@@ -1935,23 +2125,51 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const updateArticle: PlatformContextValue['updateArticle'] = (id, patch) => {
-    setState((prev) => ({
-      ...prev,
-      articles: prev.articles.map((a) => (a.id === id ? { ...a, ...patch } : a)),
-      auditLogs: appendLog(
-        prev,
-        patch.publishStatus === 'Published'
-          ? `Duyệt xuất bản bản tin ${id}`
-          : patch.pinned !== undefined
-            ? `${patch.pinned ? 'Ghim' : 'Bỏ ghim'} bản tin ${id}`
-            : `Cập nhật bản tin ${id}`,
-        'Newsroom'
-      ),
-    }));
+    const canApproveNews =
+      currentUser.role === 'Central Group Admin' ||
+      (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
+    if (!currentUser.canCreate && !canApproveNews) return;
+
+    setState((prev) => {
+      const target = prev.articles.find((a) => a.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      const safePatch: Partial<NewsArticle> = { ...patch };
+      if (currentUser.vendorScope !== 'ALL') {
+        safePatch.vendorId = currentUser.vendorScope;
+      }
+      if (!canApproveNews) {
+        if (safePatch.publishStatus === 'Published') {
+          safePatch.publishStatus = target.publishStatus ?? 'Pending Review';
+        }
+        delete safePatch.pinned;
+      }
+
+      return {
+        ...prev,
+        articles: prev.articles.map((a) => (a.id === id ? { ...a, ...safePatch } : a)),
+        auditLogs: appendLog(
+          prev,
+          safePatch.publishStatus === 'Published'
+            ? `Duyệt xuất bản bản tin ${id}`
+            : safePatch.pinned !== undefined
+              ? `${safePatch.pinned ? 'Ghim' : 'Bỏ ghim'} bản tin ${id}`
+              : `Cập nhật bản tin ${id}`,
+          'Newsroom'
+        ),
+      };
+    });
   };
 
   const deleteArticle = (id: string): boolean => {
     if (!currentUser.canDelete) return false;
+    const target = state.articles.find((a) => a.id === id);
+    if (target && currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+      return false;
+    }
     setState((prev) => ({
       ...prev,
       articles: prev.articles.filter((a) => a.id !== id),
@@ -1960,33 +2178,54 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return true;
   };
 
-  const generateAiMorningBrief = (): NewsArticle => {
+  const generateAiMorningBrief = (): NewsArticle | null => {
+    const canGenerate =
+      currentUser.canApproveAI || (currentUser.vendorScope === 'ALL' && currentUser.canCreate);
+    if (!canGenerate) return null;
+
+    const scopedVendors =
+      currentUser.vendorScope === 'ALL'
+        ? computedVendors
+        : computedVendors.filter((v) => v.id === currentUser.vendorScope);
+    const scopedIssues =
+      currentUser.vendorScope === 'ALL'
+        ? state.issues
+        : state.issues.filter((i) => i.vendorId === currentUser.vendorScope);
+    const scopedEquip =
+      currentUser.vendorScope === 'ALL'
+        ? state.equipment
+        : state.equipment.filter((e) => e.vendorId === currentUser.vendorScope);
+    const scopedNcrs =
+      currentUser.vendorScope === 'ALL'
+        ? state.ncrs
+        : state.ncrs.filter((n) => n.vendorId === currentUser.vendorScope);
+
     const avgHealth = Math.round(
-      computedVendors.reduce((acc, v) => acc + v.healthScore, 0) / Math.max(1, computedVendors.length)
+      scopedVendors.reduce((acc, v) => acc + v.healthScore, 0) / Math.max(1, scopedVendors.length)
     );
-    const riskVendor = [...computedVendors].sort((a, b) => a.healthScore - b.healthScore)[0];
-    const topVendor = [...computedVendors].sort((a, b) => b.healthScore - a.healthScore)[0];
-    const openCount = state.issues.filter((i) => i.status !== 'Đã giải quyết').length;
-    const criticalCount = state.issues.filter(
+    const riskVendor = [...scopedVendors].sort((a, b) => a.healthScore - b.healthScore)[0];
+    const topVendor = [...scopedVendors].sort((a, b) => b.healthScore - a.healthScore)[0];
+    const openCount = scopedIssues.filter((i) => i.status !== 'Đã giải quyết').length;
+    const criticalCount = scopedIssues.filter(
       (i) => i.severity === 'Cao' && i.status !== 'Đã giải quyết'
     ).length;
-    const breakdownCount = state.equipment.filter((e) => e.status === 'Breakdown').length;
-    const openNcrCount = state.ncrs.filter((n) => n.status !== 'Closed').length;
+    const breakdownCount = scopedEquip.filter((e) => e.status === 'Breakdown').length;
+    const openNcrCount = scopedNcrs.filter((n) => n.status !== 'Closed').length;
 
     const brief: NewsArticle = {
       id: `art-ai-${Date.now()}`,
       category: riskVendor && riskVendor.healthScore < 72 ? 'CẢNH BÁO' : 'TÍCH CỰC',
       department: 'Production',
-      vendorId: riskVendor?.id || 'KTECH',
+      vendorId: riskVendor?.id || (currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : 'KTECH'),
       headline: `[AI Morning Brief] Điểm sức khỏe Group đạt ${avgHealth}% — ${topVendor?.id} dẫn đầu, cần tập trung xử lý ${riskVendor?.id}`,
-      summary: `Toàn Group ghi nhận ${openCount} vấn đề mở (${criticalCount} mức Cao), ${breakdownCount} máy dừng sửa và ${openNcrCount} phiếu NCR đang theo dõi.`,
+      summary: `Toàn phạm vi ghi nhận ${openCount} vấn đề mở (${criticalCount} mức Cao), ${breakdownCount} máy dừng sửa và ${openNcrCount} phiếu NCR đang theo dõi.`,
       fullText: [
-        `Bản tin tổng hợp tự động lúc ${new Date().toTimeString().slice(0, 5)} từ dữ liệu đồng bộ VOMS PRO, ETMS PRO và GMES trên 7 nhà máy Vendor.`,
-        `Điểm sáng điều hành: ${topVendor?.id} tiếp tục dẫn đầu với Health Score ${topVendor?.healthScore}% và OEE ${topVendor?.oee}%, duy trì kỷ luật vận hành ổn định.`,
+        `Bản tin tổng hợp tự động lúc ${new Date().toTimeString().slice(0, 5)} từ dữ liệu đồng bộ VOMS PRO, ETMS PRO và GMES (${scopedVendors.length} nhà máy Vendor).`,
+        `Điểm sáng điều hành: ${topVendor?.id} đạt Health Score ${topVendor?.healthScore}% và OEE ${topVendor?.oee}%, duy trì kỷ luật vận hành ổn định.`,
         `Điểm nghẽn ưu tiên: ${riskVendor?.id} đang ở mức ${riskVendor?.healthScore}% (${riskVendor?.status}) với ${breakdownCount} thiết bị Breakdown và ${openNcrCount} hồ sơ NCR chưa đóng. Ban điều hành đề nghị rà soát trực tiếp tại Control Tower trước 14:00.`,
       ],
-      koHeadline: `[AI 모닝 브리핑] 그룹 건강도 ${avgHealth}% — ${topVendor?.id} 선두, ${riskVendor?.id} 집중 관리 필요`,
-      koSummary: `전체 미결 이슈 ${openCount}건(긴급 ${criticalCount}건), 설비 고장 ${breakdownCount}대, NCR ${openNcrCount}건이 실시간 집계되었습니다.`,
+      koHeadline: `[AI 모닝 브리핑] 건강도 ${avgHealth}% — ${topVendor?.id} 선두, ${riskVendor?.id} 집중 관리 필요`,
+      koSummary: `미결 이슈 ${openCount}건(긴급 ${criticalCount}건), 설비 고장 ${breakdownCount}대, NCR ${openNcrCount}건이 실시간 집계되었습니다.`,
       koFullText: [
         `VOMS PRO, ETMS PRO, GMES 데이터를 기반으로 ${new Date().toTimeString().slice(0, 5)} 자동 생성된 일일 경영 브리핑입니다.`,
         `우수 벤더: ${topVendor?.id}(건강도 ${topVendor?.healthScore}%, OEE ${topVendor?.oee}%)가 안정적인 가동 실적을 기록 중입니다.`,
@@ -2011,7 +2250,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Bulk CSV / Excel Importer across all 6 operational pillars
   const applyCsvImport = (dataset: CsvImportDataset, rows: Record<string, string>[]): number => {
-    if (rows.length === 0) return 0;
+    if (!currentUser.canEdit || rows.length === 0) return 0;
     let applied = 0;
 
     setState((prev) => {
@@ -2054,6 +2293,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
         });
       } else if (dataset === 'eqm') {
+        const canApproveEqm = currentUser.canCreate && currentUser.canEdit;
         rows.forEach((r) => {
           const code = (r.machineCode || r.machine_code || '').trim();
           const statusRaw = (r.status || '').trim();
@@ -2062,17 +2302,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             (e) => e.machineCode.toLowerCase() === code.toLowerCase()
           );
           if (idx >= 0 && allowed(nextEquipment[idx].vendorId)) {
-            const status: EquipmentItem['status'] =
+            const target = nextEquipment[idx];
+            const parsedStatus: EquipmentItem['status'] =
               statusRaw === 'Breakdown' || statusRaw === 'Maintenance' || statusRaw === 'Setup'
                 ? statusRaw
                 : 'Running';
+            const safeStatus: EquipmentItem['status'] =
+              !canApproveEqm && target.status !== 'Running' && parsedStatus === 'Running'
+                ? target.status
+                : parsedStatus;
             nextEquipment[idx] = {
-              ...nextEquipment[idx],
-              status,
+              ...target,
+              status: safeStatus,
               availabilityPct:
                 !Number.isNaN(avail) && avail > 0
-                  ? Math.min(100, avail)
-                  : nextEquipment[idx].availabilityPct,
+                  ? Math.max(0, Math.min(100, avail))
+                  : target.availabilityPct,
             };
             applied += 1;
           }
@@ -2104,33 +2349,42 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } else if (dataset === 'materials') {
         rows.forEach((r) => {
           const code = (r.materialCode || r.material_code || '').trim();
-          const avail = Number(r.availableQty || r.available_qty || 0);
+          const availRaw = Number(r.availableQty || r.available_qty || 0);
           const idx = nextMaterials.findIndex(
             (m) => m.materialCode.toLowerCase() === code.toLowerCase()
           );
-          if (idx >= 0 && !Number.isNaN(avail) && allowed(nextMaterials[idx].vendorId)) {
+          if (idx >= 0 && !Number.isNaN(availRaw) && allowed(nextMaterials[idx].vendorId)) {
             const m = nextMaterials[idx];
+            const avail = Math.max(0, Math.round(availRaw));
             const shortageQty = Math.max(0, m.demandQty - avail);
             nextMaterials[idx] = {
               ...m,
               availableQty: avail,
               shortageQty,
-              purchaseStatus: shortageQty === 0 ? 'Sufficient' : m.purchaseStatus,
+              purchaseStatus:
+                shortageQty === 0
+                  ? 'Sufficient'
+                  : m.purchaseStatus === 'Sufficient'
+                    ? 'PO Pending'
+                    : m.purchaseStatus,
             };
             applied += 1;
           }
         });
       } else if (dataset === 'manpower') {
-        rows.forEach((r) => {
-          const vId = (r.vendorId || r.vendor || '').trim().toUpperCase();
-          const actual = Number(r.actual || r.manpower_actual || 0);
-          const idx = nextManpower.findIndex((m) => m.vendorId.toUpperCase() === vId);
-          if (idx >= 0 && !Number.isNaN(actual) && allowed(nextManpower[idx].vendorId)) {
-            const m = nextManpower[idx];
-            nextManpower[idx] = { ...m, actual, shortage: Math.max(0, m.planned - actual) };
-            applied += 1;
-          }
-        });
+        if (currentUser.canCreate && currentUser.canEdit) {
+          rows.forEach((r) => {
+            const vId = (r.vendorId || r.vendor || '').trim().toUpperCase();
+            const actualRaw = Number(r.actual || r.manpower_actual || 0);
+            const idx = nextManpower.findIndex((m) => m.vendorId.toUpperCase() === vId);
+            if (idx >= 0 && !Number.isNaN(actualRaw) && allowed(nextManpower[idx].vendorId)) {
+              const m = nextManpower[idx];
+              const safeActual = Math.max(0, Math.min(5000, Math.round(actualRaw)));
+              nextManpower[idx] = { ...m, actual: safeActual, shortage: Math.max(0, m.planned - safeActual) };
+              applied += 1;
+            }
+          });
+        }
       } else if (dataset === 'new-model') {
         const canApproveCompletion = currentUser.canCreate && currentUser.canEdit;
         rows.forEach((r) => {
@@ -2195,6 +2449,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const updateAlertChannels = (patch: Partial<AlertChannelSettings>) => {
+    if (
+      currentUser.role !== 'Central Group Admin' &&
+      !(currentUser.vendorScope === 'ALL' && currentUser.canApproveAI)
+    ) {
+      return;
+    }
     setState((prev) => ({
       ...prev,
       alertChannels: { ...prev.alertChannels, ...patch },
@@ -2208,6 +2468,28 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     targetVendor: VendorId | 'ALL',
     summary?: string
   ): Promise<OutboundDispatchLog> => {
+    const canDispatch =
+      currentUser.canCreate &&
+      currentUser.canEdit &&
+      (currentUser.vendorScope === 'ALL' ||
+        targetVendor === currentUser.vendorScope ||
+        targetVendor === 'ALL');
+
+    const scopedTarget: VendorId | 'ALL' =
+      currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : targetVendor;
+
+    if (!canDispatch) {
+      return {
+        id: `dsp-blocked-${Date.now()}`,
+        channel,
+        title,
+        targetVendor: scopedTarget,
+        recipient: 'Blocked (RBAC)',
+        timestamp: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
+        status: 'Simulated',
+      };
+    }
+
     let status: OutboundDispatchLog['status'] = 'Simulated';
     const recipient =
       channel === 'Email Digest'
@@ -2226,7 +2508,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           channel,
           title,
           summary,
-          vendor: targetVendor,
+          vendor: scopedTarget,
           webhookUrl: state.alertChannels.webhookUrl,
           recipient,
         }),
@@ -2243,7 +2525,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       id: `dsp-${Date.now()}`,
       channel,
       title,
-      targetVendor,
+      targetVendor: scopedTarget,
       recipient,
       timestamp: '08 Dec 2026 ' + new Date().toTimeString().slice(0, 5),
       status,
@@ -2322,36 +2604,52 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const addShiftHandover: PlatformContextValue['addShiftHandover'] = (handover) => {
-    const id = `SH-${Date.now().toString().slice(-6)}-${handover.vendorId.slice(0, 3)}`;
+    if (!currentUser.canCreate || !currentUser.canEdit) return;
+    const effectiveVendor =
+      currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : handover.vendorId;
+    const id = `SH-${Date.now().toString().slice(-6)}-${effectiveVendor.slice(0, 3)}`;
     const entry: ShiftHandoverRecord = {
       ...handover,
+      vendorId: effectiveVendor,
       id,
       status: 'Pending Sign-off',
     };
     setState((prev) => ({
       ...prev,
       shiftHandovers: [entry, ...prev.shiftHandovers],
-      auditLogs: appendLog(prev, `Lập biên bản giao ca ${id}`, `${handover.vendorId} · ${handover.shiftTransition}`),
+      auditLogs: appendLog(prev, `Lập biên bản giao ca ${id}`, `${effectiveVendor} · ${handover.shiftTransition}`),
     }));
   };
 
   const signOffShiftHandover: PlatformContextValue['signOffShiftHandover'] = (id) => {
+    if (!currentUser.canEdit) return;
     const signedAt = `08 Dec 2026 ${new Date().toTimeString().slice(0, 5)}`;
-    setState((prev) => ({
-      ...prev,
-      shiftHandovers: prev.shiftHandovers.map((h) =>
-        h.id === id ? { ...h, status: 'Signed Off', signedOffAt: signedAt } : h
-      ),
-      auditLogs: appendLog(prev, `Xác nhận nhận ca ${id}`, 'Shift Handover'),
-    }));
+    setState((prev) => {
+      const target = prev.shiftHandovers.find((h) => h.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+      return {
+        ...prev,
+        shiftHandovers: prev.shiftHandovers.map((h) =>
+          h.id === id ? { ...h, status: 'Signed Off', signedOffAt: signedAt } : h
+        ),
+        auditLogs: appendLog(prev, `Xác nhận nhận ca ${id}`, `${target.vendorId} · Shift Handover`),
+      };
+    });
   };
 
   const runSlaAutoEscalation = (): number => {
+    if (!currentUser.canCreate || !currentUser.canEdit) return 0;
     let escalatedCount = 0;
     const nowMs = Date.now();
     setState((prev) => {
       const breachedIds: string[] = [];
       const nextIssues = prev.issues.map((iss) => {
+        if (currentUser.vendorScope !== 'ALL' && iss.vendorId !== currentUser.vendorScope) {
+          return iss;
+        }
         if (iss.status === 'Đã giải quyết' || iss.escalated) return iss;
         const openedMs = iss.openedAtIso ? Date.parse(iss.openedAtIso) : nowMs - 5 * 3600 * 1000;
         const limitHrs = iss.slaHours ?? (iss.severity === 'Cao' ? 4 : iss.severity === 'Trung bình' ? 12 : 24);
@@ -2448,7 +2746,304 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   };
 
+  const canApproveGroupKaizen =
+    currentUser.vendorScope === 'ALL' &&
+    (currentUser.canApproveAI || currentUser.role === 'Central Group Admin');
+
+  const computeKaizenTotal = (s: {
+    impact: number;
+    feasibility: number;
+    costEfficiency: number;
+    scalability: number;
+  }) => {
+    const clamp = (n: number) => Math.max(1, Math.min(10, Math.round(n)));
+    const imp = clamp(s.impact);
+    const fea = clamp(s.feasibility);
+    const cos = clamp(s.costEfficiency);
+    const sca = clamp(s.scalability);
+    const totalScore = Math.round(imp * 3 + fea * 2 + cos * 3 + sca * 2);
+    return { impact: imp, feasibility: fea, costEfficiency: cos, scalability: sca, totalScore };
+  };
+
+  const addKaizen: PlatformContextValue['addKaizen'] = (proposal) => {
+    if (!currentUser.canCreate || !currentUser.canEdit) return;
+    const effectiveVendor =
+      currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : proposal.vendorId;
+    const safeStage: KaizenProposal['stage'] =
+      proposal.stage === 'Best Practice' && !canApproveGroupKaizen
+        ? 'Standardized'
+        : proposal.stage;
+    const defaultScores = computeKaizenTotal({
+      impact: 7,
+      feasibility: 8,
+      costEfficiency: 7,
+      scalability: 7,
+    });
+
+    setState((prev) => {
+      const id = `KZN-2612-${String(prev.kaizens.length + 1).padStart(2, '0')}`;
+      const newRecord: KaizenProposal = {
+        ...proposal,
+        id,
+        vendorId: effectiveVendor,
+        beforeValue: Number.isFinite(proposal.beforeValue) ? proposal.beforeValue : 0,
+        afterValue: Number.isFinite(proposal.afterValue) ? proposal.afterValue : 0,
+        monthlySavingsUsd: Math.max(0, Math.round(proposal.monthlySavingsUsd || 0)),
+        manhoursSavedMonth: Math.max(0, Math.round(proposal.manhoursSavedMonth || 0)),
+        submittedDate: '2026-12-08',
+        stage: safeStage,
+        scores: defaultScores,
+        isBestPractice: safeStage === 'Best Practice' && canApproveGroupKaizen,
+        replications: [],
+      };
+      return {
+        ...prev,
+        kaizens: [newRecord, ...prev.kaizens],
+        auditLogs: appendLog(
+          prev,
+          `Tạo đề xuất Kaizen ${id}`,
+          `${effectiveVendor} · ${newRecord.lineCode}`
+        ),
+      };
+    });
+  };
+
+  const updateKaizen: PlatformContextValue['updateKaizen'] = (id, patch) => {
+    if (!currentUser.canEdit) return;
+    const canAdvanceStage = currentUser.canCreate && currentUser.canEdit;
+
+    setState((prev) => {
+      const target = prev.kaizens.find((k) => k.id === id);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+
+      let safeStage = patch.stage ?? target.stage;
+      if (!canApproveGroupKaizen && safeStage === 'Best Practice') {
+        safeStage = target.stage;
+      }
+      if (!canAdvanceStage && (safeStage === 'Verified' || safeStage === 'Standardized')) {
+        safeStage = target.stage;
+      }
+
+      const safePatch: Partial<KaizenProposal> = {
+        ...patch,
+        vendorId: target.vendorId,
+        stage: safeStage,
+        isBestPractice: canApproveGroupKaizen
+          ? (patch.isBestPractice ?? target.isBestPractice)
+          : target.isBestPractice,
+        scores: target.scores,
+        replications: target.replications,
+      };
+      if (patch.monthlySavingsUsd !== undefined) {
+        safePatch.monthlySavingsUsd = Math.max(0, Math.round(patch.monthlySavingsUsd));
+      }
+      if (patch.manhoursSavedMonth !== undefined) {
+        safePatch.manhoursSavedMonth = Math.max(0, Math.round(patch.manhoursSavedMonth));
+      }
+
+      return {
+        ...prev,
+        kaizens: prev.kaizens.map((k) => (k.id === id ? { ...k, ...safePatch } : k)),
+        auditLogs: appendLog(prev, `Cập nhật Kaizen ${id}`, `${target.vendorId} · ${safeStage}`),
+      };
+    });
+  };
+
+  const scoreAndCertifyKaizen: PlatformContextValue['scoreAndCertifyKaizen'] = (
+    id,
+    rawScores,
+    promoteBestPractice
+  ) => {
+    if (!canApproveGroupKaizen) return;
+    const computed = computeKaizenTotal(rawScores);
+
+    setState((prev) => {
+      const target = prev.kaizens.find((k) => k.id === id);
+      if (!target) return prev;
+      const nextBest = promoteBestPractice;
+      const nextStage: KaizenProposal['stage'] = nextBest
+        ? 'Best Practice'
+        : target.stage === 'Best Practice'
+          ? 'Standardized'
+          : target.stage;
+
+      const shouldPublishNews = nextBest && !target.isBestPractice;
+      const autoArticle: NewsArticle | null = shouldPublishNews
+        ? {
+            id: `art-kzn-${Date.now()}`,
+            category: 'TÍCH CỰC',
+            department: target.department,
+            vendorId: target.vendorId,
+            headline: `Best Practice (${target.vendorId}): ${target.title} (+$${target.monthlySavingsUsd.toLocaleString()}/tháng)`,
+            summary: `Đạt ${computed.totalScore}/100 điểm Kaizen. Được phê duyệt nhân rộng chuẩn hóa sang các Vendor trong Group.`,
+            fullText: [
+              `Hội đồng Kỹ thuật Group vừa chứng nhận sáng kiến ${target.id} tại ${target.vendorId} (${target.lineCode}) đạt chuẩn Group Best Practice với điểm đánh giá ${computed.totalScore}/100.`,
+              `Trước cải tiến: ${target.problemBefore}`,
+              `Sau cải tiến: ${target.solutionAfter} — Tiết kiệm ước tính $${target.monthlySavingsUsd.toLocaleString()}/tháng và ${target.manhoursSavedMonth} giờ công.`,
+            ],
+            koHeadline: `[Best Practice] ${target.vendorId}: ${target.koTitle || target.title} (${computed.totalScore}점)`,
+            koSummary: `Kaizen 평가 ${computed.totalScore}/100점 획득. 전 벤더 수평 전개(Yokoten) 표준으로 승인되었습니다.`,
+            koFullText: [
+              `그룹 기술위원회가 ${target.vendorId}(${target.lineCode})의 ${target.id} 개선 과제를 그룹 Best Practice(${computed.totalScore}/100점)로 인증했습니다.`,
+              `예상 절감 효과: 월 $${target.monthlySavingsUsd.toLocaleString()} 및 ${target.manhoursSavedMonth} 공수(시간).`,
+            ],
+            date: '08 Dec 2026',
+            author: 'Kaizen Committee · Group Ops',
+            koAuthor: '그룹 개선위원회',
+            imageUrl: IMAGE_ASSETS.newModelSetup,
+            linkedPage: 'kaizen',
+            publishStatus: 'Published',
+            sourceType: 'Auto-Dispatch',
+          }
+        : null;
+
+      return {
+        ...prev,
+        kaizens: prev.kaizens.map((k) =>
+          k.id === id
+            ? {
+                ...k,
+                scores: computed,
+                isBestPractice: nextBest,
+                stage: nextStage,
+                approvedBy: nextBest ? currentUser.name : k.approvedBy,
+                approvedAt: nextBest ? '08 Dec 2026' : k.approvedAt,
+              }
+            : k
+        ),
+        articles: autoArticle ? [autoArticle, ...prev.articles] : prev.articles,
+        notifications: shouldPublishNews
+          ? [
+              {
+                id: `n-kzn-${Date.now()}`,
+                title: `Best Practice mới (${target.vendorId}): ${target.title} (${computed.totalScore}/100đ)`,
+                vendorId: target.vendorId,
+                department: target.department,
+                severity: 'Thấp',
+                timestamp: 'Vừa xong',
+                read: false,
+                targetPage: 'kaizen',
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications,
+        auditLogs: appendLog(
+          prev,
+          `Chấm điểm Kaizen ${id} (${computed.totalScore}đ)`,
+          nextBest ? 'Chứng nhận Best Practice' : 'Cập nhật điểm Kaizen'
+        ),
+      };
+    });
+  };
+
+  const assignKaizenReplication: PlatformContextValue['assignKaizenReplication'] = (
+    kaizenId,
+    replication
+  ) => {
+    if (!canApproveGroupKaizen) return;
+    setState((prev) => {
+      const target = prev.kaizens.find((k) => k.id === kaizenId);
+      if (!target || !target.isBestPractice) return prev;
+      if (replication.vendorId === target.vendorId) return prev;
+      const exists = target.replications.some((r) => r.vendorId === replication.vendorId);
+      const nextReps = exists
+        ? target.replications.map((r) =>
+            r.vendorId === replication.vendorId ? { ...r, ...replication } : r
+          )
+        : [...target.replications, replication];
+
+      return {
+        ...prev,
+        kaizens: prev.kaizens.map((k) =>
+          k.id === kaizenId ? { ...k, replications: nextReps } : k
+        ),
+        notifications: [
+          {
+            id: `n-rep-${Date.now()}-${replication.vendorId}`,
+            title: `Nhân rộng Best Practice ${target.id} -> ${replication.vendorId} (${replication.targetLine})`,
+            vendorId: replication.vendorId,
+            department: target.department,
+            severity: 'Thấp',
+            timestamp: 'Vừa xong',
+            read: false,
+            targetPage: 'kaizen',
+          },
+          ...prev.notifications,
+        ],
+        auditLogs: appendLog(
+          prev,
+          `Giao nhân rộng ${kaizenId}`,
+          `${replication.vendorId} (${replication.targetLine})`
+        ),
+      };
+    });
+  };
+
+  const updateKaizenReplication: PlatformContextValue['updateKaizenReplication'] = (
+    kaizenId,
+    vendorId,
+    patch
+  ) => {
+    if (!(currentUser.canCreate && currentUser.canEdit)) return;
+    if (currentUser.vendorScope !== 'ALL' && currentUser.vendorScope !== vendorId) return;
+
+    setState((prev) => {
+      const target = prev.kaizens.find((k) => k.id === kaizenId);
+      if (!target || !target.isBestPractice) return prev;
+      const repExists = target.replications.some((r) => r.vendorId === vendorId);
+      if (!repExists && currentUser.vendorScope !== 'ALL') return prev;
+
+      const nextReps = repExists
+        ? target.replications.map((r) => {
+            if (r.vendorId !== vendorId) return r;
+            const nextStatus = patch.status ?? r.status;
+            return {
+              ...r,
+              ...patch,
+              vendorId,
+              completedDate:
+                nextStatus === 'Adopted'
+                  ? patch.completedDate || r.completedDate || '08 Dec 2026'
+                  : r.completedDate,
+              verifiedSavingsUsd:
+                patch.verifiedSavingsUsd !== undefined
+                  ? Math.max(0, Math.round(patch.verifiedSavingsUsd))
+                  : r.verifiedSavingsUsd,
+            };
+          })
+        : target.replications;
+
+      return {
+        ...prev,
+        kaizens: prev.kaizens.map((k) =>
+          k.id === kaizenId ? { ...k, replications: nextReps } : k
+        ),
+        auditLogs: appendLog(
+          prev,
+          `Cập nhật nhân rộng ${kaizenId}`,
+          `${vendorId} · ${patch.status || 'Rollout'}`
+        ),
+      };
+    });
+  };
+
+  const deleteKaizen = (id: string): boolean => {
+    if (!currentUser.canDelete) return false;
+    const target = state.kaizens.find((k) => k.id === id);
+    if (!target) return false;
+    setState((prev) => ({
+      ...prev,
+      kaizens: prev.kaizens.filter((k) => k.id !== id),
+      auditLogs: appendLog(prev, `Xóa Kaizen ${id}`, target.vendorId),
+    }));
+    return true;
+  };
+
   const resetDemoData = () => {
+    if (currentUser.role !== 'Central Group Admin') return;
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(STORAGE_KEY);
     }
@@ -2545,6 +3140,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         signOffShiftHandover,
         runSlaAutoEscalation,
         uploadEvidenceFile,
+        addKaizen,
+        updateKaizen,
+        scoreAndCertifyKaizen,
+        assignKaizenReplication,
+        updateKaizenReplication,
+        deleteKaizen,
         resetDemoData,
       }}
     >

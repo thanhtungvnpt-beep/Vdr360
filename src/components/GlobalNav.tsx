@@ -22,6 +22,7 @@ const NAV_IDS: PageId[] = [
   'manpower',
   'material',
   'new-model',
+  'kaizen',
   'reports',
   'ai-advisor',
   'workflow',
@@ -45,7 +46,9 @@ export const GlobalNav: React.FC<{
   } = usePlatform();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = notifications.filter(
+    (n) => !n.read && (!isVendorLocked || currentUser.vendorScope === 'ALL' || n.vendorId === currentUser.vendorScope)
+  ).length;
   const navLabels = NAV_LABELS_I18N[language];
 
   const handleNav = (id: PageId) => {
@@ -217,7 +220,7 @@ export const GlobalNav: React.FC<{
 
       {/* Tablet & Mobile Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="xl:hidden bg-[#0F233D] border-t border-[#1E293B] px-4 py-3 grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+        <div className="xl:hidden bg-[#0F233D] border-t border-[#1E293B] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           {NAV_IDS.map((id) => {
             const isActive = activePage === id;
             return (

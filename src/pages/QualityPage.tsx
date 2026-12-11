@@ -50,6 +50,7 @@ export const QualityPage: React.FC = () => {
     openNewsComposer,
     setActivePage,
     currentUser,
+    isVendorLocked,
     language,
   } = usePlatform();
 
@@ -130,12 +131,15 @@ export const QualityPage: React.FC = () => {
     setCapaEditStatus(c.status);
   };
 
+  const effectiveVendorFilter: VendorId | 'ALL' =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? currentUser.vendorScope
+      : selectedVendorFilter;
+
   const scopedNcrsForCapa =
-    currentUser.vendorScope === 'ALL'
-      ? selectedVendorFilter === 'ALL'
-        ? ncrs
-        : ncrs.filter((n) => n.vendorId === selectedVendorFilter)
-      : ncrs.filter((n) => n.vendorId === currentUser.vendorScope);
+    effectiveVendorFilter === 'ALL'
+      ? ncrs
+      : ncrs.filter((n) => n.vendorId === effectiveVendorFilter);
 
   const openCreateCapaModal = () => {
     const firstNcr = scopedNcrsForCapa[0];
@@ -148,21 +152,21 @@ export const QualityPage: React.FC = () => {
   };
 
   const filteredVendors =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? vendors
-      : vendors.filter((v) => v.id === selectedVendorFilter);
+      : vendors.filter((v) => v.id === effectiveVendorFilter);
   const filteredNcrs =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? ncrs
-      : ncrs.filter((n) => n.vendorId === selectedVendorFilter);
+      : ncrs.filter((n) => n.vendorId === effectiveVendorFilter);
   const filteredCapas =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? capas
-      : capas.filter((c) => c.vendorId === selectedVendorFilter);
+      : capas.filter((c) => c.vendorId === effectiveVendorFilter);
   const filteredIso =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? isoRecords
-      : isoRecords.filter((i) => i.vendorId === selectedVendorFilter);
+      : isoRecords.filter((i) => i.vendorId === effectiveVendorFilter);
 
   const avgDefectRate = (
     filteredVendors.reduce((a, v) => a + v.defectRate, 0) /
@@ -209,7 +213,7 @@ export const QualityPage: React.FC = () => {
   const passThresholdCount = filteredVendors.filter((v) => v.defectRate <= 1.0).length;
   const topOpenNcr = filteredNcrs.find((n) => n.status !== 'Closed');
 
-  const rankingData = [...vendors]
+  const rankingData = [...filteredVendors]
     .sort((a, b) => a.defectRate - b.defectRate)
     .map((v) => ({
       vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
@@ -308,9 +312,9 @@ export const QualityPage: React.FC = () => {
               onClick={() => {
                 setNcrVendor(
                   currentUser.vendorScope === 'ALL'
-                    ? selectedVendorFilter === 'ALL'
+                    ? effectiveVendorFilter === 'ALL'
                       ? 'KTECH'
-                      : selectedVendorFilter
+                      : effectiveVendorFilter
                     : currentUser.vendorScope
                 );
                 setShowNewNcr(true);
@@ -374,8 +378,8 @@ export const QualityPage: React.FC = () => {
               </span>
               <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
                 {isKo
-                  ? `${selectedVendorFilter === 'ALL' ? '그룹' : selectedVendorFilter} 불량률 ${avgDefectRate}% (${Number(avgDefectRate) <= 1.0 ? '목표 ≤1.0% 달성' : '기준 초과 주의'})${topOpenNcr ? `; ${topOpenNcr.id} 집중 관리` : ''}`
-                  : `Chất lượng ${selectedVendorFilter === 'ALL' ? 'Group' : selectedVendorFilter} đạt ${avgDefectRate}% (${Number(avgDefectRate) <= 1.0 ? 'đạt mục tiêu ≤ 1.0%' : 'vượt ngưỡng 1.0%'})${topOpenNcr ? `, cần xử lý ${topOpenNcr.id}` : ''}`}
+                  ? `${effectiveVendorFilter === 'ALL' ? '그룹' : effectiveVendorFilter} 불량률 ${avgDefectRate}% (${Number(avgDefectRate) <= 1.0 ? '목표 ≤1.0% 달성' : '기준 초과 주의'})${topOpenNcr ? `; ${topOpenNcr.id} 집중 관리` : ''}`
+                  : `Chất lượng ${effectiveVendorFilter === 'ALL' ? 'Group' : effectiveVendorFilter} đạt ${avgDefectRate}% (${Number(avgDefectRate) <= 1.0 ? 'đạt mục tiêu ≤ 1.0%' : 'vượt ngưỡng 1.0%'})${topOpenNcr ? `, cần xử lý ${topOpenNcr.id}` : ''}`}
               </h2>
               <EditorialImage
                 src={IMAGE_ASSETS.qualityLab}
@@ -438,7 +442,9 @@ export const QualityPage: React.FC = () => {
             <div className="bg-white border border-[#D4CCB8]">
               <div className="px-4 py-2.5 bg-[#F2EDE1] border-b border-[#D4CCB8]">
                 <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
-                  {isKo ? 'A. 7개 벤더별 품질 성과 비교' : 'A. Hiệu suất Chất lượng theo 7 Vendor'}
+                  {isKo
+                    ? `A. ${filteredVendors.length}개 벤더별 품질 성과 비교`
+                    : `A. Hiệu suất Chất lượng theo ${filteredVendors.length} Vendor`}
                 </h3>
               </div>
               <div className="overflow-x-auto">
@@ -535,7 +541,9 @@ export const QualityPage: React.FC = () => {
       {subTab === 'trend' && (
         <div className="bg-white border border-[#D4CCB8] p-5 space-y-4">
           <h3 className="font-serif-editorial text-lg font-bold">
-            {isKo ? '주간 불량률 추이 및 7개 벤더 PPM 비교' : 'Xu hướng Tỷ lệ lỗi theo Tuần & Bảng xếp hạng 7 Vendor'}
+            {isKo
+              ? `주간 불량률 추이 및 ${filteredVendors.length}개 벤더 PPM 비교`
+              : `Xu hướng Tỷ lệ lỗi theo Tuần & Bảng xếp hạng ${filteredVendors.length} Vendor`}
           </h3>
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
@@ -581,7 +589,14 @@ export const QualityPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
-                {filteredNcrs.map((n) => {
+                {filteredNcrs.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-6 text-center text-[#64748B] italic">
+                      {isKo ? '선택 범위 내 NCR 기록이 없습니다.' : 'Không có phiếu NCR nào trong phạm vi đang lọc.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredNcrs.map((n) => {
                   const editable = canEditVendor(n.vendorId);
                   return (
                     <tr
@@ -628,7 +643,7 @@ export const QualityPage: React.FC = () => {
                       </td>
                       <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="inline-flex items-center gap-1">
-                          {currentUser.canDelete && (
+                          {currentUser.canDelete && canEditVendor(n.vendorId) && (
                             <button
                               type="button"
                               onClick={() => deleteNcr(n.id)}
@@ -646,7 +661,7 @@ export const QualityPage: React.FC = () => {
                       </td>
                     </tr>
                   );
-                })}
+                }))}
               </tbody>
             </table>
           </div>
@@ -674,7 +689,12 @@ export const QualityPage: React.FC = () => {
             )}
           </div>
           <div className="divide-y divide-[#E5DEC9]">
-            {filteredCapas.map((c) => {
+            {filteredCapas.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#64748B] italic">
+                {isKo ? '선택 범위 내 CAPA 항목이 없습니다.' : 'Chưa có hồ sơ CAPA trong phạm vi đang lọc.'}
+              </div>
+            ) : (
+              filteredCapas.map((c) => {
               const editable = canEditVendor(c.vendorId);
               return (
                 <div
@@ -734,7 +754,8 @@ export const QualityPage: React.FC = () => {
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         </div>
       )}

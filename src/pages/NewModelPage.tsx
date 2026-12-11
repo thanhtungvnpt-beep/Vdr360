@@ -29,6 +29,7 @@ export const NewModelPage: React.FC = () => {
     openNewsComposer,
     setActivePage,
     currentUser,
+    isVendorLocked,
     language,
   } = usePlatform();
 
@@ -65,10 +66,15 @@ export const NewModelPage: React.FC = () => {
   const canEditProject = (proj: NewModelProject) =>
     canUpdateProgress && (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === proj.vendorId);
 
+  const effectiveVendorFilter: VendorId | 'ALL' =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? currentUser.vendorScope
+      : selectedVendorFilter;
+
   const filteredProjects =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? newModels
-      : newModels.filter((p) => p.vendorId === selectedVendorFilter);
+      : newModels.filter((p) => p.vendorId === effectiveVendorFilter);
 
   const onScheduleCount = filteredProjects.filter((p) => p.overallStatus === 'On Schedule').length;
   const accelCount = filteredProjects.filter(
@@ -125,9 +131,9 @@ export const NewModelPage: React.FC = () => {
   const handleOpenCreateModal = () => {
     setNewVendorId(
       currentUser.vendorScope === 'ALL'
-        ? selectedVendorFilter === 'ALL'
+        ? effectiveVendorFilter === 'ALL'
           ? 'KHV'
-          : selectedVendorFilter
+          : effectiveVendorFilter
         : currentUser.vendorScope
     );
     setNewProjectCode('');
@@ -265,9 +271,32 @@ export const NewModelPage: React.FC = () => {
                 className="w-full h-44 object-cover"
               />
               <p className="text-xs text-[#475569] leading-relaxed">
-                {isKo
-                  ? 'CNC ON1(KHV)과 OPT LENS-X(DREAM TECH) 프로젝트가 계획보다 앞서 설비·JIG 준비를 마쳤습니다. 현재 만회 대책의 중심은 CNC ON3(KTECH)와 BAT-FRAME V3(HOJEONG)입니다.'
-                  : 'Dự án CNC ON1 (KHV) và OPT LENS-X (DREAM TECH) hoàn thành chuẩn bị máy & JIG vượt tiến độ. Trọng tâm giải cứu đang đặt tại CNC ON3 (KTECH) và BAT-FRAME V3 (HOJEONG).'}
+                {(() => {
+                  const leadingProjects = filteredProjects
+                    .filter((p) => p.overallStatus === 'On Schedule' || p.overallStatus === 'Completed')
+                    .slice(0, 2);
+                  const riskProjects = filteredProjects
+                    .filter((p) => p.overallStatus === 'Delayed' || p.overallStatus === 'Acceleration Required')
+                    .slice(0, 2);
+                  if (filteredProjects.length === 0) {
+                    return isKo
+                      ? '선택한 벤더 범위에 진행 중인 신모델 프로젝트가 없습니다.'
+                      : 'Hiện chưa có dự án Model mới nào trong phạm vi đang lọc.';
+                  }
+                  const leadText =
+                    leadingProjects.length > 0
+                      ? leadingProjects.map((p) => `${p.projectCode} (${p.vendorId})`).join(', ')
+                      : isKo
+                        ? '진행 중'
+                        : 'đang theo dõi';
+                  const riskText =
+                    riskProjects.length > 0
+                      ? riskProjects.map((p) => `${p.projectCode} (${p.vendorId})`).join(', ')
+                      : null;
+                  return isKo
+                    ? `${leadText} 프로젝트가 계획에 맞춰 순조롭게 진행 중입니다(${overallPrep}% 준비율).${riskText ? ` 현재 집중 만회 관리 대상: ${riskText}.` : ' 전체 프로젝트 지연 리스크 없음.'}`
+                    : `${leadText} đang giữ tiến độ chuẩn bị tốt (${overallPrep}%).${riskText ? ` Trọng tâm bám sát & tăng tốc: ${riskText}.` : ' Không ghi nhận dự án rủi ro trễ hạn trong phạm vi.'}`;
+                })()}
               </p>
             </div>
 
@@ -328,6 +357,11 @@ export const NewModelPage: React.FC = () => {
                 <div className="col-span-2">{isKo ? '테스트 런' : 'Test Run'}</div>
                 <div className="col-span-2 text-right">{isKo ? '마감일' : 'Deadline'}</div>
               </div>
+              {filteredProjects.length === 0 && (
+                <div className="py-6 text-center text-xs text-[#64748B] italic">
+                  {isKo ? '선택 범위 내 신모델 프로젝트가 없습니다.' : 'Chưa có dự án Model mới trong phạm vi đang lọc.'}
+                </div>
+              )}
               {filteredProjects.map((proj) => {
                 const prepAvg = Math.round(
                   (proj.prepSummary.machinePct +
@@ -608,36 +642,44 @@ export const NewModelPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
-                {filteredProjects.map((p) => (
-                  <tr
-                    key={p.id}
-                    onClick={() => setSelectedProjectId(p.id)}
-                    className="hover:bg-[#FAF7F0] cursor-pointer"
-                  >
-                    <td className="py-2.5 px-3">
-                      <div className="font-bold text-[#0B192C]">{p.projectCode}</div>
-                      <div className="text-[11px] text-[#475569]">{p.projectName}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <strong>{p.vendorId}</strong> · {p.lineCode} · {p.blockName}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.machinePct}%</td>
-                    <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.jigPct}%</td>
-                    <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.mroPct}%</td>
-                    <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.setPbaPct}%</td>
-                    <td className="py-2.5 px-3 font-mono-data">{p.deadline}</td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`px-2 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(p.overallStatus)}`}
-                      >
-                        {trOverallStatus(p.overallStatus)}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right">
-                      <ChevronRight className="w-4 h-4 inline text-[#475569]" />
+                {filteredProjects.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-6 text-center text-[#64748B] italic">
+                      {isKo ? '선택 범위 내 신모델 프로젝트가 없습니다.' : 'Chưa có dự án Model mới trong phạm vi đang lọc.'}
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredProjects.map((p) => (
+                    <tr
+                      key={p.id}
+                      onClick={() => setSelectedProjectId(p.id)}
+                      className="hover:bg-[#FAF7F0] cursor-pointer"
+                    >
+                      <td className="py-2.5 px-3">
+                        <div className="font-bold text-[#0B192C]">{p.projectCode}</div>
+                        <div className="text-[11px] text-[#475569]">{p.projectName}</div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <strong>{p.vendorId}</strong> · {p.lineCode} · {p.blockName}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.machinePct}%</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.jigPct}%</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.mroPct}%</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">{p.prepSummary.setPbaPct}%</td>
+                      <td className="py-2.5 px-3 font-mono-data">{p.deadline}</td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(p.overallStatus)}`}
+                        >
+                          {trOverallStatus(p.overallStatus)}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <ChevronRight className="w-4 h-4 inline text-[#475569]" />
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

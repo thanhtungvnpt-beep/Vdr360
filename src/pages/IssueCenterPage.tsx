@@ -41,6 +41,7 @@ export const IssueCenterPage: React.FC = () => {
     issues,
     articles,
     selectedVendorFilter,
+    isVendorLocked,
     addIssue,
     updateIssue,
     deleteIssue,
@@ -64,7 +65,18 @@ export const IssueCenterPage: React.FC = () => {
   } = usePlatform();
 
   const isKo = language === 'ko';
-  const isAdmin = currentUser.role === 'Central Group Admin';
+  const canApproveNews =
+    currentUser.role === 'Central Group Admin' ||
+    (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
+  const canManageOps = currentUser.canCreate && currentUser.canEdit;
+  const canGenerateAiBrief =
+    currentUser.canApproveAI || (currentUser.vendorScope === 'ALL' && currentUser.canCreate);
+  const effectiveVendorFilter: VendorId | 'ALL' =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? currentUser.vendorScope
+      : selectedVendorFilter;
+  const defaultScopedVendor: VendorId =
+    effectiveVendorFilter !== 'ALL' ? effectiveVendorFilter : 'KTECH';
 
   const ISSUE_TABS = [
     { id: 'overview', label: isKo ? '종합 현황' : 'Tổng quan' },
@@ -89,7 +101,7 @@ export const IssueCenterPage: React.FC = () => {
   const [draftAction, setDraftAction] = useState('');
   const [showNewModal, setShowNewModal] = useState(false);
 
-  const [newVendor, setNewVendor] = useState<VendorId>('KTECH');
+  const [newVendor, setNewVendor] = useState<VendorId>(defaultScopedVendor);
   const [newDept, setNewDept] = useState<DepartmentId>('Production');
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -109,7 +121,7 @@ export const IssueCenterPage: React.FC = () => {
   const [uploadingEvidence, setUploadingEvidence] = useState(false);
   const [uploadEvidenceErr, setUploadEvidenceErr] = useState<string | null>(null);
   const [showHandoverForm, setShowHandoverForm] = useState(false);
-  const [shVendor, setShVendor] = useState<VendorId>('KTECH');
+  const [shVendor, setShVendor] = useState<VendorId>(defaultScopedVendor);
   const [shTransition, setShTransition] = useState<'Day → Night' | 'Night → Day'>('Day → Night');
   const [shIncomingLead, setShIncomingLead] = useState('');
   const [shLinesSummary, setShLinesSummary] = useState('');
@@ -120,21 +132,33 @@ export const IssueCenterPage: React.FC = () => {
 
   const filteredIssues = issues
     .filter((i) => {
-      if (selectedVendorFilter !== 'ALL' && i.vendorId !== selectedVendorFilter) return false;
+      if (effectiveVendorFilter !== 'ALL' && i.vendorId !== effectiveVendorFilter) return false;
       if (deptFilter !== 'ALL' && i.department !== deptFilter) return false;
       if (subTab === 'overdue' && i.status !== 'Quá hạn') return false;
       return true;
     })
     .map((i) => trIssue(i, language));
 
-  const openCount = filteredIssues.filter((i) => i.status !== 'Đã giải quyết').length;
-  const criticalCount = filteredIssues.filter(
-    (i) => i.severity === 'Cao' && i.status !== 'Đã giải quyết'
-  ).length;
+  const openIssuesList = filteredIssues.filter((i) => i.status !== 'Đã giải quyết');
+  const openCount = openIssuesList.length;
+  const criticalCount = openIssuesList.filter((i) => i.severity === 'Cao').length;
+  const mediumOpenCount = openIssuesList.filter((i) => i.severity === 'Trung bình').length;
+  const lowOpenCount = openIssuesList.filter((i) => i.severity === 'Thấp').length;
   const overdueCount = filteredIssues.filter((i) => i.status === 'Quá hạn').length;
   const resolvedCount = filteredIssues.filter((i) => i.status === 'Đã giải quyết').length;
-  const mediumCount = filteredIssues.filter((i) => i.severity === 'Trung bình').length;
-  const lowCount = filteredIssues.filter((i) => i.severity === 'Thấp').length;
+
+  const priorityTopIssues = [...openIssuesList]
+    .sort((a, b) => {
+      const rank = (s: SeverityLevel) => (s === 'Cao' ? 0 : s === 'Trung bình' ? 1 : 2);
+      const rDiff = rank(a.severity) - rank(b.severity);
+      if (rDiff !== 0) return rDiff;
+      return (a.status === 'Quá hạn' ? 0 : 1) - (b.status === 'Quá hạn' ? 0 : 1);
+    })
+    .slice(0, 3);
+
+  const scopedArticles = articles.filter(
+    (a) => effectiveVendorFilter === 'ALL' || a.vendorId === effectiveVendorFilter
+  );
 
   const rawActiveIssue = selectedIssueId ? issues.find((i) => i.id === selectedIssueId) || null : null;
   const activeIssue: IssueRecord | null = rawActiveIssue ? trIssue(rawActiveIssue, language) : null;
@@ -203,9 +227,9 @@ export const IssueCenterPage: React.FC = () => {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
+    if (!newTitle.trim() || !canManageOps) return;
     addIssue({
-      vendorId: newVendor,
+      vendorId: isVendorLocked && currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : newVendor,
       department: newDept,
       title: newTitle.trim(),
       description: newDesc.trim() || newTitle.trim(),
@@ -276,30 +300,35 @@ export const IssueCenterPage: React.FC = () => {
                 )
               )}
             </select>
-            <button
-              type="button"
-              onClick={() => {
-                const count = runSlaAutoEscalation();
-                setSlaNotice(
-                  count > 0
-                    ? isKo
-                      ? `SLA 자동 스캔 완료: 기한 초과 이슈 ${count}건을 그룹 관제탑으로 긴급 에스컬레이션했습니다.`
-                      : `Quét SLA tự động: Đã leo thang khẩn ${count} vấn đề quá hạn lên Control Tower & Newsroom!`
-                    : isKo
-                      ? 'SLA 스캔 완료: 추가 에스컬레이션 대상이 없습니다.'
-                      : 'Quét SLA hoàn tất: Không có vấn đề mới vượt ngưỡng SLA.'
-                );
-                setTimeout(() => setSlaNotice(null), 4000);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#1E3A5F] cursor-pointer"
-            >
-              <Clock className="w-3.5 h-3.5 text-[#FDE68A]" />
-              {isKo ? 'SLA 자동 스캔' : 'Quét SLA tự động'}
-            </button>
-            {currentUser.canCreate && (
+            {canManageOps && (
               <button
                 type="button"
-                onClick={() => setShowNewModal(true)}
+                onClick={() => {
+                  const count = runSlaAutoEscalation();
+                  setSlaNotice(
+                    count > 0
+                      ? isKo
+                        ? `SLA 자동 스캔 완료: 기한 초과 이슈 ${count}건을 그룹 관제탑으로 긴급 에스컬레이션했습니다.`
+                        : `Quét SLA tự động: Đã leo thang khẩn ${count} vấn đề quá hạn lên Control Tower & Newsroom!`
+                      : isKo
+                        ? 'SLA 스캔 완료: 추가 에스컬레이션 대상이 없습니다.'
+                        : 'Quét SLA hoàn tất: Không có vấn đề mới vượt ngưỡng SLA.'
+                  );
+                  setTimeout(() => setSlaNotice(null), 4000);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#1E3A5F] cursor-pointer"
+              >
+                <Clock className="w-3.5 h-3.5 text-[#FDE68A]" />
+                {isKo ? 'SLA 자동 스캔' : 'Quét SLA tự động'}
+              </button>
+            )}
+            {canManageOps && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNewVendor(defaultScopedVendor);
+                  setShowNewModal(true);
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -315,6 +344,23 @@ export const IssueCenterPage: React.FC = () => {
           {slaNotice}
         </div>
       )}
+
+      <div className="bg-[#F2EDE1] border border-[#D4CCB8] px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-[#14181F]">
+          {isKo
+            ? `운영 권한: ${currentUser.role} · 범위 ${currentUser.vendorScope}`
+            : `Phân quyền Control Tower: ${currentUser.role} · Phạm vi ${currentUser.vendorScope}`}
+        </span>
+        <span className="text-[#475569]">
+          {canManageOps
+            ? isKo
+              ? '이슈 등록·에스컬레이션·SLA 스캔 및 완료 승인 가능'
+              : 'Được tạo sự cố, quét SLA, chuyển cấp & phê duyệt đóng'
+            : isKo
+              ? '현장 진행 상태/코멘트/증빙 업데이트 가능 (완료 승인은 관리자 전용)'
+              : 'Chỉ cập nhật tiến độ, bình luận & ảnh chứng minh (Đóng sự cố cần Quản lý)'}
+        </span>
+      </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <KpiEditorialBox
@@ -352,16 +398,20 @@ export const IssueCenterPage: React.FC = () => {
                 : `Cập nhật ${openCount} vấn đề đang mở, ${criticalCount} vấn đề mức độ Cao cần ưu tiên`}
             </h2>
             <p className="text-xs text-[#475569]">
-              {isKo
-                ? '금일 핵심 이슈: I-003(KTECH CNC ON3 셋업 지연), I-006(NCR-408 불량률 1.48% 초과), I-004(DAAL 인력 8% 부족). 아래 행을 클릭하여 상세 이력 확인 및 승인을 진행하세요.'
-                : 'Trọng tâm điều hành hôm nay: I-003 (Chậm Setup Line CNC ON3 tại KTECH), I-006 (NCR-408 vượt ngưỡng 1.48%) và I-004 (Thiếu 8% nhân lực tại DAAL). Nhấp từng dòng bên dưới để mở hồ sơ chi tiết.'}
+              {priorityTopIssues.length === 0
+                ? isKo
+                  ? `${effectiveVendorFilter === 'ALL' ? '전체' : effectiveVendorFilter} 범위에 미결 이슈가 없습니다.`
+                  : `Hiện không có vấn đề tồn đọng trong phạm vi ${effectiveVendorFilter === 'ALL' ? 'toàn Group' : effectiveVendorFilter}.`
+                : isKo
+                  ? `중점 모니터링(${effectiveVendorFilter === 'ALL' ? '전체 7개 벤더' : effectiveVendorFilter}): ${priorityTopIssues.map((it) => `${it.id} (${it.vendorId}: ${it.title})`).join(' · ')}. 아래 행을 클릭해 상세 이력을 확인하세요.`
+                  : `Trọng tâm ${effectiveVendorFilter === 'ALL' ? 'toàn Group' : effectiveVendorFilter}: ${priorityTopIssues.map((it) => `${it.id} (${it.vendorId}: ${it.title})`).join(' · ')}. Nhấp từng dòng bên dưới để mở hồ sơ chi tiết.`}
             </p>
             <div className="grid grid-cols-4 gap-2.5 text-center">
               <div className="border border-[#D4CCB8] bg-[#FAF7F0] py-2">
                 <div className="text-[11px] font-semibold text-[#475569]">
-                  {isKo ? '전체 이슈' : 'Tổng vấn đề'}
+                  {isKo ? '미결 합계' : 'Đang mở'}
                 </div>
-                <div className="text-xl font-black font-mono-data">{filteredIssues.length}</div>
+                <div className="text-xl font-black font-mono-data">{openCount}</div>
               </div>
               <div className="border border-[#FECACA] bg-[#FEE2E2]/40 py-2">
                 <div className="text-[11px] font-semibold text-[#B91C1C]">
@@ -373,13 +423,13 @@ export const IssueCenterPage: React.FC = () => {
                 <div className="text-[11px] font-semibold text-[#B45309]">
                   {isKo ? '보통' : 'Trung bình'}
                 </div>
-                <div className="text-xl font-black font-mono-data text-[#B45309]">{mediumCount}</div>
+                <div className="text-xl font-black font-mono-data text-[#B45309]">{mediumOpenCount}</div>
               </div>
               <div className="border border-[#BBF7D0] bg-[#DCFCE7]/40 py-2">
                 <div className="text-[11px] font-semibold text-[#15803D]">
                   {isKo ? '낮음' : 'Thấp'}
                 </div>
-                <div className="text-xl font-black font-mono-data text-[#15803D]">{lowCount}</div>
+                <div className="text-xl font-black font-mono-data text-[#15803D]">{lowOpenCount}</div>
               </div>
             </div>
           </div>
@@ -412,35 +462,39 @@ export const IssueCenterPage: React.FC = () => {
                   {isKo ? '새 기사 작성' : 'Soạn bản tin mới'}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => generateAiMorningBrief()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
-              >
-                <Cpu className="w-3.5 h-3.5 text-[#FDE68A]" />
-                {isKo ? 'AI 일일 브리핑 생성' : 'AI Tổng hợp bản tin đầu ca'}
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const log = await dispatchOutboundAlert(
-                    'Email Digest',
-                    'VENDOR DAILY Newsroom Morning Dispatch',
-                    selectedVendorFilter,
-                    `Published dispatches summary (${articles.filter((a) => (a.publishStatus ?? 'Published') === 'Published').length} articles).`
-                  );
-                  setDispatchBanner(
-                    isKo
-                      ? `[${log.channel}] 발송 완료 (${log.status})`
-                      : `Đã phát hành bản tin qua [${log.channel}] (${log.status})`
-                  );
-                  setTimeout(() => setDispatchBanner(null), 3500);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B192C] bg-white text-[#0B192C] text-xs font-bold hover:bg-[#F2EDE1] cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                {isKo ? '일일 다이제스트 발송' : 'Gửi Digest sáng'}
-              </button>
+              {canGenerateAiBrief && (
+                <button
+                  type="button"
+                  onClick={() => generateAiMorningBrief()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
+                >
+                  <Cpu className="w-3.5 h-3.5 text-[#FDE68A]" />
+                  {isKo ? 'AI 일일 브리핑 생성' : 'AI Tổng hợp bản tin đầu ca'}
+                </button>
+              )}
+              {canManageOps && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const log = await dispatchOutboundAlert(
+                      'Email Digest',
+                      `VENDOR DAILY Newsroom Morning Dispatch (${effectiveVendorFilter})`,
+                      effectiveVendorFilter,
+                      `Published dispatches summary (${scopedArticles.filter((a) => (a.publishStatus ?? 'Published') === 'Published').length} articles).`
+                    );
+                    setDispatchBanner(
+                      isKo
+                        ? `[${log.channel}] 발송 완료 (${log.status})`
+                        : `Đã phát hành bản tin qua [${log.channel}] (${log.status})`
+                    );
+                    setTimeout(() => setDispatchBanner(null), 3500);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#0B192C] bg-white text-[#0B192C] text-xs font-bold hover:bg-[#F2EDE1] cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {isKo ? '일일 다이제스트 발송' : 'Gửi Digest sáng'}
+                </button>
+              )}
             </div>
           </div>
           {dispatchBanner && (
@@ -455,7 +509,7 @@ export const IssueCenterPage: React.FC = () => {
                 {isKo ? '발행 완료 (Published)' : 'Đã xuất bản (Published)'}
               </div>
               <div className="text-xl font-black font-mono-data text-[#15803D] mt-0.5">
-                {articles.filter((a) => (a.publishStatus ?? 'Published') === 'Published').length}
+                {scopedArticles.filter((a) => (a.publishStatus ?? 'Published') === 'Published').length}
               </div>
             </div>
             <div className="bg-white border border-[#D4CCB8] p-3">
@@ -463,7 +517,7 @@ export const IssueCenterPage: React.FC = () => {
                 {isKo ? '승인 대기 (Pending)' : 'Chờ tòa soạn duyệt'}
               </div>
               <div className="text-xl font-black font-mono-data text-[#D97706] mt-0.5">
-                {articles.filter((a) => a.publishStatus === 'Pending Review').length}
+                {scopedArticles.filter((a) => a.publishStatus === 'Pending Review').length}
               </div>
             </div>
             <div className="bg-white border border-[#D4CCB8] p-3">
@@ -471,7 +525,7 @@ export const IssueCenterPage: React.FC = () => {
                 {isKo ? '자동 발행 (Auto-Dispatch)' : 'Tự động từ sự cố'}
               </div>
               <div className="text-xl font-black font-mono-data text-[#0B192C] mt-0.5">
-                {articles.filter((a) => a.sourceType === 'Auto-Dispatch').length}
+                {scopedArticles.filter((a) => a.sourceType === 'Auto-Dispatch').length}
               </div>
             </div>
             <div className="bg-white border border-[#D4CCB8] p-3">
@@ -479,7 +533,7 @@ export const IssueCenterPage: React.FC = () => {
                 {isKo ? '초안 (Draft)' : 'Bản nháp (Draft)'}
               </div>
               <div className="text-xl font-black font-mono-data text-[#64748B] mt-0.5">
-                {articles.filter((a) => a.publishStatus === 'Draft').length}
+                {scopedArticles.filter((a) => a.publishStatus === 'Draft').length}
               </div>
             </div>
           </div>
@@ -510,10 +564,10 @@ export const IssueCenterPage: React.FC = () => {
                 ))}
               </div>
               <span className="text-[11px] text-[#64748B]">
-                {isAdmin
+                {canApproveNews
                   ? isKo
-                    ? '총괄 관리자: 기사 승인 및 1면 고정 가능'
-                    : 'Central Admin: Có quyền duyệt đăng & ghim trang nhất'
+                    ? '편집국 승인 권한: 기사 승인 및 1면 고정 가능'
+                    : 'Quyền Ban biên tập: Có quyền duyệt đăng & ghim trang nhất'
                   : isKo
                     ? `현재 역할 (${currentUser.role})`
                     : `Vai trò hiện tại (${currentUser.role})`}
@@ -533,11 +587,10 @@ export const IssueCenterPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5DEC9]">
-                  {articles
+                  {scopedArticles
                     .filter((a) => {
                       const st = a.publishStatus ?? 'Published';
                       if (newsStatusFilter !== 'ALL' && st !== newsStatusFilter) return false;
-                      if (selectedVendorFilter !== 'ALL' && a.vendorId !== selectedVendorFilter) return false;
                       return true;
                     })
                     .map((raw) => {
@@ -583,7 +636,7 @@ export const IssueCenterPage: React.FC = () => {
                           </td>
                           <td className="py-2.5 px-3 text-right">
                             <div className="inline-flex items-center gap-1.5">
-                              {isAdmin && st !== 'Published' && (
+                              {canApproveNews && st !== 'Published' && (
                                 <button
                                   type="button"
                                   onClick={() => updateArticle(raw.id, { publishStatus: 'Published' })}
@@ -592,7 +645,7 @@ export const IssueCenterPage: React.FC = () => {
                                   {isKo ? '승인' : 'Duyệt đăng'}
                                 </button>
                               )}
-                              {isAdmin && st === 'Published' && (
+                              {canApproveNews && st === 'Published' && (
                                 <button
                                   type="button"
                                   onClick={() => updateArticle(raw.id, { pinned: !raw.pinned })}
@@ -653,10 +706,13 @@ export const IssueCenterPage: React.FC = () => {
                 </p>
               </div>
             </div>
-            {currentUser.canCreate && (
+            {canManageOps && (
               <button
                 type="button"
-                onClick={() => setShowHandoverForm((v) => !v)}
+                onClick={() => {
+                  setShVendor(defaultScopedVendor);
+                  setShowHandoverForm((v) => !v);
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -665,12 +721,12 @@ export const IssueCenterPage: React.FC = () => {
             )}
           </div>
 
-          {showHandoverForm && currentUser.canCreate && (
+          {showHandoverForm && canManageOps && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 addShiftHandover({
-                  vendorId: shVendor,
+                  vendorId: isVendorLocked && currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : shVendor,
                   date: '08 Dec 2026',
                   shiftTransition: shTransition,
                   outgoingLead: currentUser.name,
@@ -694,9 +750,10 @@ export const IssueCenterPage: React.FC = () => {
               <div>
                 <label className="block font-bold mb-1">Vendor</label>
                 <select
-                  value={shVendor}
+                  disabled={isVendorLocked}
+                  value={isVendorLocked && currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : shVendor}
                   onChange={(e) => setShVendor(e.target.value as VendorId)}
-                  className="w-full border border-[#D4CCB8] px-2 py-1.5 bg-white font-semibold"
+                  className="w-full border border-[#D4CCB8] px-2 py-1.5 bg-white font-semibold disabled:opacity-70"
                 >
                   {vendors.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -773,73 +830,85 @@ export const IssueCenterPage: React.FC = () => {
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {shiftHandovers
-              .filter((h) => selectedVendorFilter === 'ALL' || h.vendorId === selectedVendorFilter)
-              .map((h) => (
-                <div key={h.id} className="bg-white border border-[#D4CCB8] p-4 text-xs space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-data font-bold text-[#0B192C]">{h.id}</span>
-                      <span className="px-2 py-0.5 bg-[#0B192C] text-white font-bold text-[10px]">
-                        {h.vendorId}
-                      </span>
-                      <span className="font-mono-data font-semibold text-[#475569]">
-                        {h.date} · {h.shiftTransition}
-                      </span>
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        h.status === 'Signed Off'
-                          ? 'bg-[#DCFCE7] text-[#15803D]'
-                          : 'bg-[#FEF3C7] text-[#B45309]'
-                      }`}
-                    >
-                      {h.status === 'Signed Off'
-                        ? isKo
-                          ? `인수 완료 (${h.signedOffAt || ''})`
-                          : `Đã nhận ca (${h.signedOffAt || ''})`
-                        : isKo
-                          ? '서명 대기'
-                          : 'Chờ xác nhận ca'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="bg-[#FAF7F0] p-2 border border-[#E5DEC9]">
-                      <div className="text-[#64748B]">{isKo ? '인계자 (Outgoing)' : 'Ca giao (Outgoing)'}</div>
-                      <div className="font-bold text-[#14181F]">{h.outgoingLead}</div>
-                    </div>
-                    <div className="bg-[#FAF7F0] p-2 border border-[#E5DEC9]">
-                      <div className="text-[#64748B]">{isKo ? '인수자 (Incoming)' : 'Ca nhận (Incoming)'}</div>
-                      <div className="font-bold text-[#14181F]">{h.incomingLead}</div>
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <div>
-                      <strong>{isKo ? '라인:' : 'Dây chuyền:'}</strong> {h.linesRunningSummary}
-                    </div>
-                    <div>
-                      <strong>{isKo ? '설비 고장:' : 'Máy dừng:'}</strong>{' '}
-                      <span className="text-[#B91C1C]">{h.openBreakdowns}</span>
-                    </div>
-                    <div>
-                      <strong>MRO:</strong> {h.pendingMroParts} · <strong>QA Hold:</strong> {h.qualityHolds}
-                    </div>
-                    <div className="text-[#475569] italic">{h.notes}</div>
-                  </div>
-                  {h.status === 'Pending Sign-off' && currentUser.canEdit && (
-                    <div className="pt-1 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => signOffShiftHandover(h.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#15803D] text-white font-bold hover:bg-[#166534] cursor-pointer"
+            {shiftHandovers.filter(
+              (h) => effectiveVendorFilter === 'ALL' || h.vendorId === effectiveVendorFilter
+            ).length === 0 ? (
+              <div className="lg:col-span-2 bg-white border border-[#D4CCB8] p-6 text-center text-xs text-[#64748B] italic">
+                {isKo
+                  ? '선택한 범위 내 교대 인수인계 기록이 없습니다.'
+                  : 'Chưa có biên bản bàn giao ca nào trong phạm vi đang lọc.'}
+              </div>
+            ) : (
+              shiftHandovers
+                .filter((h) => effectiveVendorFilter === 'ALL' || h.vendorId === effectiveVendorFilter)
+                .map((h) => (
+                  <div key={h.id} className="bg-white border border-[#D4CCB8] p-4 text-xs space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-data font-bold text-[#0B192C]">{h.id}</span>
+                        <span className="px-2 py-0.5 bg-[#0B192C] text-white font-bold text-[10px]">
+                          {h.vendorId}
+                        </span>
+                        <span className="font-mono-data font-semibold text-[#475569]">
+                          {h.date} · {h.shiftTransition}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          h.status === 'Signed Off'
+                            ? 'bg-[#DCFCE7] text-[#15803D]'
+                            : 'bg-[#FEF3C7] text-[#B45309]'
+                        }`}
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        {isKo ? '인수 확인 (Sign-off)' : 'Xác nhận nhận ca (Sign-off)'}
-                      </button>
+                        {h.status === 'Signed Off'
+                          ? isKo
+                            ? `인수 완료 (${h.signedOffAt || ''})`
+                            : `Đã nhận ca (${h.signedOffAt || ''})`
+                          : isKo
+                            ? '서명 대기'
+                            : 'Chờ xác nhận ca'}
+                      </span>
                     </div>
-                  )}
-                </div>
-              ))}
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="bg-[#FAF7F0] p-2 border border-[#E5DEC9]">
+                        <div className="text-[#64748B]">{isKo ? '인계자 (Outgoing)' : 'Ca giao (Outgoing)'}</div>
+                        <div className="font-bold text-[#14181F]">{h.outgoingLead}</div>
+                      </div>
+                      <div className="bg-[#FAF7F0] p-2 border border-[#E5DEC9]">
+                        <div className="text-[#64748B]">{isKo ? '인수자 (Incoming)' : 'Ca nhận (Incoming)'}</div>
+                        <div className="font-bold text-[#14181F]">{h.incomingLead}</div>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div>
+                        <strong>{isKo ? '라인:' : 'Dây chuyền:'}</strong> {h.linesRunningSummary}
+                      </div>
+                      <div>
+                        <strong>{isKo ? '설비 고장:' : 'Máy dừng:'}</strong>{' '}
+                        <span className="text-[#B91C1C]">{h.openBreakdowns}</span>
+                      </div>
+                      <div>
+                        <strong>MRO:</strong> {h.pendingMroParts} · <strong>QA Hold:</strong> {h.qualityHolds}
+                      </div>
+                      <div className="text-[#475569] italic">{h.notes}</div>
+                    </div>
+                    {h.status === 'Pending Sign-off' &&
+                      currentUser.canEdit &&
+                      (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === h.vendorId) && (
+                        <div className="pt-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => signOffShiftHandover(h.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#15803D] text-white font-bold hover:bg-[#166534] cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {isKo ? '인수 확인 (Sign-off)' : 'Xác nhận nhận ca (Sign-off)'}
+                          </button>
+                        </div>
+                      )}
+                  </div>
+                ))
+            )}
           </div>
         </div>
       )}
@@ -869,6 +938,15 @@ export const IssueCenterPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5DEC9]">
+              {filteredIssues.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="py-8 text-center text-[#64748B] italic">
+                    {isKo
+                      ? '선택한 필터 범위 내 이슈가 없습니다.'
+                      : 'Không có vấn đề nào trong bộ lọc hiện tại.'}
+                  </td>
+                </tr>
+              )}
               {filteredIssues.map((iss) => {
                 const rawRef = issues.find((r) => r.id === iss.id);
                 const limitHrs = rawRef?.slaHours ?? (iss.severity === 'Cao' ? 4 : iss.severity === 'Trung bình' ? 12 : 24);
@@ -942,7 +1020,9 @@ export const IssueCenterPage: React.FC = () => {
                       <option value="Đang xử lý">{trIssueStatus('Đang xử lý', language)}</option>
                       <option value="Quá hạn">{trIssueStatus('Quá hạn', language)}</option>
                       <option value="Kế hoạch">{trIssueStatus('Kế hoạch', language)}</option>
-                      <option value="Đã giải quyết">{trIssueStatus('Đã giải quyết', language)}</option>
+                      <option value="Đã giải quyết" disabled={!canManageOps && iss.status !== 'Đã giải quyết'}>
+                        {trIssueStatus('Đã giải quyết', language)}
+                      </option>
                     </select>
                   </td>
                   <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
@@ -1130,7 +1210,7 @@ export const IssueCenterPage: React.FC = () => {
                 )}
               </div>
 
-              {currentUser.canEdit && (
+              {canManageOps && (
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -1417,9 +1497,10 @@ export const IssueCenterPage: React.FC = () => {
                 <div>
                   <label className="block font-bold mb-1">Vendor</label>
                   <select
-                    value={newVendor}
+                    disabled={isVendorLocked}
+                    value={isVendorLocked && currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : newVendor}
                     onChange={(e) => setNewVendor(e.target.value as VendorId)}
-                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 disabled:opacity-70"
                   >
                     {vendors.map((v) => (
                       <option key={v.id} value={v.id}>

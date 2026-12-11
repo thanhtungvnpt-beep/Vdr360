@@ -31,10 +31,15 @@ export const ManpowerPage: React.FC = () => {
     updateManpowerDept,
     setActivePage,
     currentUser,
+    isVendorLocked,
     language,
   } = usePlatform();
 
   const isKo = language === 'ko';
+  const effectiveVendorFilter: VendorId | 'ALL' =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? currentUser.vendorScope
+      : selectedVendorFilter;
 
   const MANPOWER_TABS = [
     { id: 'overview', label: isKo ? '개요 (Overview)' : 'Overview' },
@@ -82,13 +87,17 @@ export const ManpowerPage: React.FC = () => {
   };
 
   const filteredVendors =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? vendors
-      : vendors.filter((v) => v.id === selectedVendorFilter);
+      : vendors.filter((v) => v.id === effectiveVendorFilter);
   const filteredDepts =
-    selectedVendorFilter === 'ALL'
+    effectiveVendorFilter === 'ALL'
       ? manpowerDepts
-      : manpowerDepts.filter((d) => d.vendorId === selectedVendorFilter);
+      : manpowerDepts.filter((d) => d.vendorId === effectiveVendorFilter);
+  const filteredShortages =
+    effectiveVendorFilter === 'ALL'
+      ? skillShortages
+      : skillShortages.filter((sk) => sk.affectedVendors.includes(effectiveVendorFilter));
 
   const plannedTotal = filteredVendors.reduce((a, v) => a + v.manpowerPlanned, 0);
   const actualTotal = filteredVendors.reduce((a, v) => a + v.manpowerActual, 0);
@@ -98,19 +107,28 @@ export const ManpowerPage: React.FC = () => {
     filteredDepts.reduce((a, d) => a + d.skillCoveragePct, 0) / Math.max(1, filteredDepts.length)
   );
 
-  const barData = vendors.map((v) => ({
+  const barData = filteredVendors.map((v) => ({
     vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
     actual: v.manpowerActual,
     planned: v.manpowerPlanned,
   }));
 
-  const weeklyTrend = WEEKLY_HEALTH_TREND.map((w) => ({
+  const weeklyTrend = WEEKLY_HEALTH_TREND.map((w, idx) => ({
     ...w,
+    manpowerPct:
+      idx === WEEKLY_HEALTH_TREND.length - 1 ? Number(achievementPct) : w.manpowerPct,
     week: isKo && w.week === 'Tuần này' ? '금주' : w.week,
   }));
 
-  const surplusVendors = vendors.filter((v) => v.manpowerActual > v.manpowerPlanned);
-  const deficitVendors = vendors.filter((v) => v.manpowerActual < v.manpowerPlanned);
+  const surplusVendors = filteredVendors.filter((v) => v.manpowerActual > v.manpowerPlanned);
+  const deficitVendors = filteredVendors.filter((v) => v.manpowerActual < v.manpowerPlanned);
+
+  const topDeficitVendor = [...filteredVendors].sort(
+    (a, b) => (b.manpowerPlanned - b.manpowerActual) - (a.manpowerPlanned - a.manpowerActual)
+  )[0];
+  const topSurplusVendor = [...filteredVendors].sort(
+    (a, b) => (b.manpowerActual - b.manpowerPlanned) - (a.manpowerActual - a.manpowerPlanned)
+  )[0];
 
   const handleDispatchSupport = (fromId: VendorId, toId: VendorId, headcount: number) => {
     if (!canDispatchCrossVendor) return;
@@ -185,8 +203,8 @@ export const ManpowerPage: React.FC = () => {
               </span>
               <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
                 {isKo
-                  ? `그룹 인력 충족률 ${achievementPct}%; DAAL·KTECH CNC 및 셋업 기술자 긴급 보충 필요`
-                  : `Nhân lực toàn Group đạt ${achievementPct}%; DAAL và KTECH cần bổ sung kỹ thuật viên CNC & Setup`}
+                  ? `${effectiveVendorFilter === 'ALL' ? '그룹' : effectiveVendorFilter} 인력 충족률 ${achievementPct}% — ${shortageTotal > 0 ? `부족 ${shortageTotal}명 집중 보충` : '정원 대비 안정 충족'}`
+                  : `Nhân lực ${effectiveVendorFilter === 'ALL' ? 'toàn Group' : effectiveVendorFilter} đạt ${achievementPct}% — ${shortageTotal > 0 ? `thiếu ${shortageTotal} nhân sự cần bổ sung` : 'đáp ứng ổn định định biên'}`}
               </h2>
               <EditorialImage
                 src={IMAGE_ASSETS.manpowerTeam}
@@ -199,9 +217,13 @@ export const ManpowerPage: React.FC = () => {
                 className="w-full h-44 object-cover"
               />
               <p className="text-xs text-[#475569] leading-relaxed">
-                {isKo
-                  ? 'HOJEONG VINA는 정원 대비 +30명 여유 인력을 확보하여 W49 기간 중 DAAL CNC 가공팀의 8% 인력 부족을 해소하기 위해 숙련 기술자 14명을 임시 파견했습니다.'
-                  : 'HOJEONG VINA đang vượt định biên 30 nhân sự và đã cử 14 kỹ thuật viên hỗ trợ tạm thời cho DAAL trong tuần W49 nhằm bù đắp mức thiếu hụt 8% tại tổ gia công CNC.'}
+                {topDeficitVendor && topDeficitVendor.manpowerActual < topDeficitVendor.manpowerPlanned
+                  ? isKo
+                    ? `${topDeficitVendor.id}는 현재 정원 대비 ${topDeficitVendor.manpowerPlanned - topDeficitVendor.manpowerActual}명(${topDeficitVendor.manpowerActual}/${topDeficitVendor.manpowerPlanned}) 부족 상태입니다.${topSurplusVendor && topSurplusVendor.manpowerActual > topSurplusVendor.manpowerPlanned ? ` ${topSurplusVendor.id}(+${topSurplusVendor.manpowerActual - topSurplusVendor.manpowerPlanned}명) 등 여유 인력 지원 조정을 권장합니다.` : ''}`
+                    : `${topDeficitVendor.id} đang thiếu ${topDeficitVendor.manpowerPlanned - topDeficitVendor.manpowerActual} nhân sự (${topDeficitVendor.manpowerActual}/${topDeficitVendor.manpowerPlanned}).${topSurplusVendor && topSurplusVendor.manpowerActual > topSurplusVendor.manpowerPlanned ? ` Có thể xem xét điều phối chi viện từ ${topSurplusVendor.id} (+${topSurplusVendor.manpowerActual - topSurplusVendor.manpowerPlanned}).` : ''}`
+                  : isKo
+                    ? `선택 범위 내 전체 정원 충족(${actualTotal.toLocaleString()}/${plannedTotal.toLocaleString()}명), 숙련도 커버리지 ${avgSkillCoverage}%입니다.`
+                    : `Phạm vi đang lọc đáp ứng đủ định biên (${actualTotal.toLocaleString()}/${plannedTotal.toLocaleString()} nhân sự), độ phủ kỹ năng đạt ${avgSkillCoverage}%.`}
               </p>
             </div>
 
@@ -210,22 +232,31 @@ export const ManpowerPage: React.FC = () => {
                 {isKo ? '핵심 직무별 인력 부족 현황' : 'Thiếu hụt theo nhóm kỹ năng trọng yếu'}
               </div>
               <div className="divide-y divide-[#E5DEC9]">
-                {skillShortages.map((sk) => (
-                  <div key={sk.skill} className="py-2 flex items-center justify-between text-xs">
-                    <div>
-                      <div className="font-semibold text-[#14181F]">{sk.skill}</div>
-                      <div className="text-[11px] text-[#64748B]">
-                        {isKo ? '영향 벤더' : 'Ảnh hưởng'}: {sk.affectedVendors.join(', ')}
+                {filteredShortages.length === 0 ? (
+                  <div className="py-4 text-center text-xs text-[#64748B]">
+                    {isKo ? '해당 범위 내 중점 직무 부족 경고가 없습니다.' : 'Không ghi nhận cảnh báo thiếu hụt kỹ năng trọng yếu trong phạm vi.'}
+                  </div>
+                ) : (
+                  filteredShortages.map((sk) => (
+                    <div key={sk.skill} className="py-2 flex items-center justify-between text-xs">
+                      <div>
+                        <div className="font-semibold text-[#14181F]">{sk.skill}</div>
+                        <div className="text-[11px] text-[#64748B]">
+                          {isKo ? '영향 벤더' : 'Ảnh hưởng'}:{' '}
+                          {effectiveVendorFilter === 'ALL'
+                            ? sk.affectedVendors.join(', ')
+                            : effectiveVendorFilter}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <SeverityStamp severity={sk.criticality} />
+                        <span className="font-mono-data text-base font-black text-[#B91C1C]">
+                          {sk.shortageCount}
+                        </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2.5">
-                      <SeverityStamp severity={sk.criticality} />
-                      <span className="font-mono-data text-base font-black text-[#B91C1C]">
-                        {sk.shortageCount}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -240,7 +271,7 @@ export const ManpowerPage: React.FC = () => {
                   <BarChart data={barData} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
                     <XAxis dataKey="vendor" tick={{ fontSize: 11 }} />
-                    <YAxis domain={[300, 500]} tick={{ fontSize: 11 }} />
+                    <YAxis domain={[0, 'auto']} tick={{ fontSize: 11 }} />
                     <Tooltip />
                     <Bar dataKey="actual" name={isKo ? '실투입 (명)' : 'Thực tế (người)'}>
                       {barData.map((entry) => (
@@ -360,69 +391,81 @@ export const ManpowerPage: React.FC = () => {
               <div className="font-bold uppercase text-[#15803D]">
                 {isKo ? '여유 정원 벤더 (지원 가능)' : 'Vendor dư định biên (Có thể chi viện)'}
               </div>
-              {surplusVendors.map((v) => (
-                <div key={v.id} className="bg-white border border-[#E5DEC9] p-2.5 flex items-center justify-between">
-                  <div>
-                    <strong>{v.id}</strong>
-                    <div className="font-mono-data text-[#475569]">
-                      {v.manpowerActual} / {v.manpowerPlanned} (+{v.manpowerActual - v.manpowerPlanned})
-                    </div>
-                  </div>
-                  <span className="font-mono-data font-bold text-[#15803D]">SURPLUS</span>
+              {surplusVendors.length === 0 ? (
+                <div className="bg-white border border-[#E5DEC9] p-3 text-[#64748B]">
+                  {isKo ? '현재 범위 내 여유 인력 벤더가 없습니다.' : 'Không có Vendor dư định biên trong phạm vi.'}
                 </div>
-              ))}
+              ) : (
+                surplusVendors.map((v) => (
+                  <div key={v.id} className="bg-white border border-[#E5DEC9] p-2.5 flex items-center justify-between">
+                    <div>
+                      <strong>{v.id}</strong>
+                      <div className="font-mono-data text-[#475569]">
+                        {v.manpowerActual} / {v.manpowerPlanned} (+{v.manpowerActual - v.manpowerPlanned})
+                      </div>
+                    </div>
+                    <span className="font-mono-data font-bold text-[#15803D]">SURPLUS</span>
+                  </div>
+                ))
+              )}
             </div>
 
             <div className="border border-[#D4CCB8] bg-[#FAF7F0] p-3.5 space-y-2">
               <div className="font-bold uppercase text-[#B91C1C]">
                 {isKo ? '인력 부족 벤더 (지원 필요)' : 'Vendor đang thiếu hụt (Cần bổ sung)'}
               </div>
-              {deficitVendors.map((v) => {
-                const gap = v.manpowerPlanned - v.manpowerActual;
-                const donor = surplusVendors[0];
-                const qty = dispatchCounts[v.id] ?? 5;
-                return (
-                  <div key={v.id} className="bg-white border border-[#E5DEC9] p-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <strong>{v.id}</strong>
-                      <div className="font-mono-data text-[#B91C1C]">
-                        {v.manpowerActual} / {v.manpowerPlanned} (-{gap})
+              {deficitVendors.length === 0 ? (
+                <div className="bg-white border border-[#E5DEC9] p-3 text-[#15803D]">
+                  {isKo ? '현재 범위 내 정원 미달 벤더가 없습니다.' : 'Không có Vendor thiếu hụt định biên trong phạm vi.'}
+                </div>
+              ) : (
+                deficitVendors.map((v) => {
+                  const gap = v.manpowerPlanned - v.manpowerActual;
+                  const donor = surplusVendors[0];
+                  const qty = dispatchCounts[v.id] ?? 5;
+                  return (
+                    <div key={v.id} className="bg-white border border-[#E5DEC9] p-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <strong>{v.id}</strong>
+                        <div className="font-mono-data text-[#B91C1C]">
+                          {v.manpowerActual} / {v.manpowerPlanned} (-{gap})
+                        </div>
                       </div>
+                      {canDispatchCrossVendor && donor ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={qty}
+                            onChange={(e) =>
+                              setDispatchCounts((prev) => ({
+                                ...prev,
+                                [v.id]: Math.max(1, Number(e.target.value) || 1),
+                              }))
+                            }
+                            aria-label={`Support headcount for ${v.id}`}
+                            className="w-14 border border-[#D4CCB8] px-1.5 py-1 text-right font-mono-data bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleDispatchSupport(donor.id, v.id, qty)}
+                            className="px-2.5 py-1 bg-[#0B192C] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ArrowRightLeft className="w-3 h-3" />
+                            {isKo ? `${donor.id}에서 파견` : `Điều từ ${donor.id}`}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
+                          <Lock className="w-3 h-3" />
+                          {isKo ? 'Group Admin 전용' : 'Chỉ Group Admin điều phối'}
+                        </span>
+                      )}
                     </div>
-                    {canDispatchCrossVendor && donor ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={1}
-                          max={50}
-                          value={qty}
-                          onChange={(e) =>
-                            setDispatchCounts((prev) => ({
-                              ...prev,
-                              [v.id]: Math.max(1, Number(e.target.value) || 1),
-                            }))
-                          }
-                          aria-label={`Support headcount for ${v.id}`}
-                          className="w-14 border border-[#D4CCB8] px-1.5 py-1 text-right font-mono-data bg-white"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleDispatchSupport(donor.id, v.id, qty)}
-                          className="px-2.5 py-1 bg-[#0B192C] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <ArrowRightLeft className="w-3 h-3" />
-                          {isKo ? `${donor.id}에서 파견` : `Điều từ ${donor.id}`}
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-[#64748B]">
-                        <Lock className="w-3 h-3" />
-                        {isKo ? 'Group Admin 전용' : 'Chỉ Group Admin điều phối'}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
@@ -431,12 +474,23 @@ export const ManpowerPage: React.FC = () => {
       {/* DETAILED TABLES & ALLOCATION */}
       {subTab !== 'overview' && subTab !== 'skills' && (
         <div className="bg-white border border-[#D4CCB8]">
-          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8]">
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-serif-editorial text-base font-bold">
-              {isKo
-                ? '인력 배치, 근속연수 및 숙련도 커버리지 (행 클릭 시 교대조 상세 보기)'
-                : 'Bảng phân bổ Nhân lực, Thâm niên & Độ phủ Kỹ năng (Nhấp từng dòng để xem chi tiết ca)'}
+              {subTab === 'weekly-plan'
+                ? isKo
+                  ? '주간 인력 정원(Planned) 대비 충족 현황'
+                  : 'Kế hoạch Định biên Nhân lực Tuần & Tỷ lệ Đáp ứng'
+                : subTab === 'actual'
+                  ? isKo
+                    ? '일일 실투입 총원 점검 및 현장 입력'
+                    : 'Kiểm kê Quân số Thực tế Ngày & Chốt tổng đầu ca'
+                  : isKo
+                    ? '인력 배치, 근속연수 및 숙련도 커버리지 (행 클릭 시 교대조 상세 보기)'
+                    : 'Bảng phân bổ Nhân lực, Thâm niên & Độ phủ Kỹ năng (Nhấp từng dòng để xem chi tiết ca)'}
             </h3>
+            <span className="text-[11px] font-mono-data text-[#64748B]">
+              {filteredDepts.length} {isKo ? '개 벤더' : 'Vendor'}
+            </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">

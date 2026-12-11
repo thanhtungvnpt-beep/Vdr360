@@ -25,6 +25,7 @@ import {
   getTrendSeriesByRange,
 } from '../utils/kpiRollup';
 import { DEPT_LABELS_I18N, trArticle, trIssue, trStatus } from '../i18n/translations';
+import { DateRangePreset } from '../types/platform';
 
 export const ReportsPage: React.FC = () => {
   const {
@@ -34,13 +35,25 @@ export const ReportsPage: React.FC = () => {
     shipments,
     auditLogs,
     ncrs,
+    equipment,
+    materials,
+    newModels,
     selectedVendorFilter,
+    isVendorLocked,
+    currentUser,
     dateRange,
     dispatchOutboundAlert,
     setInspectVendorId,
     language,
   } = usePlatform();
   const isKo = language === 'ko';
+  const activeScope =
+    isVendorLocked && currentUser.vendorScope !== 'ALL'
+      ? currentUser.vendorScope
+      : selectedVendorFilter;
+  const canDispatchDigest = currentUser.canCreate && currentUser.canEdit;
+  const canExportAudit =
+    currentUser.role === 'Central Group Admin' || (currentUser.canCreate && currentUser.canEdit);
 
   const REPORT_TABS = [
     { id: 'daily', label: isKo ? '일일 보고서' : 'Daily Report' },
@@ -59,22 +72,39 @@ export const ReportsPage: React.FC = () => {
   const [bilingualPrint, setBilingualPrint] = useState(false);
 
   const filteredVendors =
-    selectedVendorFilter === 'ALL'
-      ? vendors
-      : vendors.filter((v) => v.id === selectedVendorFilter);
+    activeScope === 'ALL' ? vendors : vendors.filter((v) => v.id === activeScope);
   const filteredIssues =
-    selectedVendorFilter === 'ALL'
-      ? issues
-      : issues.filter((i) => i.vendorId === selectedVendorFilter);
-  const rangeMultiplier = getDateRangeMultiplier(dateRange);
-  const rangeLabel = getDateRangeLabel(dateRange, isKo);
+    activeScope === 'ALL' ? issues : issues.filter((i) => i.vendorId === activeScope);
+  const filteredArticles =
+    activeScope === 'ALL' ? articles : articles.filter((a) => a.vendorId === activeScope);
+  const scopedAuditLogs = useMemo(() => {
+    if (activeScope === 'ALL') return auditLogs;
+    const token = activeScope.toUpperCase();
+    return auditLogs.filter(
+      (log) =>
+        log.target.toUpperCase().includes(token) ||
+        log.action.toUpperCase().includes(token) ||
+        log.role.toUpperCase().includes(token)
+    );
+  }, [auditLogs, activeScope]);
+
+  const effectiveRange: DateRangePreset =
+    subTab === 'daily'
+      ? 'today'
+      : subTab === 'weekly'
+        ? '7d'
+        : subTab === 'monthly'
+          ? '30d'
+          : dateRange;
+  const rangeMultiplier = getDateRangeMultiplier(effectiveRange);
+  const rangeLabel = getDateRangeLabel(effectiveRange, isKo);
   const avgHealth = Math.round(
     filteredVendors.reduce((a, v) => a + v.healthScore, 0) / Math.max(1, filteredVendors.length)
   );
   const avgOee = Math.round(
     filteredVendors.reduce((a, v) => a + v.oee, 0) / Math.max(1, filteredVendors.length)
   );
-  const rangeTrend = getTrendSeriesByRange(dateRange, avgHealth, avgOee, isKo);
+  const rangeTrend = getTrendSeriesByRange(effectiveRange, avgHealth, avgOee, isKo);
 
   const exportExcel = () => {
     const rowsXml = filteredVendors
@@ -163,8 +193,8 @@ export const ReportsPage: React.FC = () => {
         v.healthScore,
         `"${v.status}"`,
         v.oee,
-        v.plannedOutput,
-        v.actualOutput,
+        v.plannedOutput * rangeMultiplier,
+        v.actualOutput * rangeMultiplier,
         v.defectRate,
         v.ppm,
         v.manpowerActual,
@@ -192,8 +222,9 @@ export const ReportsPage: React.FC = () => {
   };
 
   const exportAuditCsv = () => {
+    if (!canExportAudit) return;
     const header = ['Timestamp', 'User', 'Role', 'Action', 'Target'].join(',');
-    const lines = auditLogs.map((log) =>
+    const lines = scopedAuditLogs.map((log) =>
       [
         `"${log.timestamp.replace(/"/g, '""')}"`,
         `"${log.user.replace(/"/g, '""')}"`,
@@ -207,7 +238,7 @@ export const ReportsPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `VENDOR_360_AUDIT_LOG_2026-12-08.csv`;
+    a.download = `VENDOR_360_AUDIT_LOG_${activeScope}_2026-12-08.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -235,7 +266,7 @@ export const ReportsPage: React.FC = () => {
           vShipments.length > 0
             ? Math.round(vShipments.reduce((acc, s) => acc + s.otdPct, 0) / vShipments.length)
             : Math.min(100, Math.round((v.actualOutput / Math.max(1, v.plannedOutput)) * 100));
-        const qualityScore = Math.max(40, Math.round(100 - v.defectRate * 18));
+        const qualityScore = Math.min(99, Math.max(45, Math.round(100 - v.defectRate * 12)));
         const manpowerScore = Math.min(
           100,
           Math.round((v.manpowerActual / Math.max(1, v.manpowerPlanned)) * 100)
@@ -273,6 +304,7 @@ export const ReportsPage: React.FC = () => {
     vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
     Health: v.healthScore,
     OEE: v.oee,
+    Quality: Math.min(99, Math.max(45, Math.round(100 - v.defectRate * 12))),
     Material: v.materialReadiness,
   }));
 
@@ -283,6 +315,67 @@ export const ReportsPage: React.FC = () => {
       resolved: filteredIssues.filter((i) => i.department === dept && i.status === 'Đã giải quyết').length,
     })
   );
+
+  const deptPerformanceRows = useMemo(() => {
+    const scopedEqm = activeScope === 'ALL' ? equipment : equipment.filter((e) => e.vendorId === activeScope);
+    const scopedMats = activeScope === 'ALL' ? materials : materials.filter((m) => m.vendorId === activeScope);
+    const scopedNms = activeScope === 'ALL' ? newModels : newModels.filter((nm) => nm.vendorId === activeScope);
+    const scopedNcrs = activeScope === 'ALL' ? ncrs : ncrs.filter((n) => n.vendorId === activeScope);
+    const totalPlannedMp = filteredVendors.reduce((s, v) => s + v.manpowerPlanned, 0);
+    const totalActualMp = filteredVendors.reduce((s, v) => s + v.manpowerActual, 0);
+    const eqmAvail =
+      scopedEqm.length > 0
+        ? Math.round(scopedEqm.reduce((s, e) => s + e.availabilityPct, 0) / scopedEqm.length)
+        : 0;
+    const avgDefect =
+      filteredVendors.reduce((s, v) => s + v.defectRate, 0) / Math.max(1, filteredVendors.length);
+    const avgQualityScore = Math.min(99, Math.max(45, Math.round(100 - avgDefect * 12)));
+    const avgMaterial = Math.round(
+      filteredVendors.reduce((s, v) => s + v.materialReadiness, 0) / Math.max(1, filteredVendors.length)
+    );
+    const avgNewModel = Math.round(
+      filteredVendors.reduce((s, v) => s + v.newModelProgress, 0) / Math.max(1, filteredVendors.length)
+    );
+
+    return [
+      {
+        dept: 'Production' as const,
+        score: avgOee,
+        detail: `${filteredVendors.reduce((s, v) => s + v.actualOutput * rangeMultiplier, 0).toLocaleString()} / ${filteredVendors.reduce((s, v) => s + v.plannedOutput * rangeMultiplier, 0).toLocaleString()} pcs`,
+        openIssues: filteredIssues.filter((i) => i.department === 'Production' && i.status !== 'Đã giải quyết').length,
+      },
+      {
+        dept: 'EQM' as const,
+        score: eqmAvail,
+        detail: `${scopedEqm.filter((e) => e.status === 'Running').length}/${scopedEqm.length} Running (${scopedEqm.filter((e) => e.status === 'Breakdown').length} Breakdown)`,
+        openIssues: filteredIssues.filter((i) => i.department === 'EQM' && i.status !== 'Đã giải quyết').length,
+      },
+      {
+        dept: 'Quality' as const,
+        score: avgQualityScore,
+        detail: `Avg Defect ${avgDefect.toFixed(2)}% · ${scopedNcrs.filter((n) => n.status !== 'Closed').length} open NCR`,
+        openIssues: filteredIssues.filter((i) => i.department === 'Quality' && i.status !== 'Đã giải quyết').length,
+      },
+      {
+        dept: 'Manpower' as const,
+        score: totalPlannedMp > 0 ? Math.min(100, Math.round((totalActualMp / totalPlannedMp) * 100)) : 0,
+        detail: `${totalActualMp.toLocaleString()}/${totalPlannedMp.toLocaleString()} HC`,
+        openIssues: filteredIssues.filter((i) => i.department === 'Manpower' && i.status !== 'Đã giải quyết').length,
+      },
+      {
+        dept: 'Material' as const,
+        score: avgMaterial,
+        detail: `${scopedMats.filter((m) => m.shortageQty > 0).length} SKU thiếu vật tư`,
+        openIssues: filteredIssues.filter((i) => i.department === 'Material' && i.status !== 'Đã giải quyết').length,
+      },
+      {
+        dept: 'New Model' as const,
+        score: avgNewModel,
+        detail: `${scopedNms.filter((nm) => nm.overallStatus === 'On Schedule' || nm.overallStatus === 'Completed').length}/${scopedNms.length} đúng tiến độ`,
+        openIssues: filteredIssues.filter((i) => i.department === 'New Model' && i.status !== 'Đã giải quyết').length,
+      },
+    ];
+  }, [activeScope, equipment, materials, newModels, ncrs, filteredVendors, filteredIssues, avgOee, rangeMultiplier]);
 
   return (
     <div className="space-y-5">
@@ -303,27 +396,29 @@ export const ReportsPage: React.FC = () => {
         onSubTabChange={setSubTab}
         rightActions={
           <div className="no-print flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={async () => {
-                const log = await dispatchOutboundAlert(
-                  'Email Digest',
-                  `Executive Report (${rangeLabel}) — Avg Health ${avgHealth}%`,
-                  selectedVendorFilter,
-                  `${filteredVendors.length} vendors · ${filteredIssues.filter((i) => i.status !== 'Đã giải quyết').length} open issues`
-                );
-                setExportNotice(
-                  isKo
-                    ? `[${log.channel}] 경영 보고서 발송 완료 (${log.status})`
-                    : `Đã phát hành Executive Digest qua [${log.channel}] (${log.status})!`
-                );
-                setTimeout(() => setExportNotice(null), 3500);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#1E3A5F] text-white text-xs font-semibold hover:bg-[#0B192C] cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5 text-[#FDE68A]" />
-              {isKo ? 'Digest 발송' : 'Gửi Digest'}
-            </button>
+            {canDispatchDigest && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const log = await dispatchOutboundAlert(
+                    'Email Digest',
+                    `Executive Report (${rangeLabel}) — Avg Health ${avgHealth}%`,
+                    activeScope,
+                    `${filteredVendors.length} vendors · ${filteredIssues.filter((i) => i.status !== 'Đã giải quyết').length} open issues`
+                  );
+                  setExportNotice(
+                    isKo
+                      ? `[${log.channel}] 경영 보고서 발송 완료 (${log.status})`
+                      : `Đã phát hành Executive Digest qua [${log.channel}] (${log.status})!`
+                  );
+                  setTimeout(() => setExportNotice(null), 3500);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#1E3A5F] text-white text-xs font-semibold hover:bg-[#0B192C] cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5 text-[#FDE68A]" />
+                {isKo ? 'Digest 발송' : 'Gửi Digest'}
+              </button>
+            )}
             <button
               type="button"
               onClick={exportExcel}
@@ -340,14 +435,16 @@ export const ReportsPage: React.FC = () => {
               <Download className="w-3.5 h-3.5" />
               CSV
             </button>
-            <button
-              type="button"
-              onClick={exportAuditCsv}
-              className="inline-flex items-center gap-1.5 px-3 py-1 border border-[#0B192C] bg-white text-[#0B192C] text-xs font-semibold hover:bg-[#F2EDE1] cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {isKo ? '감사 로그 CSV' : 'Audit Log (.csv)'}
-            </button>
+            {canExportAudit && (
+              <button
+                type="button"
+                onClick={exportAuditCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1 border border-[#0B192C] bg-white text-[#0B192C] text-xs font-semibold hover:bg-[#F2EDE1] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {isKo ? '감사 로그 CSV' : 'Audit Log (.csv)'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setBilingualPrint((v) => !v)}
@@ -390,7 +487,7 @@ export const ReportsPage: React.FC = () => {
                 BÁO CÁO GIAO BAN SONG NGỮ (VI | KO) — 한·베 병렬 일일 경영 브리핑
               </h2>
               <div className="text-xs font-mono-data text-[#475569] mt-1">
-                {REPORT_TABS.find((t) => t.id === subTab)?.label} · {rangeLabel} · Scope: {selectedVendorFilter} · DEMO DATA
+                {REPORT_TABS.find((t) => t.id === subTab)?.label} · {rangeLabel} · Scope: {activeScope} · DEMO DATA
               </div>
             </div>
             <button
@@ -406,7 +503,7 @@ export const ReportsPage: React.FC = () => {
           {/* Bilingual Scorecard */}
           <div className="print-avoid-break">
             <h3 className="font-serif-editorial text-sm font-bold uppercase tracking-wider text-[#0B192C] border-b border-[#14181F] pb-1.5 mb-2">
-              1. Bảng Tổng hợp 7 Vendor / 7개 벤더 운영 스코어카드 ({avgHealth}% Avg Health · {avgOee}% Avg OEE)
+              1. Bảng Tổng hợp {filteredVendors.length} Vendor / {filteredVendors.length}개 벤더 운영 스코어카드 ({avgHealth}% Avg Health · {avgOee}% Avg OEE)
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-[11px] border border-[#D4CCB8]">
@@ -509,7 +606,7 @@ export const ReportsPage: React.FC = () => {
               3. Điểm tin VENDOR DAILY / VENDOR DAILY 주요 단신 (VI | KO)
             </h3>
             <div className="divide-y divide-[#D4CCB8]">
-              {articles
+              {filteredArticles
                 .filter((a) => (a.publishStatus ?? 'Published') === 'Published')
                 .slice(0, 4)
                 .map((raw) => {
@@ -719,40 +816,96 @@ export const ReportsPage: React.FC = () => {
         />
       </div>
 
+      {subTab === 'dept-perf' && (
+        <div className="bg-white border border-[#D4CCB8] p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+            <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
+              {isKo
+                ? `6개 부서 성과 분석 (${activeScope} · ${rangeLabel})`
+                : `Hiệu suất 6 Phòng ban (${activeScope} · ${rangeLabel})`}
+            </h3>
+            <span className="text-[11px] font-mono-data text-[#64748B]">
+              {isKo ? '실시간 데이터 집계' : 'Tổng hợp dữ liệu trực tiếp'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {deptPerformanceRows.map((d) => (
+              <div key={d.dept} className="bg-[#FAF7F0] border border-[#D4CCB8] p-3 space-y-1">
+                <div className="text-[11px] font-bold uppercase text-[#0B192C]">
+                  {DEPT_LABELS_I18N[language][d.dept]}
+                </div>
+                <div
+                  className={`text-xl font-black font-mono-data ${
+                    d.score >= 88
+                      ? 'text-[#15803D]'
+                      : d.score >= 75
+                        ? 'text-[#B45309]'
+                        : 'text-[#B91C1C]'
+                  }`}
+                >
+                  {d.score}%
+                </div>
+                <div className="text-[11px] text-[#475569] leading-snug">{d.detail}</div>
+                <div className="text-[10px] font-mono-data text-[#B91C1C]">
+                  {d.openIssues} {isKo ? '미결 이슈' : 'vấn đề mở'}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="bg-white border border-[#D4CCB8] p-4">
           <h3 className="font-serif-editorial text-base font-bold mb-3">
-            {isKo ? '7개 벤더 종합 지표 비교 (%)' : 'So sánh Chỉ số Tổng hợp across 7 Vendors (%)'}
+            {subTab === 'dept-perf'
+              ? isKo
+                ? '부서별 달성률 (%)'
+                : 'Chỉ số Hiệu suất theo Bộ phận (%)'
+              : isKo
+                ? `${filteredVendors.length}개 벤더 종합 지표 비교 (%)`
+                : `So sánh Chỉ số Tổng hợp (${filteredVendors.length} Vendor) (%)`}
           </h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={compChartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
-                <XAxis dataKey="vendor" tick={{ fontSize: 11 }} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="Health" fill="#15803D" />
-                <Bar dataKey="OEE" fill="#0B192C" />
-                <Bar dataKey="Material" fill="#D97706" />
-              </BarChart>
+              {subTab === 'dept-perf' ? (
+                <BarChart data={deptPerformanceRows.map((d) => ({ dept: DEPT_LABELS_I18N[language][d.dept], Score: d.score }))}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
+                  <XAxis dataKey="dept" tick={{ fontSize: 11 }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                  <Tooltip />
+                  <Bar dataKey="Score" name={isKo ? '달성률 %' : 'Hiệu suất %'} fill="#0B192C" />
+                </BarChart>
+              ) : (
+                <BarChart data={compChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
+                  <XAxis dataKey="vendor" tick={{ fontSize: 11 }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                  <Tooltip />
+                  <Legend />
+                  <Bar dataKey="Health" fill="#15803D" />
+                  <Bar dataKey="OEE" fill="#0B192C" />
+                  {subTab === 'vendor-comp' && <Bar dataKey="Quality" fill="#B91C1C" />}
+                  <Bar dataKey="Material" fill="#D97706" />
+                </BarChart>
+              )}
             </ResponsiveContainer>
           </div>
         </div>
 
         <div className="bg-white border border-[#D4CCB8] p-4">
           <h3 className="font-serif-editorial text-base font-bold mb-3">
-            {subTab === 'issue-analysis'
+            {subTab === 'issue-analysis' || subTab === 'dept-perf'
               ? isKo
                 ? '부서별 이슈 현황 분석'
                 : 'Phân tích Vấn đề theo Bộ phận'
               : isKo
-                ? '최근 5주 KPI 추이 (Health & OEE %)'
-                : 'Xu hướng KPI 5 tuần (Health & OEE %)'}
+                ? `KPI 추이 — ${rangeLabel} (Health & OEE %)`
+                : `Xu hướng KPI — ${rangeLabel} (Health & OEE %)`}
           </h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              {subTab === 'issue-analysis' ? (
+              {subTab === 'issue-analysis' || subTab === 'dept-perf' ? (
                 <BarChart data={deptIssueCounts}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
                   <XAxis dataKey="department" tick={{ fontSize: 11 }} />
@@ -781,7 +934,7 @@ export const ReportsPage: React.FC = () => {
       <div className="bg-white border border-[#D4CCB8]">
         <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
           <h3 className="font-serif-editorial text-base font-bold">
-            {isKo ? '7개 벤더 경영 스코어카드' : 'Bảng Tổng hợp Điều hành 7 Vendor'} (
+            {isKo ? `${filteredVendors.length}개 벤더 경영 스코어카드` : `Bảng Tổng hợp Điều hành ${filteredVendors.length} Vendor`} (
             {REPORT_TABS.find((t) => t.id === subTab)?.label})
           </h3>
           <span className="text-[11px] font-mono-data text-[#64748B]">DEMO DATA · {rangeLabel}</span>
