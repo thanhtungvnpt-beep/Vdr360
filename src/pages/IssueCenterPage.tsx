@@ -274,8 +274,8 @@ export const IssueCenterPage: React.FC = () => {
         }
         subtitle={
           isKo
-            ? '7개 벤더 부서 간 이슈 통합 관리: 근본 원인 분석, 에스컬레이션, 조치 이력 및 완료 승인.'
-            : 'Trung tâm điều phối sự cố liên phòng ban across 7 Vendors: phân tích nguyên nhân gốc, chuyển cấp (Escalation), theo dõi Action và xác nhận đóng vấn đề.'
+            ? `${vendors.length}개 벤더 부서 간 이슈 통합 관리: 근본 원인 분석, 에스컬레이션, 조치 이력 및 완료 승인.`
+            : `Trung tâm điều phối sự cố liên phòng ban across ${vendors.length} Vendors: phân tích nguyên nhân gốc, chuyển cấp (Escalation), theo dõi Action và xác nhận đóng vấn đề.`
         }
         subTabs={ISSUE_TABS}
         activeSubTab={subTab}
@@ -403,7 +403,7 @@ export const IssueCenterPage: React.FC = () => {
                   ? `${effectiveVendorFilter === 'ALL' ? '전체' : effectiveVendorFilter} 범위에 미결 이슈가 없습니다.`
                   : `Hiện không có vấn đề tồn đọng trong phạm vi ${effectiveVendorFilter === 'ALL' ? 'toàn Group' : effectiveVendorFilter}.`
                 : isKo
-                  ? `중점 모니터링(${effectiveVendorFilter === 'ALL' ? '전체 7개 벤더' : effectiveVendorFilter}): ${priorityTopIssues.map((it) => `${it.id} (${it.vendorId}: ${it.title})`).join(' · ')}. 아래 행을 클릭해 상세 이력을 확인하세요.`
+                  ? `중점 모니터링(${effectiveVendorFilter === 'ALL' ? `전체 ${vendors.length}개 벤더` : effectiveVendorFilter}): ${priorityTopIssues.map((it) => `${it.id} (${it.vendorId}: ${it.title})`).join(' · ')}. 아래 행을 클릭해 상세 이력을 확인하세요.`
                   : `Trọng tâm ${effectiveVendorFilter === 'ALL' ? 'toàn Group' : effectiveVendorFilter}: ${priorityTopIssues.map((it) => `${it.id} (${it.vendorId}: ${it.title})`).join(' · ')}. Nhấp từng dòng bên dưới để mở hồ sơ chi tiết.`}
             </p>
             <div className="grid grid-cols-4 gap-2.5 text-center">

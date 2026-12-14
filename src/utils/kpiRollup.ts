@@ -17,7 +17,7 @@ import {
  * Production, EQM, Quality, Manpower, Material, and New Model immediately
  * roll up into each vendor's Health Score, OEE, and Status.
  */
-const BASE_TRACKED_BREAKDOWNS: Record<VendorId, number> = {
+const BASE_TRACKED_BREAKDOWNS: Partial<Record<string, number>> = {
   KHV: 0,
   DAAL: 0,
   'DREAM TECH': 0,
@@ -27,7 +27,7 @@ const BASE_TRACKED_BREAKDOWNS: Record<VendorId, number> = {
   'HOJEONG VINA': 0,
 };
 
-const BASE_TRACKED_MAINT: Record<VendorId, number> = {
+const BASE_TRACKED_MAINT: Partial<Record<string, number>> = {
   KHV: 0,
   DAAL: 1,
   'DREAM TECH': 0,

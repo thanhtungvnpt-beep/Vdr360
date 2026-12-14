@@ -18,6 +18,16 @@ import { CsvImportDataset, usePlatform } from '../context/PlatformContext';
 import { StatusLabel, SeverityStamp } from './EditorialPrimitives';
 import { DEPT_LABELS_I18N, trAiInsight, trArticle, trIssue } from '../i18n/translations';
 import { getDateRangeLabel } from '../utils/kpiRollup';
+import { IngestionModuleId } from '../types/platform';
+
+const DATASET_TO_MODULE: Record<CsvImportDataset, IngestionModuleId> = {
+  lines: 'production',
+  eqm: 'eqm',
+  quality: 'quality',
+  manpower: 'manpower',
+  materials: 'material',
+  'new-model': 'new-model',
+};
 
 const CSV_SAMPLES: Record<CsvImportDataset, { filename: string; headers: string[]; sample: string }> = {
   lines: {
@@ -140,7 +150,7 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
   open,
   onClose,
 }) => {
-  const { applyCsvImport, currentUser, isVendorLocked, language } = usePlatform();
+  const { applyCsvImport, currentUser, isVendorLocked, getModuleIngestionMode, language } = usePlatform();
   const isKo = language === 'ko';
 
   const [dataset, setDataset] = useState<CsvImportDataset>('lines');
@@ -149,6 +159,9 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const selectedDatasetMode = getModuleIngestionMode(DATASET_TO_MODULE[dataset]);
+  const isDatasetLockedToApi = selectedDatasetMode === 'api';
 
   useEffect(() => {
     if (open) {
@@ -333,23 +346,49 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
             </div>
           )}
 
+          {isDatasetLockedToApi && (
+            <div className="bg-[#FEF3C7] border border-[#D97706] px-3 py-2 text-[#92400E] flex items-center gap-2 font-semibold">
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {isKo
+                  ? '이 화면은 현재 100% API 자동 수신 모드이므로 Excel/CSV 수동 반영이 차단됩니다. (설정에서 병행 모드로 변경 가능)'
+                  : 'Màn hình này đang ở chế độ 100% API Auto nên tạm khóa nạp Excel/CSV thủ công. Hãy chuyển sang Song song trong Cài đặt nếu cần nhập tạm.'}
+              </span>
+            </div>
+          )}
+
           {/* 6-Department Dataset Selector */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {datasetOptions.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setDataset(opt.id)}
-                className={`p-2.5 border text-left transition-colors cursor-pointer ${
-                  dataset === opt.id
-                    ? 'bg-[#0B192C] text-white border-[#0B192C]'
-                    : 'bg-white text-[#14181F] border-[#D4CCB8] hover:border-[#0B192C]'
-                }`}
-              >
-                <div className="font-bold">{opt.title}</div>
-                <div className="text-[10px] font-mono-data opacity-80 mt-0.5 truncate">{opt.cols}</div>
-              </button>
-            ))}
+            {datasetOptions.map((opt) => {
+              const optMode = getModuleIngestionMode(DATASET_TO_MODULE[opt.id]);
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDataset(opt.id)}
+                  className={`p-2.5 border text-left transition-colors cursor-pointer ${
+                    dataset === opt.id
+                      ? 'bg-[#0B192C] text-white border-[#0B192C]'
+                      : 'bg-white text-[#14181F] border-[#D4CCB8] hover:border-[#0B192C]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 font-bold">
+                    <span>{opt.title}</span>
+                    {optMode === 'api' && (
+                      <span className="text-[9px] font-mono-data uppercase px-1.5 py-0.5 bg-[#DCFCE7] text-[#15803D]">
+                        API
+                      </span>
+                    )}
+                    {optMode === 'manual' && (
+                      <span className="text-[9px] font-mono-data uppercase px-1.5 py-0.5 bg-[#FEF3C7] text-[#92400E]">
+                        Manual
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] font-mono-data opacity-80 mt-0.5 truncate">{opt.cols}</div>
+                </button>
+              );
+            })}
           </div>
 
           {/* Drag-and-Drop + File Upload & Template Controls */}
@@ -481,7 +520,7 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>
                 {isKo
-                  ? `${resultCount}건의 운영 데이터가 반영되었으며, 7개 벤더 Health Score가 실시간 재계산되었습니다.`
+                  ? `${resultCount}건의 운영 데이터가 반영되었으며, 전 벤더 Health Score가 실시간 재계산되었습니다.`
                   : `Đã đồng bộ thành công ${resultCount} bản ghi (${dataset}) và cập nhật lại Health Score / KPI toàn hệ thống!`}
               </span>
             </div>
@@ -497,7 +536,7 @@ export const CsvImportModal: React.FC<{ open: boolean; onClose: () => void }> = 
             </button>
             <button
               type="button"
-              disabled={!currentUser.canEdit || parsed.rows.length === 0}
+              disabled={!currentUser.canEdit || isDatasetLockedToApi || parsed.rows.length === 0}
               onClick={handleApply}
               className="px-4 py-2 bg-[#B91C1C] text-white font-bold hover:bg-[#991B1B] disabled:opacity-40 cursor-pointer"
             >
@@ -592,7 +631,9 @@ export const BriefingModeOverlay: React.FC = () => {
               VENDOR 360° · EXECUTIVE TV BRIEFING WALLBOARD · {getDateRangeLabel(dateRange, isKo)}
             </div>
             <h2 className="font-serif-editorial text-xl font-black tracking-tight">
-              {isKo ? '아침 경영 브리핑 모드 (7개 벤더 순환 브리핑)' : 'CHẾ ĐỘ GIAO BAN ĐIỀU HÀNH (TV BRIEFING)'}
+              {isKo
+                ? `아침 경영 브리핑 모드 (${briefingVendors.length}개 벤더 순환 브리핑)`
+                : 'CHẾ ĐỘ GIAO BAN ĐIỀU HÀNH (TV BRIEFING)'}
             </h2>
           </div>
         </div>

@@ -17,6 +17,7 @@ import { IMAGE_ASSETS, WEEKLY_HEALTH_TREND } from '../data/demoData';
 import {
   DepartmentHeader,
   EditorialImage,
+  IngestionModeBanner,
   KpiEditorialBox,
   SeverityStamp,
 } from '../components/EditorialPrimitives';
@@ -32,6 +33,7 @@ export const ManpowerPage: React.FC = () => {
     setActivePage,
     currentUser,
     isVendorLocked,
+    canManualInputForModule,
     language,
   } = usePlatform();
 
@@ -54,11 +56,22 @@ export const ManpowerPage: React.FC = () => {
   const [subTab, setSubTab] = useState('overview');
   const [inspectVendor, setInspectVendor] = useState<VendorId | null>(null);
   const [draftActuals, setDraftActuals] = useState<Record<string, string>>({});
+  const [draftPlanned, setDraftPlanned] = useState<Record<string, string>>({});
+  const [draftShifts, setDraftShifts] = useState<Record<string, { day: string; night: string }>>({});
+  const [editingSkillCell, setEditingSkillCell] = useState<{
+    vendorId: VendorId;
+    idx: number;
+    val: string;
+  } | null>(null);
   const [modalActual, setModalActual] = useState<string>('');
   const [dispatchCounts, setDispatchCounts] = useState<Record<string, number>>({});
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
-  const canUpdateHeadcount = currentUser.canCreate && currentUser.canEdit;
+  const canManualManpower = canManualInputForModule('manpower');
+  const canUpdateHeadcount = currentUser.canCreate && currentUser.canEdit && canManualManpower;
+  const canEditVendorHeadcount = (vId: VendorId) =>
+    canUpdateHeadcount &&
+    (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === vId);
   const canDispatchCrossVendor =
     currentUser.role === 'Central Group Admin' ||
     (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
@@ -67,6 +80,11 @@ export const ManpowerPage: React.FC = () => {
     const target = vendors.find((v) => v.id === vId);
     setModalActual(String(target?.manpowerActual ?? 0));
     setInspectVendor(vId);
+  };
+
+  const showToast = (msg: string) => {
+    setSaveNotice(msg);
+    setTimeout(() => setSaveNotice(null), 3500);
   };
 
   const commitDailyTotal = (vId: VendorId, rawValue: string) => {
@@ -78,12 +96,44 @@ export const ManpowerPage: React.FC = () => {
       delete next[vId];
       return next;
     });
-    setSaveNotice(
+    showToast(
       isKo
         ? `${vId} 일일 실투입 총원 ${parsed}명 저장 완료 (감사 로그 기록됨)`
         : `Đã chốt tổng quân số ngày cho ${vId}: ${parsed} nhân sự (đã ghi Audit Log).`
     );
-    setTimeout(() => setSaveNotice(null), 3500);
+  };
+
+  const commitWeeklyPlanned = (vId: VendorId, actualVal: number, rawPlanned: string) => {
+    const parsed = Math.max(10, Math.min(5000, Math.round(Number(rawPlanned))));
+    if (Number.isNaN(parsed)) return;
+    updateManpowerDept(vId, actualVal, { planned: parsed });
+    setDraftPlanned((prev) => {
+      const next = { ...prev };
+      delete next[vId];
+      return next;
+    });
+    showToast(
+      isKo
+        ? `${vId} 주간 정원(Planned) ${parsed}명 저장 완료`
+        : `Đã cập nhật định biên tuần ${vId}: ${parsed} nhân sự.`
+    );
+  };
+
+  const commitShiftAllocation = (vId: VendorId, dayStr: string, nightStr: string) => {
+    const day = Math.max(0, Math.min(5000, Math.round(Number(dayStr))));
+    const night = Math.max(0, Math.min(5000, Math.round(Number(nightStr))));
+    if (Number.isNaN(day) || Number.isNaN(night)) return;
+    updateManpowerDept(vId, day + night, { dayShiftActual: day, nightShiftActual: night });
+    setDraftShifts((prev) => {
+      const next = { ...prev };
+      delete next[vId];
+      return next;
+    });
+    showToast(
+      isKo
+        ? `${vId} 주간 ${day}명 / 야간 ${night}명 (총 ${day + night}명) 저장 완료`
+        : `Đã cập nhật phân ca ${vId}: Ngày ${day} / Đêm ${night} (Tổng ${day + night}).`
+    );
   };
 
   const filteredVendors =
@@ -108,7 +158,7 @@ export const ManpowerPage: React.FC = () => {
   );
 
   const barData = filteredVendors.map((v) => ({
-    vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
+    vendor: v.shortCode || (v.id === 'HOJEONG VINA' ? 'HJVN' : v.id),
     actual: v.manpowerActual,
     planned: v.manpowerPlanned,
   }));
@@ -156,8 +206,8 @@ export const ManpowerPage: React.FC = () => {
         headline={isKo ? 'WORKFORCE CHRONICLE – 그룹 전체 인력 현황' : 'WORKFORCE CHRONICLE – TOÀN CẢNH NHÂN LỰC'}
         subtitle={
           isKo
-            ? '7개 벤더의 인력 정원(T/O), 주간 계획, 핵심 숙련공 부족 현황 및 공장 간 인력 지원을 모니터링합니다.'
-            : 'Giám sát định biên nhân lực, kế hoạch tuần, mức độ thiếu hụt theo kỹ năng và điều phối lực lượng giữa 7 Vendor.'
+            ? `${vendors.length}개 벤더의 인력 정원(T/O), 주간 계획, 핵심 숙련공 부족 현황 및 공장 간 인력 지원을 모니터링합니다.`
+            : `Giám sát định biên nhân lực, kế hoạch tuần, mức độ thiếu hụt theo kỹ năng và điều phối lực lượng giữa ${vendors.length} Vendor.`
         }
         subTabs={MANPOWER_TABS}
         activeSubTab={subTab}
@@ -165,6 +215,12 @@ export const ManpowerPage: React.FC = () => {
           if (t === 'reports') setActivePage('reports');
           else setSubTab(t);
         }}
+      />
+
+      <IngestionModeBanner
+        moduleId="manpower"
+        departmentNoteVi="Số liệu nhân lực đầu ca, định biên tuần & ma trận kỹ năng đang đồng bộ từ HR/ERP Local. Chuyển sang Song song hoặc Nhập tay nếu cần sửa trực tiếp."
+        departmentNoteKo="일일 출근 인원, 주간 정원 및 숙련도 매트릭스는 로컬 HR/ERP API에서 자동 수신 중입니다."
       />
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -306,15 +362,26 @@ export const ManpowerPage: React.FC = () => {
         </div>
       )}
 
-      {/* DEDICATED SKILLS MATRIX HEATMAP */}
+      {/* DEDICATED SKILLS MATRIX HEATMAP (Interactive click-to-edit per cell) */}
       {subTab === 'skills' && (
         <div className="bg-white border border-[#D4CCB8]">
-          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8]">
-            <h3 className="font-serif-editorial text-base font-bold">
-              {isKo
-                ? '7개 벤더 핵심 공정별 숙련도 커버리지 히트맵 (%)'
-                : 'Ma trận Độ phủ Kỹ năng Vận hành across 7 Vendors (%)'}
-            </h3>
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif-editorial text-base font-bold">
+                {isKo
+                  ? `${vendors.length}개 벤더 핵심 공정별 숙련도 커버리지 매트릭스 (%)`
+                  : 'Ma trận Độ phủ Kỹ năng Vận hành theo Công đoạn (%)'}
+              </h3>
+              <p className="text-[11px] text-[#475569]">
+                {canUpdateHeadcount
+                  ? isKo
+                    ? '각 셀(%)을 클릭하면 공정별 숙련도를 직접 수정할 수 있으며, 평균 커버리지가 자동 재계산됩니다.'
+                    : 'Nhấp trực tiếp vào từng ô % để cập nhật điểm tay nghề; tỷ lệ trung bình Vendor tự động tính lại.'
+                  : isKo
+                    ? '조회 전용: Vendor Manager 또는 Group Admin만 숙련도 수치를 수정할 수 있습니다.'
+                    : 'Chế độ xem: Cần quyền Vendor Manager / Admin để chỉnh điểm ma trận kỹ năng.'}
+              </p>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -326,39 +393,116 @@ export const ManpowerPage: React.FC = () => {
                   <th className="py-2 px-3 text-center">QA / QC</th>
                   <th className="py-2 px-3 text-center">Setup / Test</th>
                   <th className="py-2 px-3 text-center">Maintenance</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '평균' : 'TB (%) '}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
                 {filteredDepts.map((d) => {
-                  const cells = [
-                    Math.min(100, d.skillCoveragePct + 2),
-                    d.skillCoveragePct - 4,
-                    Math.min(100, d.skillCoveragePct + 1),
-                    d.skillCoveragePct - 6,
-                    d.skillCoveragePct - 2,
-                  ];
+                  const rowAllowed = canEditVendorHeadcount(d.vendorId);
+                  const cells =
+                    d.skillScores && d.skillScores.length === 5
+                      ? d.skillScores
+                      : [
+                          Math.min(100, d.skillCoveragePct + 2),
+                          Math.max(0, d.skillCoveragePct - 4),
+                          Math.min(100, d.skillCoveragePct + 1),
+                          Math.max(0, d.skillCoveragePct - 6),
+                          Math.max(0, d.skillCoveragePct - 2),
+                        ];
                   return (
-                      <tr
-                        key={d.vendorId}
+                    <tr key={d.vendorId} className="hover:bg-[#FAF7F0]">
+                      <td
                         onClick={() => openVendorModal(d.vendorId)}
-                        className="hover:bg-[#FAF7F0] cursor-pointer"
+                        className="py-2.5 px-3 font-bold text-[#0B192C] hover:underline cursor-pointer"
                       >
-                      <td className="py-2.5 px-3 font-bold text-[#14181F]">{d.vendorId}</td>
-                      {cells.map((val, idx) => (
-                        <td key={idx} className="py-2 px-3 text-center font-mono-data font-bold">
-                          <span
-                            className={`inline-block w-14 py-1 ${
-                              val >= 90
-                                ? 'bg-[#DCFCE7] text-[#15803D]'
-                                : val >= 80
-                                  ? 'bg-[#FEF3C7] text-[#B45309]'
-                                  : 'bg-[#FEE2E2] text-[#B91C1C]'
-                            }`}
-                          >
-                            {val}%
-                          </span>
-                        </td>
-                      ))}
+                        {d.vendorId}
+                      </td>
+                      {cells.map((val, idx) => {
+                        const isEditing =
+                          editingSkillCell?.vendorId === d.vendorId &&
+                          editingSkillCell.idx === idx;
+                        return (
+                          <td key={idx} className="py-2 px-3 text-center font-mono-data font-bold">
+                            {isEditing && rowAllowed ? (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const nextScore = Math.max(
+                                    0,
+                                    Math.min(100, Math.round(Number(editingSkillCell.val)))
+                                  );
+                                  if (!Number.isNaN(nextScore)) {
+                                    const updated = cells.map((c, cIdx) =>
+                                      cIdx === idx ? nextScore : c
+                                    );
+                                    updateManpowerDept(d.vendorId, d.actual, {
+                                      skillScores: updated,
+                                    });
+                                    showToast(
+                                      isKo
+                                        ? `${d.vendorId} 숙련도 ${nextScore}% 업데이트 완료`
+                                        : `Đã cập nhật điểm kỹ năng ${d.vendorId}: ${nextScore}%.`
+                                    );
+                                  }
+                                  setEditingSkillCell(null);
+                                }}
+                                className="inline-flex items-center gap-1"
+                              >
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  autoFocus
+                                  value={editingSkillCell.val}
+                                  onChange={(e) =>
+                                    setEditingSkillCell({
+                                      vendorId: d.vendorId,
+                                      idx,
+                                      val: e.target.value,
+                                    })
+                                  }
+                                  onBlur={() => setEditingSkillCell(null)}
+                                  className="w-14 border border-[#0B192C] bg-white px-1 py-0.5 text-center font-mono-data font-bold"
+                                />
+                              </form>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!rowAllowed}
+                                onClick={() =>
+                                  rowAllowed &&
+                                  setEditingSkillCell({
+                                    vendorId: d.vendorId,
+                                    idx,
+                                    val: String(val),
+                                  })
+                                }
+                                title={
+                                  rowAllowed
+                                    ? isKo
+                                      ? '클릭하여 수정'
+                                      : 'Nhấp để sửa %'
+                                    : undefined
+                                }
+                                className={`inline-block w-14 py-1 ${
+                                  rowAllowed ? 'cursor-pointer hover:ring-1 hover:ring-[#0B192C]' : 'cursor-default'
+                                } ${
+                                  val >= 90
+                                    ? 'bg-[#DCFCE7] text-[#15803D]'
+                                    : val >= 80
+                                      ? 'bg-[#FEF3C7] text-[#B45309]'
+                                      : 'bg-[#FEE2E2] text-[#B91C1C]'
+                                }`}
+                              >
+                                {val}%
+                              </button>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="py-2.5 px-3 text-right font-mono-data font-black text-[#0B192C]">
+                        {d.skillCoveragePct}%
+                      </td>
                     </tr>
                   );
                 })}
@@ -471,22 +615,140 @@ export const ManpowerPage: React.FC = () => {
         </div>
       )}
 
-      {/* DETAILED TABLES & ALLOCATION */}
-      {subTab !== 'overview' && subTab !== 'skills' && (
+      {/* WEEKLY PLAN TAB: Adjust Weekly T/O Headcount & See Week-over-Week Delta */}
+      {subTab === 'weekly-plan' && (
+        <div className="bg-white border border-[#D4CCB8]">
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif-editorial text-base font-bold">
+                {isKo
+                  ? '주간 인력 정원(Planned T/O) 편성 및 전주 대비 증감'
+                  : 'Kế hoạch Định biên Tuần (Planned T/O) & Biến động so với Tuần trước'}
+              </h3>
+              <p className="text-[11px] text-[#475569]">
+                {isKo
+                  ? 'Vendor Manager 및 Admin은 주간 정원(Planned)을 직접 조정할 수 있습니다.'
+                  : 'Vendor Manager / Admin có thể điều chỉnh định biên tuần (Planned) để hệ thống tự tính thiếu hụt.'}
+              </p>
+            </div>
+            <span className="text-[11px] font-mono-data text-[#64748B]">
+              {filteredDepts.length} {isKo ? '개 벤더' : 'Vendor'}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '핵심 공정' : 'Bộ phận'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '전주 정원' : 'KH Tuần trước'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '금주 정원 (수정)' : 'KH Tuần này (Chỉnh)'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '주간 증감 Δ' : 'Biến động Δ'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '현재 실인원' : 'Thực tế'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '충족률' : 'Đáp ứng %'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5DEC9]">
+                {filteredDepts.map((row) => {
+                  const vendor = vendors.find((v) => v.id === row.vendorId);
+                  const planned = vendor?.manpowerPlanned ?? row.planned;
+                  const actual = vendor?.manpowerActual ?? row.actual;
+                  const prevPlanned = row.weeklyPrevPlanned ?? planned;
+                  const delta = planned - prevPlanned;
+                  const fillPct = planned ? Math.round((actual / planned) * 100) : 0;
+                  const rowAllowed = canEditVendorHeadcount(row.vendorId);
+                  const draftVal = draftPlanned[row.vendorId] ?? String(planned);
+                  const dirty = Number(draftVal) !== planned && draftVal.trim() !== '';
+
+                  return (
+                    <tr key={row.vendorId} className="hover:bg-[#FAF7F0]">
+                      <td
+                        onClick={() => openVendorModal(row.vendorId)}
+                        className="py-2.5 px-3 font-bold text-[#0B192C] hover:underline cursor-pointer"
+                      >
+                        {row.vendorId}
+                      </td>
+                      <td className="py-2.5 px-3">{row.department}</td>
+                      <td className="py-2.5 px-3 text-right font-mono-data text-[#64748B]">
+                        {prevPlanned}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {rowAllowed ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              commitWeeklyPlanned(row.vendorId, actual, draftVal);
+                            }}
+                            className="inline-flex items-center gap-1 justify-end"
+                          >
+                            <input
+                              type="number"
+                              min={10}
+                              max={5000}
+                              aria-label={`Planned headcount ${row.vendorId}`}
+                              value={draftVal}
+                              onChange={(e) =>
+                                setDraftPlanned((prev) => ({
+                                  ...prev,
+                                  [row.vendorId]: e.target.value,
+                                }))
+                              }
+                              className="w-16 border border-[#D4CCB8] bg-white px-1.5 py-0.5 text-right font-mono-data font-bold"
+                            />
+                            <button
+                              type="submit"
+                              disabled={!dirty}
+                              className={`px-2 py-0.5 text-[11px] font-bold ${
+                                dirty
+                                  ? 'bg-[#0B192C] text-white hover:bg-[#1E3A5F] cursor-pointer'
+                                  : 'bg-[#E2E8F0] text-[#64748B] cursor-not-allowed'
+                              }`}
+                            >
+                              {isKo ? '저장' : 'Lưu KH'}
+                            </button>
+                          </form>
+                        ) : (
+                          <span className="font-mono-data font-bold">{planned}</span>
+                        )}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono-data font-bold ${
+                          delta > 0 ? 'text-[#B45309]' : delta < 0 ? 'text-[#15803D]' : 'text-[#64748B]'
+                        }`}
+                      >
+                        {delta > 0 ? `+${delta}` : delta}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data font-semibold">
+                        {actual}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono-data font-bold ${
+                          fillPct >= 95
+                            ? 'text-[#15803D]'
+                            : fillPct >= 90
+                              ? 'text-[#B45309]'
+                              : 'text-[#B91C1C]'
+                        }`}
+                      >
+                        {fillPct}%
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ACTUAL MANPOWER TAB: Daily Attendance Check-in */}
+      {subTab === 'actual' && (
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-serif-editorial text-base font-bold">
-              {subTab === 'weekly-plan'
-                ? isKo
-                  ? '주간 인력 정원(Planned) 대비 충족 현황'
-                  : 'Kế hoạch Định biên Nhân lực Tuần & Tỷ lệ Đáp ứng'
-                : subTab === 'actual'
-                  ? isKo
-                    ? '일일 실투입 총원 점검 및 현장 입력'
-                    : 'Kiểm kê Quân số Thực tế Ngày & Chốt tổng đầu ca'
-                  : isKo
-                    ? '인력 배치, 근속연수 및 숙련도 커버리지 (행 클릭 시 교대조 상세 보기)'
-                    : 'Bảng phân bổ Nhân lực, Thâm niên & Độ phủ Kỹ năng (Nhấp từng dòng để xem chi tiết ca)'}
+              {isKo
+                ? '일일 실투입 총원 점검 및 현장 입력'
+                : 'Kiểm kê Quân số Thực tế Ngày & Chốt tổng đầu ca'}
             </h3>
             <span className="text-[11px] font-mono-data text-[#64748B]">
               {filteredDepts.length} {isKo ? '개 벤더' : 'Vendor'}
@@ -497,12 +759,11 @@ export const ManpowerPage: React.FC = () => {
               <thead>
                 <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
                   <th className="py-2 px-3 text-left">{isKo ? '벤더' : 'Vendor'}</th>
-                  <th className="py-2 px-3 text-left">{isKo ? '핵심 공정 부서' : 'Bộ phận trọng tâm'}</th>
+                  <th className="py-2 px-3 text-left">{isKo ? '부서' : 'Bộ phận'}</th>
                   <th className="py-2 px-3 text-right">{isKo ? '계획' : 'Kế hoạch'}</th>
                   <th className="py-2 px-3 text-right">{isKo ? '실투입' : 'Thực tế'}</th>
-                  <th className="py-2 px-3 text-right">{isKo ? '과부족' : 'Thiếu hụt'}</th>
-                  <th className="py-2 px-3 text-right">{isKo ? '숙련도 커버리지' : 'Skill Coverage'}</th>
-                  <th className="py-2 px-3 text-right">{isKo ? '평균 근속' : 'Thâm niên TB'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '과부족' : 'Chênh lệch'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '출근율' : 'Chuyên cần %'}</th>
                   <th className="py-2 px-3 text-right">{isKo ? '일일 실인원 입력' : 'Nhập số tổng ngày'}</th>
                 </tr>
               </thead>
@@ -512,9 +773,8 @@ export const ManpowerPage: React.FC = () => {
                   const planned = vendor?.manpowerPlanned ?? row.planned;
                   const actual = vendor?.manpowerActual ?? row.actual;
                   const gap = planned - actual;
-                  const rowAllowed =
-                    canUpdateHeadcount &&
-                    (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === row.vendorId);
+                  const attendancePct = planned ? Math.round((actual / planned) * 100) : 0;
+                  const rowAllowed = canEditVendorHeadcount(row.vendorId);
                   const draftVal = draftActuals[row.vendorId] ?? String(actual);
                   const dirty = Number(draftVal) !== actual && draftVal.trim() !== '';
                   return (
@@ -534,9 +794,8 @@ export const ManpowerPage: React.FC = () => {
                       >
                         {gap > 0 ? `-${gap}` : `+${Math.abs(gap)}`}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono-data">{row.skillCoveragePct}%</td>
-                      <td className="py-2.5 px-3 text-right font-mono-data">
-                        {row.seniorityAvgMonths} {isKo ? '개월' : 'tháng'}
+                      <td className="py-2.5 px-3 text-right font-mono-data font-semibold">
+                        {attendancePct}%
                       </td>
                       <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                         {rowAllowed ? (
@@ -589,6 +848,153 @@ export const ManpowerPage: React.FC = () => {
         </div>
       )}
 
+      {/* ALLOCATION TAB: Day / Night Shift Split & Seniority */}
+      {subTab === 'allocation' && (
+        <div className="bg-white border border-[#D4CCB8]">
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif-editorial text-base font-bold">
+                {isKo
+                  ? '주간조 / 야간조 인원 배분 및 숙련·근속 현황'
+                  : 'Phân bổ Ca Ngày / Ca Đêm, Thâm niên & Độ phủ Kỹ năng'}
+              </h3>
+              <p className="text-[11px] text-[#475569]">
+                {isKo
+                  ? '주·야간 교대 인원 수정 시 벤더 총 실투입 인원이 자동 합산됩니다.'
+                  : 'Cập nhật quân số Ca Ngày / Ca Đêm sẽ tự động cộng tổng quân số thực tế toàn nhà máy.'}
+              </p>
+            </div>
+            <span className="text-[11px] font-mono-data text-[#64748B]">
+              {filteredDepts.length} {isKo ? '개 벤더' : 'Vendor'}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                  <th className="py-2 px-3 text-left">{isKo ? '벤더 / 부서' : 'Vendor / Bộ phận'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '주간조 (Day)' : 'Ca Ngày'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '야간조 (Night)' : 'Ca Đêm'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '총원' : 'Tổng ca'}</th>
+                  <th className="py-2 px-3 text-center">{isKo ? '주/야 비율' : 'Tỷ lệ Ngày/Đêm'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '평균 근속' : 'Thâm niên TB'}</th>
+                  <th className="py-2 px-3 text-right">{isKo ? '저장' : 'Lưu ca'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E5DEC9]">
+                {filteredDepts.map((row) => {
+                  const vendor = vendors.find((v) => v.id === row.vendorId);
+                  const actual = vendor?.manpowerActual ?? row.actual;
+                  const baseDay = row.dayShiftActual ?? Math.round(actual * 0.62);
+                  const baseNight = row.nightShiftActual ?? Math.max(0, actual - baseDay);
+                  const draft = draftShifts[row.vendorId] ?? {
+                    day: String(baseDay),
+                    night: String(baseNight),
+                  };
+                  const draftDayNum = Math.max(0, Math.round(Number(draft.day) || 0));
+                  const draftNightNum = Math.max(0, Math.round(Number(draft.night) || 0));
+                  const totalShift = draftDayNum + draftNightNum;
+                  const dayPct = totalShift ? Math.round((draftDayNum / totalShift) * 100) : 60;
+                  const dirty =
+                    draftShifts[row.vendorId] !== undefined &&
+                    (draftDayNum !== baseDay || draftNightNum !== baseNight);
+                  const rowAllowed = canEditVendorHeadcount(row.vendorId);
+
+                  return (
+                    <tr key={row.vendorId} className="hover:bg-[#FAF7F0]">
+                      <td className="py-2.5 px-3">
+                        <div
+                          onClick={() => openVendorModal(row.vendorId)}
+                          className="font-bold text-[#0B192C] hover:underline cursor-pointer"
+                        >
+                          {row.vendorId}
+                        </div>
+                        <div className="text-[11px] text-[#64748B]">{row.department}</div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {rowAllowed ? (
+                          <input
+                            type="number"
+                            min={0}
+                            max={5000}
+                            aria-label={`Day shift ${row.vendorId}`}
+                            value={draft.day}
+                            onChange={(e) =>
+                              setDraftShifts((prev) => ({
+                                ...prev,
+                                [row.vendorId]: { day: e.target.value, night: draft.night },
+                              }))
+                            }
+                            className="w-16 border border-[#D4CCB8] bg-white px-1.5 py-0.5 text-right font-mono-data font-bold"
+                          />
+                        ) : (
+                          <span className="font-mono-data font-semibold">{baseDay}</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {rowAllowed ? (
+                          <input
+                            type="number"
+                            min={0}
+                            max={5000}
+                            aria-label={`Night shift ${row.vendorId}`}
+                            value={draft.night}
+                            onChange={(e) =>
+                              setDraftShifts((prev) => ({
+                                ...prev,
+                                [row.vendorId]: { day: draft.day, night: e.target.value },
+                              }))
+                            }
+                            className="w-16 border border-[#D4CCB8] bg-white px-1.5 py-0.5 text-right font-mono-data font-bold"
+                          />
+                        ) : (
+                          <span className="font-mono-data font-semibold">{baseNight}</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data font-black text-[#0B192C]">
+                        {totalShift}
+                      </td>
+                      <td className="py-2.5 px-3 min-w-[110px]">
+                        <div className="flex justify-between text-[10px] font-mono-data text-[#475569] mb-0.5">
+                          <span>{dayPct}%</span>
+                          <span>{100 - dayPct}%</span>
+                        </div>
+                        <div className="h-1.5 bg-[#0B192C] flex overflow-hidden">
+                          <div className="bg-[#D97706]" style={{ width: `${dayPct}%` }} />
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono-data">
+                        {row.seniorityAvgMonths} {isKo ? '개월' : 'tháng'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {rowAllowed ? (
+                          <button
+                            type="button"
+                            disabled={!dirty}
+                            onClick={() =>
+                              commitShiftAllocation(row.vendorId, draft.day, draft.night)
+                            }
+                            className={`px-2 py-0.5 text-[11px] font-bold ${
+                              dirty
+                                ? 'bg-[#0B192C] text-white hover:bg-[#1E3A5F] cursor-pointer'
+                                : 'bg-[#E2E8F0] text-[#64748B] cursor-not-allowed'
+                            }`}
+                          >
+                            {isKo ? '저장' : 'Lưu ca'}
+                          </button>
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 inline text-[#64748B]" />
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* VENDOR WORKFORCE SHIFT DETAIL MODAL */}
       {modalVendor && modalDept && (
         <div
@@ -615,8 +1021,13 @@ export const ManpowerPage: React.FC = () => {
                 <div>
                   <div className="text-[10px] uppercase text-[#64748B]">{isKo ? '주간조 / 야간조' : 'Ca Ngày / Ca Đêm'}</div>
                   <div className="font-mono-data font-bold text-sm mt-0.5">
-                    {Math.round(modalVendor.manpowerActual * 0.62)} /{' '}
-                    {Math.round(modalVendor.manpowerActual * 0.38)}
+                    {modalDept.dayShiftActual ?? Math.round(modalVendor.manpowerActual * 0.62)} /{' '}
+                    {modalDept.nightShiftActual ??
+                      Math.max(
+                        0,
+                        modalVendor.manpowerActual -
+                          (modalDept.dayShiftActual ?? Math.round(modalVendor.manpowerActual * 0.62))
+                      )}
                   </div>
                 </div>
                 <div>
@@ -637,8 +1048,7 @@ export const ManpowerPage: React.FC = () => {
                     Skill {modalDept.skillCoveragePct}%
                   </span>
                 </div>
-                {canUpdateHeadcount &&
-                (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === modalVendor.id) ? (
+                {canEditVendorHeadcount(modalVendor.id) ? (
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();

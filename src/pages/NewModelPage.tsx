@@ -1,35 +1,42 @@
 import React, { useState } from 'react';
-import { CheckCircle2, ChevronRight, Lock, Newspaper, Plus, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronRight,
+  Download,
+  FileText,
+  Lock,
+  Newspaper,
+  Paperclip,
+  Plus,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 import { usePlatform } from '../context/PlatformContext';
 import { IMAGE_ASSETS } from '../data/demoData';
 import {
   DepartmentHeader,
   EditorialImage,
+  IngestionModeBanner,
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
-import { NewModelProject, VendorId } from '../types/platform';
-
-const ALL_VENDORS: VendorId[] = [
-  'KHV',
-  'DAAL',
-  'DREAM TECH',
-  'KTECH',
-  'HSTEC',
-  'HOJEONG',
-  'HOJEONG VINA',
-];
+import { EvidenceFile, NewModelProject, VendorId } from '../types/platform';
 
 export const NewModelPage: React.FC = () => {
   const {
+    vendors,
     newModels,
     selectedVendorFilter,
     addNewModelProject,
     updateNewModelStage,
+    updateNewModelDocuments,
+    uploadEvidenceFile,
     openNewsComposer,
     setActivePage,
     currentUser,
     isVendorLocked,
+    canManualInputForModule,
     language,
   } = usePlatform();
 
@@ -53,18 +60,51 @@ export const NewModelPage: React.FC = () => {
   const [newProjectCode, setNewProjectCode] = useState('');
   const [newProjectName, setNewProjectName] = useState('');
   const [newVendorId, setNewVendorId] = useState<VendorId>(
-    currentUser.vendorScope === 'ALL' ? 'KHV' : currentUser.vendorScope
+    currentUser.vendorScope === 'ALL' ? (vendors[0]?.id || 'KHV') : currentUser.vendorScope
   );
   const [newLineCode, setNewLineCode] = useState('');
   const [newBlockName, setNewBlockName] = useState('Block A1');
   const [newDeadline, setNewDeadline] = useState('2027-01-20');
   const [newOwner, setNewOwner] = useState(currentUser.name);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
 
-  const canUpdateProgress = currentUser.canEdit;
-  const canCreateOrApprove = currentUser.canCreate && currentUser.canEdit;
+  const handleOpenOrDownloadDoc = (proj: NewModelProject, file: EvidenceFile) => {
+    if (file.url.startsWith('demo://')) {
+      const content = [
+        `NEW MODEL TECHNICAL DOCUMENT (DEMO)`,
+        `=====================================`,
+        `Project  : ${proj.projectCode} - ${proj.projectName}`,
+        `Vendor   : ${proj.vendorId} (${proj.lineCode} / ${proj.blockName})`,
+        `File     : ${file.name} (${file.mimeType})`,
+        `Uploaded : ${file.uploadedAt} by ${file.uploadedBy}`,
+      ].join('\n');
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${file.name.replace(/\.[^.]+$/, '')}_INFO.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = file.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const canManualNewModel = canManualInputForModule('new-model');
+  const canUpdateProgress = currentUser.canEdit && canManualNewModel;
+  const canCreateOrApprove = currentUser.canCreate && currentUser.canEdit && canManualNewModel;
 
   const canEditProject = (proj: NewModelProject) =>
-    canUpdateProgress && (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === proj.vendorId);
+    canUpdateProgress &&
+    (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === proj.vendorId);
 
   const effectiveVendorFilter: VendorId | 'ALL' =
     isVendorLocked && currentUser.vendorScope !== 'ALL'
@@ -129,13 +169,13 @@ export const NewModelPage: React.FC = () => {
   };
 
   const handleOpenCreateModal = () => {
-    setNewVendorId(
+    const defaultVendor =
       currentUser.vendorScope === 'ALL'
         ? effectiveVendorFilter === 'ALL'
-          ? 'KHV'
+          ? vendors[0]?.id || 'KHV'
           : effectiveVendorFilter
-        : currentUser.vendorScope
-    );
+        : currentUser.vendorScope;
+    setNewVendorId(defaultVendor);
     setNewProjectCode('');
     setNewProjectName('');
     setNewLineCode('');
@@ -147,13 +187,19 @@ export const NewModelPage: React.FC = () => {
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canCreateOrApprove || !newProjectCode.trim() || !newProjectName.trim() || !newLineCode.trim()) {
+    const targetVendor = currentUser.vendorScope === 'ALL' ? newVendorId : currentUser.vendorScope;
+    if (
+      !canCreateOrApprove ||
+      !newProjectCode.trim() ||
+      !newProjectName.trim() ||
+      !newLineCode.trim()
+    ) {
       return;
     }
     addNewModelProject({
       projectCode: newProjectCode,
       projectName: newProjectName,
-      vendorId: newVendorId,
+      vendorId: targetVendor,
       lineCode: newLineCode,
       blockName: newBlockName,
       deadline: newDeadline,
@@ -196,6 +242,12 @@ export const NewModelPage: React.FC = () => {
             </button>
           ) : undefined
         }
+      />
+
+      <IngestionModeBanner
+        moduleId="new-model"
+        departmentNoteVi="Tiến độ 6 giai đoạn chuẩn bị dây chuyền Model mới đang nhận từ MES/PLM Local. Chuyển sang Song song hoặc Nhập tay nếu cần cập nhật trực tiếp."
+        departmentNoteKo="신모델 6단계 라인 준비 진척도는 로컬 MES/PLM API에서 자동 수신 중입니다."
       />
 
       {/* Governance & Permission Guard Notice */}
@@ -561,6 +613,15 @@ export const NewModelPage: React.FC = () => {
                   </div>
                 </div>
               ))}
+              <div className="pt-2 border-t border-[#E5DEC9] flex items-center justify-between text-[11px] text-[#475569]">
+                <span className="inline-flex items-center gap-1">
+                  <Paperclip className="w-3 h-3 text-[#0B192C]" />
+                  {(p.documents?.length ?? 0)} {isKo ? '개 기술 문서' : 'tài liệu Layout/FAI'}
+                </span>
+                <span className="font-semibold text-[#0B192C]">
+                  {isKo ? '수정 →' : 'Chi tiết →'}
+                </span>
+              </div>
             </div>
           ))}
         </div>
@@ -723,14 +784,14 @@ export const NewModelPage: React.FC = () => {
                     {isKo ? '벤더 (Vendor) *' : 'Vendor *'}
                   </label>
                   <select
-                    value={newVendorId}
+                    value={vendors.some((v) => v.id === newVendorId) ? newVendorId : (vendors[0]?.id || '')}
                     disabled={currentUser.vendorScope !== 'ALL'}
                     onChange={(e) => setNewVendorId(e.target.value as VendorId)}
                     className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold"
                   >
-                    {ALL_VENDORS.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
+                    {vendors.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.id}
                       </option>
                     ))}
                   </select>
@@ -1009,6 +1070,104 @@ export const NewModelPage: React.FC = () => {
                     })}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Technical Documents Section (Line Layout, JIG Drawings, FAI Reports) */}
+              <div className="bg-white border border-[#D4CCB8] p-3.5 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-[#14181F] inline-flex items-center gap-1.5">
+                      <FileText className="w-4 h-4 text-[#0B192C]" />
+                      {isKo
+                        ? '신모델 기술 문서 (Layout · JIG 도면 · FAI 성적서)'
+                        : 'Tài liệu Kỹ thuật Chuẩn bị Line (Layout · Bản vẽ JIG · Báo cáo FAI)'}
+                    </div>
+                  </div>
+                  {canEditProject(liveSelected) && (
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#0B192C] text-white font-semibold hover:bg-[#1E3A5F] cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      {uploadingDoc
+                        ? isKo
+                          ? '업로드 중...'
+                          : 'Đang tải...'
+                        : isKo
+                          ? '문서 첨부'
+                          : 'Đính kèm tài liệu'}
+                      <input
+                        type="file"
+                        accept=".pdf,.png,.jpg,.jpeg,.xlsx,.xls,.doc,.docx"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setUploadingDoc(true);
+                          try {
+                            const uploaded = await uploadEvidenceFile(file);
+                            const nextDocs = [...(liveSelected.documents || []), uploaded];
+                            updateNewModelDocuments(liveSelected.id, nextDocs);
+                            setSaveNotice(
+                              isKo
+                                ? `기술 문서 ${uploaded.name} 첨부 완료`
+                                : `Đã đính kèm tài liệu ${uploaded.name}.`
+                            );
+                            setTimeout(() => setSaveNotice(null), 3500);
+                          } finally {
+                            setUploadingDoc(false);
+                            e.target.value = '';
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                {(liveSelected.documents || []).length === 0 ? (
+                  <div className="text-[#64748B] italic py-1">
+                    {isKo
+                      ? '등록된 Layout / JIG / FAI 파일이 없습니다.'
+                      : 'Chưa có file Layout / JIG / FAI đính kèm.'}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#E5DEC9] border border-[#E5DEC9]">
+                    {(liveSelected.documents || []).map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-[#FAF7F0]"
+                      >
+                        <div>
+                          <div className="font-mono-data font-bold text-[#0B192C]">{doc.name}</div>
+                          <div className="text-[11px] text-[#64748B]">
+                            {doc.uploadedAt} · {doc.uploadedBy}
+                          </div>
+                        </div>
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenOrDownloadDoc(liveSelected, doc)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-[#D4CCB8] hover:border-[#0B192C] font-semibold cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            {isKo ? '열기' : 'Tải/Xem'}
+                          </button>
+                          {canCreateOrApprove && canEditProject(liveSelected) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextDocs = (liveSelected.documents || []).filter(
+                                  (d) => d.id !== doc.id
+                                );
+                                updateNewModelDocuments(liveSelected.id, nextDocs);
+                              }}
+                              className="text-[#B91C1C] hover:text-[#7F1D1D] p-1 cursor-pointer"
+                              title={isKo ? '문서 삭제' : 'Xóa tài liệu'}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

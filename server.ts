@@ -13,6 +13,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const WORKSPACE_STORE_FILE = path.resolve(__dirname, '.vendor360-workspace.json');
 const AUTH_STORE_FILE = path.resolve(__dirname, '.vendor360-auth.json');
+const CONNECTORS_STORE_FILE = path.resolve(__dirname, '.vendor360-connectors.json');
+const AI_MODELS_STORE_FILE = path.resolve(__dirname, '.vendor360-ai-models.json');
 const UPLOADS_DIR = path.resolve(__dirname, '.vendor360-uploads');
 
 try {
@@ -406,12 +408,30 @@ function checkVendorScopeViolation(
   const { vendorScope, role } = claims;
 
   if (role !== 'Central Group Admin') {
-    for (const delKey of ['issues', 'ncrs', 'articles', 'kaizens']) {
+    for (const delKey of ['vendors', 'issues', 'ncrs', 'articles', 'kaizens']) {
       const prevArr = Array.isArray(prevPayload[delKey]) ? prevPayload[delKey] : [];
       const nextArr = Array.isArray(nextPayload[delKey]) ? nextPayload[delKey] : [];
       if (nextArr.length < prevArr.length) {
         return `Permission denied (${role}): deleting ${delKey} requires Central Group Admin.`;
       }
+    }
+    const prevVendors = Array.isArray(prevPayload.vendors)
+      ? (prevPayload.vendors as Record<string, unknown>[]).map((v) => String(v.id || ''))
+      : [];
+    const nextVendors = Array.isArray(nextPayload.vendors)
+      ? (nextPayload.vendors as Record<string, unknown>[]).map((v) => String(v.id || ''))
+      : [];
+    if (
+      prevVendors.length !== nextVendors.length ||
+      prevVendors.some((id, idx) => nextVendors[idx] !== id)
+    ) {
+      return `Permission denied (${role}): adding or removing Vendors requires Central Group Admin.`;
+    }
+    if (
+      JSON.stringify(prevPayload.ingestionConfig || null) !==
+      JSON.stringify(nextPayload.ingestionConfig || null)
+    ) {
+      return `Permission denied (${role}): changing Data Ingestion Mode requires Central Group Admin.`;
     }
   }
 
@@ -598,8 +618,8 @@ setInterval(() => {
   }
 }, 25000);
 
-function getGeminiClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
+function getGeminiClient(apiKeyOverride?: string) {
+  const apiKey = apiKeyOverride || process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
@@ -611,6 +631,246 @@ function getGeminiClient() {
       },
     },
   });
+}
+
+// ---------- MULTI-PROVIDER AI MODEL REGISTRY (NON-SECRET METADATA ONLY) ----------
+type AiProviderType = 'gemini' | 'openai' | 'anthropic' | 'deepseek' | 'openai-compatible';
+const ALLOWED_AI_SECRET_VARS = [
+  'GEMINI_API_KEY',
+  'OPENAI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'GROQ_API_KEY',
+  'CUSTOM_AI_API_KEY',
+] as const;
+type AllowedAiSecretVar = (typeof ALLOWED_AI_SECRET_VARS)[number];
+
+interface AiModelEntry {
+  id: string;
+  label: string;
+  provider: AiProviderType;
+  modelId: string;
+  baseUrl?: string;
+  secretEnvVar: AllowedAiSecretVar;
+  isBuiltIn: boolean;
+  createdAt?: string;
+}
+
+interface AiModelsStore {
+  activeModelId: string;
+  customModels: Record<string, AiModelEntry>;
+}
+
+const BUILT_IN_AI_MODELS: Record<string, AiModelEntry> = {
+  'gemini-4-hydrogen': {
+    id: 'gemini-4-hydrogen',
+    label: 'Gemini 4 Hydrogen (Mặc định)',
+    provider: 'gemini',
+    modelId: 'gemini-4-hydrogen',
+    secretEnvVar: 'GEMINI_API_KEY',
+    isBuiltIn: true,
+  },
+  'gemini-3.5-flash-lite': {
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash Lite',
+    provider: 'gemini',
+    modelId: 'gemini-3.5-flash-lite',
+    secretEnvVar: 'GEMINI_API_KEY',
+    isBuiltIn: true,
+  },
+};
+
+let aiModelsStore: AiModelsStore = {
+  activeModelId: 'gemini-4-hydrogen',
+  customModels: {},
+};
+
+try {
+  if (fs.existsSync(AI_MODELS_STORE_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(AI_MODELS_STORE_FILE, 'utf-8')) as Partial<AiModelsStore>;
+    aiModelsStore = {
+      activeModelId:
+        typeof parsed.activeModelId === 'string' && parsed.activeModelId.trim()
+          ? parsed.activeModelId.trim()
+          : 'gemini-4-hydrogen',
+      customModels:
+        parsed.customModels && typeof parsed.customModels === 'object' ? parsed.customModels : {},
+    };
+  }
+} catch {
+  aiModelsStore = { activeModelId: 'gemini-4-hydrogen', customModels: {} };
+}
+
+function saveAiModelsStore() {
+  try {
+    fs.writeFileSync(AI_MODELS_STORE_FILE, JSON.stringify(aiModelsStore, null, 2), 'utf-8');
+  } catch {
+    // ignore read-only filesystem
+  }
+}
+
+function getAllAiModels(): AiModelEntry[] {
+  return [
+    ...Object.values(BUILT_IN_AI_MODELS),
+    ...Object.values(aiModelsStore.customModels || {}),
+  ];
+}
+
+function getAiModelEntry(id?: string): AiModelEntry {
+  const targetId = id?.trim() || aiModelsStore.activeModelId || 'gemini-4-hydrogen';
+  return (
+    BUILT_IN_AI_MODELS[targetId] ||
+    aiModelsStore.customModels?.[targetId] ||
+    BUILT_IN_AI_MODELS[aiModelsStore.activeModelId] ||
+    aiModelsStore.customModels?.[aiModelsStore.activeModelId] ||
+    BUILT_IN_AI_MODELS['gemini-4-hydrogen']
+  );
+}
+
+function getAiSecretValue(varName: AllowedAiSecretVar): string | null {
+  if (!ALLOWED_AI_SECRET_VARS.includes(varName)) return null;
+  const val = process.env[varName]?.trim();
+  if (!val || val === 'MY_GEMINI_API_KEY') return null;
+  return val;
+}
+
+function resolveAiProviderBaseUrl(entry: AiModelEntry): string | null {
+  if (entry.provider === 'openai') return 'https://api.openai.com/v1';
+  if (entry.provider === 'deepseek') return 'https://api.deepseek.com/v1';
+  if (entry.provider === 'anthropic') return 'https://api.anthropic.com/v1';
+  if (entry.provider === 'openai-compatible') {
+    const raw = (entry.baseUrl || process.env.CUSTOM_AI_BASE_URL || '').trim();
+    return raw ? raw.replace(/\/+$/, '') : null;
+  }
+  return null;
+}
+
+function stripJsonCodeFences(rawText: string): string {
+  const trimmed = rawText.trim();
+  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : trimmed;
+}
+
+class AiGatewayError extends Error {
+  statusCode: number;
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+async function invokeAiModelJson(params: {
+  modelRecordId?: string;
+  systemInstruction: string;
+  prompt: string;
+  geminiSchema?: Record<string, unknown>;
+}): Promise<{ parsed: Record<string, unknown>; entry: AiModelEntry }> {
+  const entry = getAiModelEntry(params.modelRecordId);
+  const apiKey = getAiSecretValue(entry.secretEnvVar);
+  if (!apiKey) {
+    throw new AiGatewayError(
+      503,
+      `Biến Secret "${entry.secretEnvVar}" cho model ${entry.label} chưa được cấu hình trong Settings > Secrets.`
+    );
+  }
+
+  if (entry.provider === 'gemini') {
+    const ai = getGeminiClient(apiKey);
+    if (!ai) {
+      throw new AiGatewayError(503, `${entry.secretEnvVar} is not configured in Settings > Secrets.`);
+    }
+    const response = await ai.models.generateContent({
+      model: entry.modelId,
+      contents: params.prompt,
+      config: {
+        systemInstruction: params.systemInstruction,
+        responseMimeType: 'application/json',
+        ...(params.geminiSchema ? { responseSchema: params.geminiSchema } : {}),
+      },
+    });
+    const parsed = JSON.parse(stripJsonCodeFences(response.text ?? '{}')) as Record<string, unknown>;
+    return { parsed, entry };
+  }
+
+  if (entry.provider === 'anthropic') {
+    const endpoint = 'https://api.anthropic.com/v1/messages';
+    const upstream = await fetch(endpoint, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(25000),
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify({
+        model: entry.modelId,
+        max_tokens: 1800,
+        system: `${params.systemInstruction}\n\nIMPORTANT: Return strictly valid JSON only without markdown fences or commentary.`,
+        messages: [{ role: 'user', content: params.prompt }],
+      }),
+    });
+    if (!upstream.ok) {
+      const errText = await upstream.text().catch(() => '');
+      throw new AiGatewayError(
+        502,
+        `${entry.label} (${entry.provider}) HTTP ${upstream.status}${errText ? `: ${errText.slice(0, 180)}` : ''}`
+      );
+    }
+    const json = (await upstream.json()) as { content?: { type?: string; text?: string }[] };
+    const text = json.content?.find((c) => c.type === 'text')?.text || '{}';
+    const parsed = JSON.parse(stripJsonCodeFences(text)) as Record<string, unknown>;
+    return { parsed, entry };
+  }
+
+  // OpenAI, DeepSeek, or OpenAI-compatible Gateway
+  const baseUrl = resolveAiProviderBaseUrl(entry);
+  if (!baseUrl) {
+    throw new AiGatewayError(
+      400,
+      `Model ${entry.label} requires an HTTPS Endpoint URL (or CUSTOM_AI_BASE_URL in Secrets).`
+    );
+  }
+  if (!(await isSafeOutboundUrl(baseUrl))) {
+    throw new AiGatewayError(
+      400,
+      `AI endpoint URL for ${entry.label} was blocked because private/local IPs or non-HTTP(S) schemes are not allowed.`
+    );
+  }
+  const chatUrl = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+  const upstream = await fetch(chatUrl, {
+    method: 'POST',
+    redirect: 'manual',
+    signal: AbortSignal.timeout(25000),
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: entry.modelId,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content: `${params.systemInstruction}\n\nIMPORTANT: Return strictly valid JSON object only.`,
+        },
+        { role: 'user', content: params.prompt },
+      ],
+    }),
+  });
+  if (!upstream.ok) {
+    const errText = await upstream.text().catch(() => '');
+    throw new AiGatewayError(
+      502,
+      `${entry.label} (${entry.provider}) HTTP ${upstream.status}${errText ? `: ${errText.slice(0, 180)}` : ''}`
+    );
+  }
+  const json = (await upstream.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  const content = json.choices?.[0]?.message?.content || '{}';
+  const parsed = JSON.parse(stripJsonCodeFences(content)) as Record<string, unknown>;
+  return { parsed, entry };
 }
 
 // ---------- AUTHENTICATION & RBAC ROUTES ----------
@@ -795,8 +1055,15 @@ app.post('/api/auth/users', (req, res) => {
   if (!name || !email || !password || password.length < 6) {
     return res.status(400).json({ error: 'Name, email, and password (min 6 chars) are required.' });
   }
-  const allowedVendors = ['KHV', 'DAAL', 'DREAM TECH', 'KTECH', 'HSTEC', 'HOJEONG', 'HOJEONG VINA'];
-  if (tier !== 'Department Lead' && !allowedVendors.includes(vendorId)) {
+  const workspaceVendors = Array.isArray(sharedWorkspaceState?.payload?.vendors)
+    ? (sharedWorkspaceState.payload.vendors as Record<string, unknown>[])
+        .map((v) => String(v.id || '').trim())
+        .filter(Boolean)
+    : [];
+  const defaultVendors = ['KHV', 'DAAL', 'DREAM TECH', 'KTECH', 'HSTEC', 'HOJEONG', 'HOJEONG VINA'];
+  const knownVendors = new Set([...defaultVendors, ...workspaceVendors]);
+  const validFormat = /^[A-Z0-9][A-Z0-9 _-]{1,23}$/i.test(vendorId);
+  if (tier !== 'Department Lead' && (!knownVendors.has(vendorId) && !validFormat)) {
     return res.status(400).json({ error: 'Invalid vendorId.' });
   }
 
@@ -1079,22 +1346,16 @@ app.post('/api/workspace', (req, res) => {
   });
 });
 
-// ---------- BILINGUAL TRANSLATION VIA GEMINI ----------
+// ---------- BILINGUAL TRANSLATION VIA CONFIGURED AI MODEL ----------
 app.post('/api/translate', async (req, res) => {
   if (isAuthActive() && !verifyBearerToken(req)) {
     return res.status(401).json({ error: 'Authentication required.' });
   }
   try {
-    const ai = getGeminiClient();
-    if (!ai) {
-      return res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
-      });
-    }
-
-    const { targetLang, fields } = req.body as {
+    const { targetLang, fields, modelRecordId } = req.body as {
       targetLang?: 'ko' | 'vi';
       fields?: Record<string, string>;
+      modelRecordId?: string;
     };
 
     if (!fields || typeof fields !== 'object') {
@@ -1108,24 +1369,23 @@ app.post('/api/translate', async (req, res) => {
       properties[k] = { type: Type.STRING };
     });
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: `Translate the following manufacturing operations JSON values accurately into ${dest}. Preserve all machine codes (e.g., CNC-KTC-014), Vendor IDs (KHV, DAAL, DREAM TECH, KTECH, HSTEC, HOJEONG, HOJEONG VINA), NCR/CAPA IDs, and numerical metrics verbatim:\n${JSON.stringify(fields, null, 2)}`,
-      config: {
-        systemInstruction:
-          'You are a bilingual Vietnamese-Korean manufacturing operations translator specializing in SMT, CNC, EQM, Quality (NCR/CAPA/8D), Manpower, Material, and New Model management.',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties,
-          required: keys,
-        },
+    const { parsed, entry } = await invokeAiModelJson({
+      modelRecordId,
+      systemInstruction:
+        'You are a bilingual Vietnamese-Korean manufacturing operations translator specializing in SMT, CNC, EQM, Quality (NCR/CAPA/8D), Manpower, Material, and New Model management. Output a JSON object with the exact same keys as the input.',
+      prompt: `Translate the following manufacturing operations JSON values accurately into ${dest}. Preserve all machine codes (e.g., CNC-KTC-014), Vendor IDs (KHV, DAAL, DREAM TECH, KTECH, HSTEC, HOJEONG, HOJEONG VINA), NCR/CAPA IDs, and numerical metrics verbatim:\n${JSON.stringify(fields, null, 2)}`,
+      geminiSchema: {
+        type: Type.OBJECT,
+        properties,
+        required: keys,
       },
     });
 
-    const translated = JSON.parse((response.text ?? '{}').trim());
-    return res.json({ translated });
+    return res.json({ translated: parsed, usedModel: entry.label });
   } catch (err: unknown) {
+    if (err instanceof AiGatewayError) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     const message = err instanceof Error ? err.message : 'Translation failed';
     return res.status(500).json({ error: message });
   }
@@ -1287,6 +1547,938 @@ app.get('/api/integrations/status', (_req, res) => {
     ),
     cron: cronConfig,
     connectedSseClients: sseClients.size,
+  });
+});
+
+// ---------- LOCAL ERP / MES CONNECTOR GATEWAY (BUILT-IN + CUSTOM SYSTEMS) ----------
+type ConnectorSystemId = string;
+type ConnectorCategory = 'ERP' | 'MES' | 'WMS' | 'SPC / QMS' | 'CMMS' | 'Custom';
+
+interface ConnectorSystemMeta {
+  id: ConnectorSystemId;
+  label: string;
+  envPrefix?: 'VOMS_PRO' | 'ETMS_PRO' | 'GMES';
+  category: ConnectorCategory;
+  isBuiltIn: boolean;
+  createdAt?: string;
+}
+
+const BUILT_IN_CONNECTOR_SYSTEMS: Record<string, ConnectorSystemMeta> = {
+  'voms-pro': {
+    id: 'voms-pro',
+    label: 'VOMS PRO',
+    envPrefix: 'VOMS_PRO',
+    category: 'ERP',
+    isBuiltIn: true,
+  },
+  'etms-pro': {
+    id: 'etms-pro',
+    label: 'ETMS PRO',
+    envPrefix: 'ETMS_PRO',
+    category: 'ERP',
+    isBuiltIn: true,
+  },
+  gmes: {
+    id: 'gmes',
+    label: 'GMES',
+    envPrefix: 'GMES',
+    category: 'MES',
+    isBuiltIn: true,
+  },
+};
+
+interface ConnectorLastStatus {
+  lastIngestAt: string | null;
+  lastVendorId: string | null;
+  lastRecordCount: number;
+  lastMode: 'push' | 'pull' | 'test' | null;
+  lastSummary: string | null;
+}
+
+interface ConnectorLogEntry {
+  id: string;
+  systemId: ConnectorSystemId;
+  systemLabel: string;
+  mode: 'push' | 'pull' | 'test';
+  vendorId: string;
+  appliedCount: number;
+  timestamp: string;
+  summary: string;
+}
+
+interface ConnectorsStore {
+  customSystems: Record<string, ConnectorSystemMeta>;
+  pullUrls: Record<string, string>;
+  keys: Record<string, { salt: string; hash: string; prefix: string; createdAt: string }>;
+  lastStatus: Record<string, ConnectorLastStatus>;
+  ingestLogs: ConnectorLogEntry[];
+}
+
+function emptyConnectorStatus(): ConnectorLastStatus {
+  return {
+    lastIngestAt: null,
+    lastVendorId: null,
+    lastRecordCount: 0,
+    lastMode: null,
+    lastSummary: null,
+  };
+}
+
+function defaultConnectorsStore(): ConnectorsStore {
+  return {
+    customSystems: {},
+    pullUrls: {},
+    keys: {},
+    lastStatus: {
+      'voms-pro': emptyConnectorStatus(),
+      'etms-pro': emptyConnectorStatus(),
+      gmes: emptyConnectorStatus(),
+    },
+    ingestLogs: [],
+  };
+}
+
+let connectorsStore: ConnectorsStore = defaultConnectorsStore();
+try {
+  if (fs.existsSync(CONNECTORS_STORE_FILE)) {
+    const parsed = JSON.parse(fs.readFileSync(CONNECTORS_STORE_FILE, 'utf-8')) as Partial<ConnectorsStore>;
+    const defaults = defaultConnectorsStore();
+    connectorsStore = {
+      customSystems:
+        parsed.customSystems && typeof parsed.customSystems === 'object' ? parsed.customSystems : {},
+      pullUrls: parsed.pullUrls && typeof parsed.pullUrls === 'object' ? parsed.pullUrls : {},
+      keys: parsed.keys && typeof parsed.keys === 'object' ? parsed.keys : {},
+      lastStatus: { ...defaults.lastStatus, ...(parsed.lastStatus || {}) },
+      ingestLogs: Array.isArray(parsed.ingestLogs) ? parsed.ingestLogs.slice(0, 30) : [],
+    };
+  }
+} catch {
+  connectorsStore = defaultConnectorsStore();
+}
+
+function saveConnectorsStore() {
+  try {
+    fs.writeFileSync(CONNECTORS_STORE_FILE, JSON.stringify(connectorsStore, null, 2), 'utf-8');
+  } catch {
+    // ignore read-only filesystem
+  }
+}
+
+function getAllConnectorSystems(): ConnectorSystemMeta[] {
+  return [
+    ...Object.values(BUILT_IN_CONNECTOR_SYSTEMS),
+    ...Object.values(connectorsStore.customSystems || {}),
+  ];
+}
+
+function getConnectorMeta(systemId: string): ConnectorSystemMeta | null {
+  if (BUILT_IN_CONNECTOR_SYSTEMS[systemId]) return BUILT_IN_CONNECTOR_SYSTEMS[systemId];
+  return connectorsStore.customSystems?.[systemId] || null;
+}
+
+function getConnectorPullUrl(meta: ConnectorSystemMeta): string | undefined {
+  if (meta.envPrefix) {
+    const envVal = process.env[`${meta.envPrefix}_PULL_URL`]?.trim();
+    if (envVal) return envVal;
+  }
+  const customVal = connectorsStore.pullUrls?.[meta.id]?.trim();
+  return customVal || undefined;
+}
+
+function getSafeHostPreview(rawUrl?: string): string | null {
+  if (!rawUrl) return null;
+  try {
+    return new URL(rawUrl).hostname;
+  } catch {
+    return null;
+  }
+}
+
+function constantTimeSecretEqual(a: string, b: string): boolean {
+  const hA = crypto.createHash('sha256').update(a, 'utf-8').digest();
+  const hB = crypto.createHash('sha256').update(b, 'utf-8').digest();
+  return crypto.timingSafeEqual(hA, hB);
+}
+
+function isConnectorKeyConfigured(meta: ConnectorSystemMeta): boolean {
+  const envSpecific = meta.envPrefix ? process.env[`${meta.envPrefix}_API_KEY`]?.trim() : undefined;
+  const envGlobal = process.env.LOCAL_CONNECTOR_API_KEY?.trim();
+  return Boolean(envSpecific || envGlobal || connectorsStore.keys[meta.id]);
+}
+
+function verifyConnectorKey(meta: ConnectorSystemMeta, providedKey: string): boolean {
+  const clean = providedKey.trim();
+  if (!clean) return false;
+  const envSpecific = meta.envPrefix ? process.env[`${meta.envPrefix}_API_KEY`]?.trim() : undefined;
+  if (envSpecific && constantTimeSecretEqual(clean, envSpecific)) return true;
+  const envGlobal = process.env.LOCAL_CONNECTOR_API_KEY?.trim();
+  if (envGlobal && constantTimeSecretEqual(clean, envGlobal)) return true;
+  const stored = connectorsStore.keys[meta.id];
+  if (stored && verifyPasswordHash(clean, stored.salt, stored.hash)) return true;
+  return false;
+}
+
+interface SanitizedConnectorBatch {
+  vendorId: string;
+  lines: {
+    lineCode: string;
+    actualQty: number;
+    plannedQty?: number;
+    status?: 'Running' | 'Test / Setup' | 'Stopped';
+    downtimeMinutes?: number;
+  }[];
+  equipment: {
+    machineCode: string;
+    status: 'Running' | 'Breakdown' | 'Maintenance' | 'Setup';
+    availabilityPct?: number;
+  }[];
+  materials: {
+    materialCode: string;
+    availableQty: number;
+  }[];
+  ncrs: {
+    id: string;
+    status: 'Open' | 'Investigating' | 'Verified' | 'Closed';
+    defectQty?: number;
+  }[];
+  manpower?: {
+    actual: number;
+    planned?: number;
+  };
+}
+
+function sanitizeConnectorBatch(rawBody: unknown): { batch?: SanitizedConnectorBatch; error?: string } {
+  if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    return { error: 'JSON object payload required.' };
+  }
+  const body = rawBody as Record<string, unknown>;
+  const rawVendor = typeof body.vendorId === 'string' ? body.vendorId.trim().toUpperCase() : '';
+  if (!rawVendor || !/^[A-Z0-9][A-Z0-9 _-]{1,23}$/.test(rawVendor) || rawVendor === 'ALL') {
+    return { error: 'Valid vendorId (2–24 alphanumeric chars) is required.' };
+  }
+
+  const linesRaw = Array.isArray(body.lines) ? body.lines.slice(0, 200) : [];
+  const lines = linesRaw
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const r = item as Record<string, unknown>;
+      const lineCode = typeof r.lineCode === 'string' ? r.lineCode.trim().slice(0, 40) : '';
+      const actualQty = Number(r.actualQty);
+      if (!lineCode || !Number.isFinite(actualQty) || actualQty < 0) return null;
+      const plannedQty = Number(r.plannedQty);
+      const downtime = Number(r.downtimeMinutes);
+      const st = r.status;
+      const status: 'Running' | 'Test / Setup' | 'Stopped' | undefined =
+        st === 'Running' || st === 'Test / Setup' || st === 'Stopped' ? st : undefined;
+      return {
+        lineCode,
+        actualQty: Math.min(10000000, Math.round(actualQty)),
+        plannedQty:
+          Number.isFinite(plannedQty) && plannedQty > 0
+            ? Math.min(10000000, Math.round(plannedQty))
+            : undefined,
+        status,
+        downtimeMinutes:
+          Number.isFinite(downtime) && downtime >= 0
+            ? Math.min(1440, Math.round(downtime))
+            : undefined,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const eqRaw = Array.isArray(body.equipment) ? body.equipment.slice(0, 200) : [];
+  const equipment = eqRaw
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const r = item as Record<string, unknown>;
+      const machineCode = typeof r.machineCode === 'string' ? r.machineCode.trim().slice(0, 40) : '';
+      const st = r.status;
+      const status: 'Running' | 'Breakdown' | 'Maintenance' | 'Setup' | null =
+        st === 'Running' || st === 'Breakdown' || st === 'Maintenance' || st === 'Setup'
+          ? st
+          : null;
+      if (!machineCode || !status) return null;
+      const avail = Number(r.availabilityPct);
+      return {
+        machineCode,
+        status,
+        availabilityPct:
+          Number.isFinite(avail) && avail >= 0
+            ? Math.max(0, Math.min(100, Number(avail.toFixed(1))))
+            : undefined,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const matRaw = Array.isArray(body.materials) ? body.materials.slice(0, 200) : [];
+  const materials = matRaw
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const r = item as Record<string, unknown>;
+      const materialCode =
+        typeof r.materialCode === 'string' ? r.materialCode.trim().slice(0, 40) : '';
+      const availableQty = Number(r.availableQty);
+      if (!materialCode || !Number.isFinite(availableQty) || availableQty < 0) return null;
+      return {
+        materialCode,
+        availableQty: Math.min(100000000, Math.round(availableQty)),
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const ncrRaw = Array.isArray(body.ncrs) ? body.ncrs.slice(0, 200) : [];
+  const ncrs = ncrRaw
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const r = item as Record<string, unknown>;
+      const id = typeof r.id === 'string' ? r.id.trim().slice(0, 40) : '';
+      const st = r.status;
+      const status: 'Open' | 'Investigating' | 'Verified' | 'Closed' | null =
+        st === 'Open' || st === 'Investigating' || st === 'Verified' || st === 'Closed' ? st : null;
+      if (!id || !status) return null;
+      const defectQty = Number(r.defectQty);
+      return {
+        id,
+        status,
+        defectQty:
+          Number.isFinite(defectQty) && defectQty >= 0
+            ? Math.min(1000000, Math.round(defectQty))
+            : undefined,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  let manpower: { actual: number; planned?: number } | undefined;
+  if (body.manpower && typeof body.manpower === 'object' && !Array.isArray(body.manpower)) {
+    const mp = body.manpower as Record<string, unknown>;
+    const actual = Number(mp.actual);
+    if (Number.isFinite(actual) && actual >= 0) {
+      const planned = Number(mp.planned);
+      manpower = {
+        actual: Math.min(10000, Math.round(actual)),
+        planned:
+          Number.isFinite(planned) && planned > 0
+            ? Math.min(10000, Math.round(planned))
+            : undefined,
+      };
+    }
+  }
+
+  const totalItems =
+    lines.length + equipment.length + materials.length + ncrs.length + (manpower ? 1 : 0);
+  if (totalItems === 0) {
+    return {
+      error: 'No valid records found (expected at least one of lines, equipment, materials, ncrs, or manpower).',
+    };
+  }
+
+  return {
+    batch: {
+      vendorId: rawVendor,
+      lines,
+      equipment,
+      materials,
+      ncrs,
+      manpower,
+    },
+  };
+}
+
+function mergeConnectorBatchIntoWorkspace(
+  payload: Record<string, unknown>,
+  batch: SanitizedConnectorBatch
+): number {
+  let applied = 0;
+
+  if (batch.lines.length > 0 && Array.isArray(payload.lines)) {
+    const list = payload.lines as Record<string, unknown>[];
+    payload.lines = list.map((line) => {
+      if (String(line.vendorId || '').toUpperCase() !== batch.vendorId) return line;
+      const match = batch.lines.find(
+        (u) => u.lineCode.toLowerCase() === String(line.lineCode || '').toLowerCase()
+      );
+      if (!match) return line;
+      applied += 1;
+      const nextPlanned = match.plannedQty ?? Number(line.plannedQty || 40000);
+      const nextStatus = match.status ?? (String(line.status || 'Running') as 'Running' | 'Test / Setup' | 'Stopped');
+      const nextOee =
+        nextStatus === 'Stopped'
+          ? Math.max(40, Math.round((match.actualQty / Math.max(1, nextPlanned)) * 80))
+          : Math.min(99, Math.round((match.actualQty / Math.max(1, nextPlanned)) * 100));
+      return {
+        ...line,
+        actualQty: match.actualQty,
+        plannedQty: nextPlanned,
+        status: nextStatus,
+        oee: nextOee,
+        downtimeMinutes: match.downtimeMinutes ?? line.downtimeMinutes,
+      };
+    });
+  }
+
+  if (batch.equipment.length > 0 && Array.isArray(payload.equipment)) {
+    const list = payload.equipment as Record<string, unknown>[];
+    payload.equipment = list.map((eq) => {
+      if (String(eq.vendorId || '').toUpperCase() !== batch.vendorId) return eq;
+      const match = batch.equipment.find(
+        (u) => u.machineCode.toLowerCase() === String(eq.machineCode || '').toLowerCase()
+      );
+      if (!match) return eq;
+      applied += 1;
+      return {
+        ...eq,
+        status: match.status,
+        availabilityPct: match.availabilityPct ?? eq.availabilityPct,
+      };
+    });
+  }
+
+  if (batch.materials.length > 0 && Array.isArray(payload.materials)) {
+    const list = payload.materials as Record<string, unknown>[];
+    payload.materials = list.map((mat) => {
+      if (String(mat.vendorId || '').toUpperCase() !== batch.vendorId) return mat;
+      const match = batch.materials.find(
+        (u) => u.materialCode.toLowerCase() === String(mat.materialCode || '').toLowerCase()
+      );
+      if (!match) return mat;
+      applied += 1;
+      const demand = Number(mat.demandQty || 0);
+      const shortageQty = Math.max(0, demand - match.availableQty);
+      const prevStatus = String(mat.purchaseStatus || 'Sufficient');
+      return {
+        ...mat,
+        availableQty: match.availableQty,
+        shortageQty,
+        purchaseStatus:
+          shortageQty === 0
+            ? 'Sufficient'
+            : prevStatus === 'Sufficient'
+              ? 'PO Pending'
+              : prevStatus,
+      };
+    });
+  }
+
+  if (batch.ncrs.length > 0 && Array.isArray(payload.ncrs)) {
+    const list = payload.ncrs as Record<string, unknown>[];
+    payload.ncrs = list.map((ncr) => {
+      if (String(ncr.vendorId || '').toUpperCase() !== batch.vendorId) return ncr;
+      const match = batch.ncrs.find(
+        (u) => u.id.toLowerCase() === String(ncr.id || '').toLowerCase()
+      );
+      if (!match) return ncr;
+      applied += 1;
+      return {
+        ...ncr,
+        status: match.status,
+        defectQty: match.defectQty ?? ncr.defectQty,
+      };
+    });
+  }
+
+  if (batch.manpower && Array.isArray(payload.manpowerDepts)) {
+    const list = payload.manpowerDepts as Record<string, unknown>[];
+    payload.manpowerDepts = list.map((mp) => {
+      if (String(mp.vendorId || '').toUpperCase() !== batch.vendorId) return mp;
+      applied += 1;
+      const nextPlanned = batch.manpower!.planned ?? Number(mp.planned || 100);
+      return {
+        ...mp,
+        actual: batch.manpower!.actual,
+        planned: nextPlanned,
+        shortage: Math.max(0, nextPlanned - batch.manpower!.actual),
+      };
+    });
+  }
+
+  return applied;
+}
+
+function recordAndBroadcastConnectorBatch(
+  meta: ConnectorSystemMeta,
+  mode: 'push' | 'pull' | 'test',
+  batch: SanitizedConnectorBatch
+) {
+  const nowIso = new Date().toISOString();
+  let appliedCount =
+    batch.lines.length +
+    batch.equipment.length +
+    batch.materials.length +
+    batch.ncrs.length +
+    (batch.manpower ? 1 : 0);
+
+  if (sharedWorkspaceState && sharedWorkspaceState.payload) {
+    const matched = mergeConnectorBatchIntoWorkspace(sharedWorkspaceState.payload, batch);
+    if (matched > 0) appliedCount = matched;
+    if (Array.isArray(sharedWorkspaceState.payload.auditLogs)) {
+      sharedWorkspaceState.payload.auditLogs = [
+        {
+          id: `log-api-${Date.now()}`,
+          timestamp: nowIso.slice(0, 16).replace('T', ' '),
+          user: `${meta.label} API Gateway`,
+          role: 'Local ERP Bridge',
+          action: `API ${mode.toUpperCase()} (${meta.label})`,
+          target: `${batch.vendorId} · ${appliedCount} records`,
+        },
+        ...(sharedWorkspaceState.payload.auditLogs as unknown[]),
+      ].slice(0, 60);
+    }
+    sharedWorkspaceState.version += 1;
+    sharedWorkspaceState.updatedAt = nowIso;
+    sharedWorkspaceState.updatedBy = `${meta.label} Local API`;
+    saveWorkspaceStateToDisk();
+
+    broadcastSse('workspace_updated', {
+      updatedAt: sharedWorkspaceState.updatedAt,
+      updatedBy: sharedWorkspaceState.updatedBy,
+      version: sharedWorkspaceState.version,
+      clientId: null,
+      requiresSync: isAuthActive(),
+      payload: isAuthActive() ? undefined : sharedWorkspaceState.payload,
+    });
+  }
+
+  const summary = `${batch.vendorId}: ${appliedCount} bản ghi (${[
+    batch.lines.length ? `${batch.lines.length} Line` : null,
+    batch.equipment.length ? `${batch.equipment.length} EQM` : null,
+    batch.materials.length ? `${batch.materials.length} Mat` : null,
+    batch.ncrs.length ? `${batch.ncrs.length} NCR` : null,
+    batch.manpower ? `MP ${batch.manpower.actual}` : null,
+  ]
+    .filter(Boolean)
+    .join(', ')})`;
+
+  const logEntry: ConnectorLogEntry = {
+    id: `con-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    systemId: meta.id,
+    systemLabel: meta.label,
+    mode,
+    vendorId: batch.vendorId,
+    appliedCount,
+    timestamp: nowIso,
+    summary,
+  };
+
+  connectorsStore.lastStatus[meta.id] = {
+    lastIngestAt: nowIso,
+    lastVendorId: batch.vendorId,
+    lastRecordCount: appliedCount,
+    lastMode: mode,
+    lastSummary: summary,
+  };
+  connectorsStore.ingestLogs = [logEntry, ...connectorsStore.ingestLogs].slice(0, 30);
+  saveConnectorsStore();
+
+  broadcastSse('connector_ingested', {
+    systemId: meta.id,
+    systemLabel: meta.label,
+    mode,
+    vendorId: batch.vendorId,
+    appliedCount,
+    timestamp: nowIso,
+    summary,
+    batch: isAuthActive() ? undefined : batch,
+  });
+
+  return { appliedCount, timestamp: nowIso, logEntry };
+}
+
+app.get('/api/connectors/status', (req, res) => {
+  if (isAuthActive() && !verifyBearerToken(req)) {
+    return res.status(401).json({ error: 'Authentication required.' });
+  }
+  const systems = getAllConnectorSystems().map((meta) => {
+    const st = connectorsStore.lastStatus[meta.id] || emptyConnectorStatus();
+    const pullUrlRaw = getConnectorPullUrl(meta);
+    const hasEnvSecret = Boolean(
+      (meta.envPrefix && process.env[`${meta.envPrefix}_API_KEY`]?.trim()) ||
+        process.env.LOCAL_CONNECTOR_API_KEY?.trim()
+    );
+    return {
+      id: meta.id,
+      label: meta.label,
+      category: meta.category,
+      isBuiltIn: meta.isBuiltIn,
+      ingestPath: `/api/connectors/${meta.id}/ingest`,
+      pullPath: `/api/connectors/${meta.id}/pull`,
+      keyConfigured: isConnectorKeyConfigured(meta),
+      keyPrefix: connectorsStore.keys[meta.id]?.prefix || (hasEnvSecret ? 'ENV_SECRET' : null),
+      pullUrlConfigured: Boolean(pullUrlRaw),
+      pullHost: getSafeHostPreview(pullUrlRaw),
+      lastIngestAt: st.lastIngestAt,
+      lastVendorId: st.lastVendorId,
+      lastRecordCount: st.lastRecordCount,
+      lastMode: st.lastMode,
+      lastSummary: st.lastSummary,
+    };
+  });
+  return res.json({
+    systems,
+    ingestLogs: connectorsStore.ingestLogs.slice(0, 15),
+  });
+});
+
+app.post('/api/connectors', async (req, res) => {
+  if (isAuthActive()) {
+    const claims = verifyBearerToken(req);
+    if (!claims || claims.role !== 'Central Group Admin') {
+      return res.status(403).json({ error: 'Only Central Group Admin can add local connector systems.' });
+    }
+  }
+  const body = (req.body || {}) as {
+    label?: string;
+    id?: string;
+    category?: string;
+    pullUrl?: string;
+  };
+  const label = typeof body.label === 'string' ? body.label.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+  if (label.length < 2) {
+    return res.status(400).json({ error: 'System name must be at least 2 characters (e.g. SAP ERP).' });
+  }
+
+  const rawSlug = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : label;
+  const slug = rawSlug
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+
+  if (!slug || slug.length < 2 || !/^[a-z0-9][a-z0-9-]{1,31}$/.test(slug)) {
+    return res.status(400).json({ error: 'Invalid connector code slug (use letters, numbers, dashes).' });
+  }
+
+  if (getConnectorMeta(slug)) {
+    return res.status(409).json({ error: `Connector port "${slug}" already exists.` });
+  }
+
+  const allExisting = getAllConnectorSystems();
+  if (allExisting.some((s) => s.label.toLowerCase() === label.toLowerCase())) {
+    return res.status(409).json({ error: `Connector "${label}" already exists.` });
+  }
+  if (Object.keys(connectorsStore.customSystems || {}).length >= 30) {
+    return res.status(400).json({ error: 'Maximum 30 custom local connector systems reached.' });
+  }
+
+  const allowedCategories: ConnectorCategory[] = ['ERP', 'MES', 'WMS', 'SPC / QMS', 'CMMS', 'Custom'];
+  const category: ConnectorCategory = allowedCategories.includes(body.category as ConnectorCategory)
+    ? (body.category as ConnectorCategory)
+    : 'ERP';
+
+  const pullUrl = typeof body.pullUrl === 'string' ? body.pullUrl.trim() : '';
+  if (pullUrl) {
+    if (!(await isSafeOutboundUrl(pullUrl))) {
+      return res.status(400).json({
+        error:
+          'Pull URL must be a valid public HTTPS/HTTP endpoint (private/LAN/localhost IPs are blocked; leave Pull URL empty and use Push /ingest from LAN).',
+      });
+    }
+    connectorsStore.pullUrls[slug] = pullUrl;
+  }
+
+  const newMeta: ConnectorSystemMeta = {
+    id: slug,
+    label,
+    category,
+    isBuiltIn: false,
+    createdAt: new Date().toISOString(),
+  };
+
+  connectorsStore.customSystems[slug] = newMeta;
+  connectorsStore.lastStatus[slug] = emptyConnectorStatus();
+  saveConnectorsStore();
+  broadcastSse('connectors_updated', { action: 'added', systemId: slug });
+
+  return res.json({
+    ok: true,
+    system: {
+      id: newMeta.id,
+      label: newMeta.label,
+      category: newMeta.category,
+      isBuiltIn: false,
+      ingestPath: `/api/connectors/${newMeta.id}/ingest`,
+      pullPath: `/api/connectors/${newMeta.id}/pull`,
+      keyConfigured: false,
+      keyPrefix: null,
+      pullUrlConfigured: Boolean(pullUrl),
+      pullHost: getSafeHostPreview(pullUrl),
+      ...emptyConnectorStatus(),
+    },
+  });
+});
+
+app.delete('/api/connectors/:systemId', (req, res) => {
+  if (isAuthActive()) {
+    const claims = verifyBearerToken(req);
+    if (!claims || claims.role !== 'Central Group Admin') {
+      return res.status(403).json({ error: 'Only Central Group Admin can remove local connector systems.' });
+    }
+  }
+  const sysId = req.params.systemId;
+  if (BUILT_IN_CONNECTOR_SYSTEMS[sysId]) {
+    return res.status(400).json({ error: 'Built-in core connectors (VOMS PRO, ETMS PRO, GMES) cannot be deleted.' });
+  }
+  if (!connectorsStore.customSystems[sysId]) {
+    return res.status(404).json({ error: 'Custom connector system not found.' });
+  }
+  delete connectorsStore.customSystems[sysId];
+  delete connectorsStore.keys[sysId];
+  delete connectorsStore.pullUrls[sysId];
+  delete connectorsStore.lastStatus[sysId];
+  saveConnectorsStore();
+  broadcastSse('connectors_updated', { action: 'removed', systemId: sysId });
+  return res.json({ ok: true, systemId: sysId });
+});
+
+app.post('/api/connectors/:systemId/key', (req, res) => {
+  if (isAuthActive()) {
+    const claims = verifyBearerToken(req);
+    if (!claims || claims.role !== 'Central Group Admin') {
+      return res.status(403).json({ error: 'Only Central Group Admin can generate connector API keys.' });
+    }
+  }
+  const sysId = req.params.systemId;
+  const meta = getConnectorMeta(sysId);
+  if (!meta) {
+    return res.status(404).json({ error: 'Unknown connector system.' });
+  }
+  const keyTag = meta.id.replace(/[^a-z0-9]/g, '').slice(0, 10) || 'local';
+  const rawKey = `v360_${keyTag}_${crypto.randomBytes(18).toString('hex')}`;
+  const { salt, hash } = hashPassword(rawKey);
+  const prefix = `${rawKey.slice(0, 16)}…`;
+  connectorsStore.keys[sysId] = {
+    salt,
+    hash,
+    prefix,
+    createdAt: new Date().toISOString(),
+  };
+  saveConnectorsStore();
+  broadcastSse('connectors_updated', { action: 'key_rotated', systemId: sysId });
+  return res.json({
+    ok: true,
+    systemId: sysId,
+    apiKey: rawKey,
+    prefix,
+  });
+});
+
+type IngestionModuleKey = 'production' | 'eqm' | 'quality' | 'manpower' | 'material' | 'new-model';
+
+function resolveModuleIngestionMode(moduleId: IngestionModuleKey): 'manual' | 'hybrid' | 'api' {
+  const cfg = sharedWorkspaceState?.payload?.ingestionConfig as
+    | { globalMode?: string; moduleOverrides?: Record<string, string> }
+    | undefined;
+  const override = cfg?.moduleOverrides?.[moduleId];
+  if (override === 'manual' || override === 'hybrid' || override === 'api') {
+    return override;
+  }
+  if (cfg?.globalMode === 'manual' || cfg?.globalMode === 'hybrid' || cfg?.globalMode === 'api') {
+    return cfg.globalMode;
+  }
+  return 'hybrid';
+}
+
+function filterConnectorBatchByModuleModes(batch: SanitizedConnectorBatch): {
+  filtered: SanitizedConnectorBatch;
+  skippedManualModules: IngestionModuleKey[];
+  remainingCount: number;
+} {
+  const skippedManualModules: IngestionModuleKey[] = [];
+  const allowProd = resolveModuleIngestionMode('production') !== 'manual';
+  const allowEqm = resolveModuleIngestionMode('eqm') !== 'manual';
+  const allowQuality = resolveModuleIngestionMode('quality') !== 'manual';
+  const allowMaterial = resolveModuleIngestionMode('material') !== 'manual';
+  const allowManpower = resolveModuleIngestionMode('manpower') !== 'manual';
+
+  if (batch.lines.length > 0 && !allowProd) skippedManualModules.push('production');
+  if (batch.equipment.length > 0 && !allowEqm) skippedManualModules.push('eqm');
+  if (batch.ncrs.length > 0 && !allowQuality) skippedManualModules.push('quality');
+  if (batch.materials.length > 0 && !allowMaterial) skippedManualModules.push('material');
+  if (batch.manpower && !allowManpower) skippedManualModules.push('manpower');
+
+  const filtered: SanitizedConnectorBatch = {
+    vendorId: batch.vendorId,
+    lines: allowProd ? batch.lines : [],
+    equipment: allowEqm ? batch.equipment : [],
+    materials: allowMaterial ? batch.materials : [],
+    ncrs: allowQuality ? batch.ncrs : [],
+    manpower: allowManpower ? batch.manpower : undefined,
+  };
+  const remainingCount =
+    filtered.lines.length +
+    filtered.equipment.length +
+    filtered.materials.length +
+    filtered.ncrs.length +
+    (filtered.manpower ? 1 : 0);
+
+  return { filtered, skippedManualModules, remainingCount };
+}
+
+app.post('/api/connectors/:systemId/ingest', (req, res) => {
+  const sysId = req.params.systemId;
+  const meta = getConnectorMeta(sysId);
+  if (!meta) {
+    return res.status(404).json({ error: 'Unknown connector system.' });
+  }
+
+  const providedKey =
+    typeof req.headers['x-connector-key'] === 'string' ? req.headers['x-connector-key'] : '';
+  const claims = verifyBearerToken(req);
+  const authorizedByAdmin = Boolean(claims && claims.role === 'Central Group Admin');
+  const authorizedByKey = providedKey ? verifyConnectorKey(meta, providedKey) : false;
+
+  if (!authorizedByKey && !authorizedByAdmin) {
+    if (!isConnectorKeyConfigured(meta) && !isAuthActive()) {
+      return res.status(503).json({
+        error: `Connector API key for ${meta.label} is not configured. Generate a key in System Settings.`,
+      });
+    }
+    return res.status(401).json({
+      error: `Unauthorized: provide a valid X-Connector-Key header for ${meta.label}.`,
+    });
+  }
+
+  const { batch, error } = sanitizeConnectorBatch(req.body);
+  if (!batch || error) {
+    return res.status(400).json({ error: error || 'Invalid connector payload.' });
+  }
+  const { filtered, skippedManualModules, remainingCount } = filterConnectorBatchByModuleModes(batch);
+  if (remainingCount === 0) {
+    return res.status(409).json({
+      error: `Target screen(s) [${skippedManualModules.join(', ')}] are in MANUAL ingestion mode. Switch them to Hybrid or API mode in System Settings to accept automated API data.`,
+      skippedManualModules,
+    });
+  }
+
+  const result = recordAndBroadcastConnectorBatch(meta, 'push', filtered);
+  return res.json({
+    ok: true,
+    system: meta.label,
+    vendorId: filtered.vendorId,
+    appliedCount: result.appliedCount,
+    skippedManualModules,
+    timestamp: result.timestamp,
+    version: sharedWorkspaceState?.version ?? 0,
+  });
+});
+
+app.post('/api/connectors/:systemId/pull', async (req, res) => {
+  if (isAuthActive()) {
+    const claims = verifyBearerToken(req);
+    if (!claims || claims.role !== 'Central Group Admin') {
+      return res.status(403).json({ error: 'Only Central Group Admin can trigger remote ERP pull.' });
+    }
+  }
+  const sysId = req.params.systemId;
+  const meta = getConnectorMeta(sysId);
+  if (!meta) {
+    return res.status(404).json({ error: 'Unknown connector system.' });
+  }
+
+  const pullUrl = getConnectorPullUrl(meta);
+  if (!pullUrl) {
+    return res.status(400).json({
+      error: `Pull URL for ${meta.label} is not configured. Use inbound push (/api/connectors/${meta.id}/ingest) for LAN systems behind a firewall.`,
+    });
+  }
+  if (!(await isSafeOutboundUrl(pullUrl))) {
+    return res.status(400).json({
+      error: `Pull URL for ${meta.label} was blocked because it targets a local/private IP or non-HTTP(S) address.`,
+    });
+  }
+
+  try {
+    const pullKey =
+      (meta.envPrefix ? process.env[`${meta.envPrefix}_API_KEY`]?.trim() : undefined) ||
+      process.env.LOCAL_CONNECTOR_API_KEY?.trim();
+    const pullRes = await fetch(pullUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8000),
+      headers: pullKey ? { 'X-Connector-Key': pullKey } : undefined,
+    });
+    if (!pullRes.ok) {
+      return res.status(502).json({ error: `${meta.label} endpoint returned HTTP ${pullRes.status}.` });
+    }
+    const rawJson = await pullRes.json();
+    const { batch, error } = sanitizeConnectorBatch(rawJson);
+    if (!batch || error) {
+      return res.status(422).json({ error: error || 'Pulled payload failed schema validation.' });
+    }
+    const { filtered, skippedManualModules, remainingCount } = filterConnectorBatchByModuleModes(batch);
+    if (remainingCount === 0) {
+      return res.status(409).json({
+        error: `Target screen(s) [${skippedManualModules.join(', ')}] are in MANUAL ingestion mode. Switch them to Hybrid or API mode in System Settings to accept pulled API data.`,
+        skippedManualModules,
+      });
+    }
+    const result = recordAndBroadcastConnectorBatch(meta, 'pull', filtered);
+    return res.json({
+      ok: true,
+      system: meta.label,
+      vendorId: filtered.vendorId,
+      appliedCount: result.appliedCount,
+      skippedManualModules,
+      timestamp: result.timestamp,
+    });
+  } catch (err: unknown) {
+    return res.status(502).json({
+      error: err instanceof Error ? err.message : `Failed to pull data from ${meta.label} endpoint.`,
+    });
+  }
+});
+
+app.post('/api/connectors/:systemId/simulate-local', (req, res) => {
+  if (isAuthActive()) {
+    const claims = verifyBearerToken(req);
+    if (!claims || claims.role !== 'Central Group Admin') {
+      return res.status(403).json({ error: 'Only Central Group Admin can simulate local API ingestion.' });
+    }
+  }
+  const sysId = req.params.systemId;
+  const meta = getConnectorMeta(sysId);
+  if (!meta) {
+    return res.status(404).json({ error: 'Unknown connector system.' });
+  }
+
+  const body = (req.body || {}) as { vendorId?: string };
+  const vendorsArr = Array.isArray(sharedWorkspaceState?.payload?.vendors)
+    ? (sharedWorkspaceState.payload.vendors as Record<string, unknown>[])
+    : [];
+  const matchingVendor =
+    (typeof body.vendorId === 'string' && body.vendorId.trim().toUpperCase()) ||
+    String(
+      vendorsArr.find((v) => String(v.integrationSource || '').toLowerCase() === meta.label.toLowerCase())?.id ||
+        vendorsArr[0]?.id ||
+        (meta.id === 'voms-pro' ? 'KHV' : meta.id === 'etms-pro' ? 'KTECH' : 'DAAL')
+    );
+
+  const linesArr = Array.isArray(sharedWorkspaceState?.payload?.lines)
+    ? (sharedWorkspaceState.payload.lines as Record<string, unknown>[])
+    : [];
+  const sampleLine = linesArr.find(
+    (l) => String(l.vendorId || '').toUpperCase() === matchingVendor
+  );
+  const lineCode = String(sampleLine?.lineCode || `${matchingVendor.replace(/[^A-Z0-9]/g, '').slice(0, 5)}-L01`);
+  const plannedQty = Number(sampleLine?.plannedQty || 45000);
+  const currentActual = Number(sampleLine?.actualQty || Math.round(plannedQty * 0.9));
+  const bumpedActual = Math.min(plannedQty, currentActual + 450);
+
+  const { batch } = sanitizeConnectorBatch({
+    vendorId: matchingVendor,
+    lines: [{ lineCode, actualQty: bumpedActual, plannedQty, status: 'Running' }],
+  });
+  if (!batch) {
+    return res.status(400).json({ error: 'Unable to construct sample batch.' });
+  }
+
+  const result = recordAndBroadcastConnectorBatch(meta, 'test', batch);
+  return res.json({
+    ok: true,
+    system: meta.label,
+    vendorId: batch.vendorId,
+    appliedCount: result.appliedCount,
+    timestamp: result.timestamp,
+    logEntry: result.logEntry,
   });
 });
 
@@ -1464,24 +2656,190 @@ app.post('/api/dispatch-alert', async (req, res) => {
   });
 });
 
-// ---------- GEMINI LIVE AI EXECUTIVE ADVISOR ----------
+// ---------- AI MODEL REGISTRY ROUTES ----------
+app.get('/api/ai-models', (req, res) => {
+  if (isAuthActive() && !verifyBearerToken(req)) {
+    return res.status(401).json({ error: 'Authentication required.' });
+  }
+  const models = getAllAiModels().map((m) => {
+    const base = resolveAiProviderBaseUrl(m);
+    return {
+      id: m.id,
+      label: m.label,
+      provider: m.provider,
+      modelId: m.modelId,
+      secretEnvVar: m.secretEnvVar,
+      secretConfigured: Boolean(getAiSecretValue(m.secretEnvVar)),
+      baseHost: getSafeHostPreview(base || undefined),
+      isBuiltIn: m.isBuiltIn,
+    };
+  });
+  const activeEntry = getAiModelEntry();
+  return res.json({
+    activeModelId: activeEntry.id,
+    models,
+    availableSecretVars: ALLOWED_AI_SECRET_VARS.map((name) => ({
+      name,
+      configured: Boolean(getAiSecretValue(name)),
+    })),
+  });
+});
+
+app.post('/api/ai-models', async (req, res) => {
+  if (isAuthActive()) {
+    const claims = verifyBearerToken(req);
+    if (!claims || claims.role !== 'Central Group Admin') {
+      return res.status(403).json({ error: 'Only Central Group Admin can add AI models.' });
+    }
+  }
+  const body = (req.body || {}) as {
+    label?: string;
+    provider?: string;
+    modelId?: string;
+    secretEnvVar?: string;
+    baseUrl?: string;
+    setAsDefault?: boolean;
+  };
+  const label = typeof body.label === 'string' ? body.label.trim().replace(/\s+/g, ' ').slice(0, 50) : '';
+  const modelId = typeof body.modelId === 'string' ? body.modelId.trim() : '';
+  const allowedProviders: AiProviderType[] = [
+    'gemini',
+    'openai',
+    'anthropic',
+    'deepseek',
+    'openai-compatible',
+  ];
+  const provider = allowedProviders.includes(body.provider as AiProviderType)
+    ? (body.provider as AiProviderType)
+    : 'openai';
+  const defaultVarByProvider: Record<AiProviderType, AllowedAiSecretVar> = {
+    gemini: 'GEMINI_API_KEY',
+    openai: 'OPENAI_API_KEY',
+    anthropic: 'ANTHROPIC_API_KEY',
+    deepseek: 'DEEPSEEK_API_KEY',
+    'openai-compatible': 'CUSTOM_AI_API_KEY',
+  };
+  const secretEnvVar = ALLOWED_AI_SECRET_VARS.includes(body.secretEnvVar as AllowedAiSecretVar)
+    ? (body.secretEnvVar as AllowedAiSecretVar)
+    : defaultVarByProvider[provider];
+
+  if (label.length < 2) {
+    return res.status(400).json({ error: 'Model display name must be at least 2 characters.' });
+  }
+  if (!/^[a-zA-Z0-9._:/-]{2,80}$/.test(modelId)) {
+    return res.status(400).json({
+      error: 'Invalid Model ID (2–80 chars: letters, numbers, ".", "_", "-", ":", "/").',
+    });
+  }
+  if (Object.keys(aiModelsStore.customModels || {}).length >= 30) {
+    return res.status(400).json({ error: 'Maximum 30 custom AI models reached.' });
+  }
+
+  let cleanBaseUrl: string | undefined;
+  const rawBase = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : '';
+  if (rawBase) {
+    if (!(await isSafeOutboundUrl(rawBase))) {
+      return res.status(400).json({
+        error: 'Custom AI Base URL must be a public HTTPS/HTTP endpoint (private/local IPs are blocked).',
+      });
+    }
+    cleanBaseUrl = rawBase.replace(/\/+$/, '');
+  } else if (provider === 'openai-compatible' && !process.env.CUSTOM_AI_BASE_URL?.trim()) {
+    return res.status(400).json({
+      error: 'Please enter a public HTTPS Base URL (e.g. https://api.groq.com/openai/v1) for OpenAI-Compatible gateways.',
+    });
+  }
+
+  const baseSlug = `${provider}-${modelId}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 36);
+  let id = baseSlug || `ai-${crypto.randomBytes(3).toString('hex')}`;
+  if (BUILT_IN_AI_MODELS[id] || aiModelsStore.customModels[id]) {
+    id = `${id.slice(0, 28)}-${crypto.randomBytes(2).toString('hex')}`;
+  }
+
+  const newEntry: AiModelEntry = {
+    id,
+    label,
+    provider,
+    modelId,
+    ...(cleanBaseUrl ? { baseUrl: cleanBaseUrl } : {}),
+    secretEnvVar,
+    isBuiltIn: false,
+    createdAt: new Date().toISOString(),
+  };
+
+  aiModelsStore.customModels[id] = newEntry;
+  if (body.setAsDefault) {
+    aiModelsStore.activeModelId = id;
+  }
+  saveAiModelsStore();
+  broadcastSse('ai_models_updated', { action: 'added', id });
+
+  return res.json({
+    ok: true,
+    model: {
+      ...newEntry,
+      secretConfigured: Boolean(getAiSecretValue(secretEnvVar)),
+      baseHost: getSafeHostPreview(cleanBaseUrl),
+    },
+  });
+});
+
+app.put('/api/ai-models/active', (req, res) => {
+  if (isAuthActive()) {
+    const claims = verifyBearerToken(req);
+    if (!claims || claims.role !== 'Central Group Admin') {
+      return res.status(403).json({ error: 'Only Central Group Admin can change the default AI model.' });
+    }
+  }
+  const { id } = (req.body || {}) as { id?: string };
+  if (!id || (!BUILT_IN_AI_MODELS[id] && !aiModelsStore.customModels[id])) {
+    return res.status(404).json({ error: 'AI model not found.' });
+  }
+  aiModelsStore.activeModelId = id;
+  saveAiModelsStore();
+  broadcastSse('ai_models_updated', { action: 'active_changed', id });
+  return res.json({ ok: true, activeModelId: id });
+});
+
+app.delete('/api/ai-models/:id', (req, res) => {
+  if (isAuthActive()) {
+    const claims = verifyBearerToken(req);
+    if (!claims || claims.role !== 'Central Group Admin') {
+      return res.status(403).json({ error: 'Only Central Group Admin can remove AI models.' });
+    }
+  }
+  const { id } = req.params;
+  if (BUILT_IN_AI_MODELS[id]) {
+    return res.status(400).json({ error: 'Built-in Gemini core models cannot be deleted.' });
+  }
+  if (!aiModelsStore.customModels[id]) {
+    return res.status(404).json({ error: 'Custom AI model not found.' });
+  }
+  delete aiModelsStore.customModels[id];
+  if (aiModelsStore.activeModelId === id) {
+    aiModelsStore.activeModelId = 'gemini-4-hydrogen';
+  }
+  saveAiModelsStore();
+  broadcastSse('ai_models_updated', { action: 'removed', id });
+  return res.json({ ok: true, activeModelId: aiModelsStore.activeModelId });
+});
+
+// ---------- MULTI-MODEL LIVE AI EXECUTIVE ADVISOR ----------
 app.post('/api/ai-advisor', async (req, res) => {
   if (isAuthActive() && !verifyBearerToken(req)) {
     return res.status(401).json({ error: 'Authentication required.' });
   }
   try {
-    const ai = getGeminiClient();
-    if (!ai) {
-      return res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured in the environment. Please set it in Settings > Secrets.',
-      });
-    }
-
-    const { prompt, focusVendor, operationalSnapshot, language } = req.body as {
+    const { prompt, focusVendor, operationalSnapshot, language, modelRecordId } = req.body as {
       prompt?: string;
       focusVendor?: string;
       operationalSnapshot?: unknown;
       language?: 'vi' | 'ko';
+      modelRecordId?: string;
     };
 
     const outputLang = language === 'ko' ? 'Korean (한국어)' : 'Vietnamese';
@@ -1489,57 +2847,66 @@ app.post('/api/ai-advisor', async (req, res) => {
     const userQuery =
       prompt?.trim() ||
       `Analyze cross-vendor manufacturing risks, equipment-to-output correlations, manpower gaps, and New Model deadlines for ${
-        focusVendor && focusVendor !== 'ALL' ? focusVendor : 'all 7 vendors'
+        focusVendor && focusVendor !== 'ALL' ? focusVendor : 'all vendors'
       }.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: `Operational Snapshot (DEMO DATA across 7 manufacturing vendors):\n${JSON.stringify(
-        operationalSnapshot ?? {},
-        null,
-        2
-      )}\n\nExecutive Question / Analysis Request:\n${userQuery}`,
-      config: {
-        systemInstruction: `You are the AI Executive Advisor for VENDOR 360° – VENDOR DAILY (monitoring 7 manufacturing vendors: KHV, DAAL, DREAM TECH, KTECH, HSTEC, HOJEONG, HOJEONG VINA). Respond in ${outputLang} with concise, factual manufacturing operations terminology. Strictly separate verified facts from predictions/hypotheses, never fabricate unverified metrics outside the provided snapshot, and emphasize that human approval is required before executing any operational action.`,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            title: { type: Type.STRING },
-            capabilityTag: { type: Type.STRING },
-            affectedVendor: { type: Type.STRING },
-            department: { type: Type.STRING },
-            riskLevel: { type: Type.STRING },
-            verifiedFacts: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
-            supportingData: { type: Type.STRING },
-            predictionOrHypothesis: { type: Type.STRING },
-            recommendedAction: { type: Type.STRING },
-            responsiblePerson: { type: Type.STRING },
-            deadline: { type: Type.STRING },
+    const promptText = `Operational Snapshot (manufacturing vendors):\n${JSON.stringify(
+      operationalSnapshot ?? {},
+      null,
+      2
+    )}\n\nExecutive Question / Analysis Request:\n${userQuery}\n\nReturn a JSON object with exact keys: title, capabilityTag, affectedVendor, department, riskLevel ("Cao"|"Trung bình"|"Thấp"), verifiedFacts (string[]), supportingData (string), predictionOrHypothesis (string), recommendedAction (string), responsiblePerson (string), deadline (string).`;
+
+    const { parsed, entry } = await invokeAiModelJson({
+      modelRecordId,
+      systemInstruction: `You are the AI Executive Advisor for VENDOR 360° – VENDOR DAILY (monitoring manufacturing vendors). Respond in ${outputLang} with concise, factual manufacturing operations terminology. Strictly separate verified facts from predictions/hypotheses, never fabricate unverified metrics outside the provided snapshot, and emphasize that human approval is required before executing any operational action.`,
+      prompt: promptText,
+      geminiSchema: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          capabilityTag: { type: Type.STRING },
+          affectedVendor: { type: Type.STRING },
+          department: { type: Type.STRING },
+          riskLevel: { type: Type.STRING },
+          verifiedFacts: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
           },
-          required: [
-            'title',
-            'capabilityTag',
-            'affectedVendor',
-            'department',
-            'riskLevel',
-            'verifiedFacts',
-            'supportingData',
-            'predictionOrHypothesis',
-            'recommendedAction',
-            'responsiblePerson',
-            'deadline',
-          ],
+          supportingData: { type: Type.STRING },
+          predictionOrHypothesis: { type: Type.STRING },
+          recommendedAction: { type: Type.STRING },
+          responsiblePerson: { type: Type.STRING },
+          deadline: { type: Type.STRING },
         },
+        required: [
+          'title',
+          'capabilityTag',
+          'affectedVendor',
+          'department',
+          'riskLevel',
+          'verifiedFacts',
+          'supportingData',
+          'predictionOrHypothesis',
+          'recommendedAction',
+          'responsiblePerson',
+          'deadline',
+        ],
       },
     });
 
-    const parsed = JSON.parse((response.text ?? '{}').trim());
-    return res.json({ insight: parsed });
+    return res.json({
+      insight: parsed,
+      modelUsed: {
+        id: entry.id,
+        label: entry.label,
+        provider: entry.provider,
+        modelId: entry.modelId,
+      },
+    });
   } catch (err: unknown) {
+    if (err instanceof AiGatewayError) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     const message = err instanceof Error ? err.message : 'Failed to generate AI Advisor insight';
     return res.status(500).json({ error: message });
   }

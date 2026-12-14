@@ -35,6 +35,7 @@ import { AUDIT_CHECKSHEET_TEMPLATES, IMAGE_ASSETS, WEEKLY_HEALTH_TREND } from '.
 import {
   DepartmentHeader,
   EditorialImage,
+  IngestionModeBanner,
   KpiEditorialBox,
   SeverityStamp,
 } from '../components/EditorialPrimitives';
@@ -70,6 +71,7 @@ export const QualityPage: React.FC = () => {
     setActivePage,
     currentUser,
     isVendorLocked,
+    canManualInputForModule,
     language,
   } = usePlatform();
 
@@ -85,10 +87,13 @@ export const QualityPage: React.FC = () => {
     { id: 'reports', label: isKo ? '보고서' : 'Reports' },
   ];
 
-  const canReportNcr = currentUser.canEdit;
+  const canManualQuality = canManualInputForModule('quality');
+  const canReportNcr = currentUser.canEdit && canManualQuality;
   const canApproveQuality = currentUser.canCreate && currentUser.canEdit;
-  const canEditVendor = (vId: VendorId) =>
+  const canApproveNcrCapa = canApproveQuality && canManualQuality;
+  const canEditAuditVendor = (vId: VendorId) =>
     currentUser.canEdit && (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === vId);
+  const canEditVendor = (vId: VendorId) => canEditAuditVendor(vId) && canManualQuality;
 
   const [subTab, setSubTab] = useState('overview');
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -120,6 +125,8 @@ export const QualityPage: React.FC = () => {
   const [ncrEditCause, setNcrEditCause] = useState('');
   const [ncrEditAction, setNcrEditAction] = useState('');
   const [ncrEditStatus, setNcrEditStatus] = useState<NcrRecord['status']>('Open');
+  const [ncrEditPhotoUrl, setNcrEditPhotoUrl] = useState('');
+  const [uploadingNcrPhoto, setUploadingNcrPhoto] = useState(false);
 
   const [selectedCapaId, setSelectedCapaId] = useState<string | null>(null);
   const [capaEditAction, setCapaEditAction] = useState('');
@@ -162,6 +169,7 @@ export const QualityPage: React.FC = () => {
     setNcrEditCause(n.rootCause);
     setNcrEditAction(n.correctiveAction);
     setNcrEditStatus(n.status);
+    setNcrEditPhotoUrl(n.defectPhotoUrl || '');
   };
 
   const openCapaModal = (c: CapaRecord) => {
@@ -367,7 +375,7 @@ export const QualityPage: React.FC = () => {
   const rankingData = [...filteredVendors]
     .sort((a, b) => a.defectRate - b.defectRate)
     .map((v) => ({
-      vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
+      vendor: v.shortCode || (v.id === 'HOJEONG VINA' ? 'HJVN' : v.id),
       defectRate: v.defectRate,
       ppm: v.ppm,
     }));
@@ -383,6 +391,30 @@ export const QualityPage: React.FC = () => {
     { name: isKo ? '준수' : 'Tuân thủ', value: isoCompliancePct, color: '#16A34A' },
     { name: isKo ? '개선 필요' : 'Cần khắc phục', value: Math.max(0, 100 - isoCompliancePct), color: '#E2E8F0' },
   ];
+
+  // Top Defect Pareto (80/20) derived dynamically from filteredNcrs
+  const defectQtyByType = filteredNcrs.reduce<Record<string, number>>((acc, n) => {
+    const key = n.defectType.trim() || 'Other';
+    acc[key] = (acc[key] || 0) + n.defectQty;
+    return acc;
+  }, {});
+  const totalDefectPcs = Object.values(defectQtyByType).reduce((a, b) => a + b, 0);
+  const paretoSorted = Object.entries(defectQtyByType)
+    .map(([name, qty]) => ({
+      defectType: name,
+      shortName: name.length > 22 ? `${name.slice(0, 20)}…` : name,
+      qty,
+      sharePct: totalDefectPcs > 0 ? Math.round((qty / totalDefectPcs) * 100) : 0,
+    }))
+    .sort((a, b) => b.qty - a.qty)
+    .slice(0, 6);
+  const paretoData = paretoSorted.map((row, idx) => {
+    const cumQty = paretoSorted.slice(0, idx + 1).reduce((s, r) => s + r.qty, 0);
+    return {
+      ...row,
+      cumPct: totalDefectPcs > 0 ? Math.round((cumQty / totalDefectPcs) * 100) : 0,
+    };
+  });
 
   const handleAddNcr = (e: React.FormEvent) => {
     e.preventDefault();
@@ -414,7 +446,7 @@ export const QualityPage: React.FC = () => {
 
   const handleAddCapa = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canApproveQuality || !capaTitle.trim() || !capaNcrId) return;
+    if (!canApproveNcrCapa || !capaTitle.trim() || !capaNcrId) return;
     const linkedNcr = ncrs.find((n) => n.id === capaNcrId);
     if (!linkedNcr) return;
     addCapa({
@@ -447,8 +479,8 @@ export const QualityPage: React.FC = () => {
         headline={isKo ? 'QUALITY WATCH – 그룹 전체 품질 현황' : 'QUALITY WATCH – CHẤT LƯỢNG TOÀN GROUP'}
         subtitle={
           isKo
-            ? '7개 벤더의 불량률(PPM), NCR 부적합 보고서, CAPA 시정조치 진행률 및 ISO 인증 준수 현황을 모니터링합니다.'
-            : 'Giám sát tỷ lệ lỗi (PPM), báo cáo NCR, tiến độ khắc phục CAPA và mức độ tuân thủ chuẩn ISO across 7 Vendors.'
+            ? `${vendors.length}개 벤더의 불량률(PPM), NCR 부적합 보고서, CAPA 시정조치 진행률 및 ISO 인증 준수 현황을 모니터링합니다.`
+            : `Giám sát tỷ lệ lỗi (PPM), báo cáo NCR, tiến độ khắc phục CAPA và mức độ tuân thủ chuẩn ISO across ${vendors.length} Vendors.`
         }
         subTabs={QUALITY_TABS}
         activeSubTab={subTab}
@@ -461,13 +493,13 @@ export const QualityPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setNcrVendor(
-                  currentUser.vendorScope === 'ALL'
-                    ? effectiveVendorFilter === 'ALL'
-                      ? 'KTECH'
-                      : effectiveVendorFilter
-                    : currentUser.vendorScope
-                );
+                const defaultVendor =
+                  currentUser.vendorScope !== 'ALL'
+                    ? currentUser.vendorScope
+                    : effectiveVendorFilter !== 'ALL'
+                      ? effectiveVendorFilter
+                      : 'KTECH';
+                setNcrVendor(defaultVendor);
                 setShowNewNcr(true);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] cursor-pointer"
@@ -477,6 +509,12 @@ export const QualityPage: React.FC = () => {
             </button>
           ) : undefined
         }
+      />
+
+      <IngestionModeBanner
+        moduleId="quality"
+        departmentNoteVi="Chỉ số lỗi (PPM/NCR) & CAPA đang nhận tự động từ QMS/SPC Local; Chứng chỉ ISO & Audit Checksheet vẫn luôn nhập và chấm điểm thủ công được."
+        departmentNoteKo="불량률(PPM)/NCR·CAPA는 로컬 QMS API에서 수신되며, ISO 인증 및 감사 체크시트는 수동 입력이 유지됩니다."
       />
 
       {/* Governance & Permission Notice */}
@@ -688,29 +726,115 @@ export const QualityPage: React.FC = () => {
         </div>
       )}
 
-      {/* QUALITY TREND DEDICATED VIEW */}
+      {/* QUALITY TREND & PARETO 80/20 VIEW */}
       {subTab === 'trend' && (
-        <div className="bg-white border border-[#D4CCB8] p-5 space-y-4">
-          <h3 className="font-serif-editorial text-lg font-bold">
-            {isKo
-              ? `주간 불량률 추이 및 ${filteredVendors.length}개 벤더 PPM 비교`
-              : `Xu hướng Tỷ lệ lỗi theo Tuần & Bảng xếp hạng ${filteredVendors.length} Vendor`}
-          </h3>
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={rankingData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
-                <XAxis dataKey="vendor" />
-                <YAxis />
-                <Tooltip />
-                <Bar dataKey="ppm" name="PPM">
-                  {rankingData.map((entry) => (
-                    <Cell key={entry.vendor} fill={entry.ppm > 1000 ? '#B91C1C' : '#0B192C'} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-white border border-[#D4CCB8] p-5 space-y-3">
+              <h3 className="font-serif-editorial text-base font-bold">
+                {isKo
+                  ? `${filteredVendors.length}개 벤더 PPM 비교`
+                  : `So sánh PPM theo ${filteredVendors.length} Vendor`}
+              </h3>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={rankingData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
+                    <XAxis dataKey="vendor" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Bar dataKey="ppm" name="PPM">
+                      {rankingData.map((entry) => (
+                        <Cell key={entry.vendor} fill={entry.ppm > 1000 ? '#B91C1C' : '#0B192C'} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#D4CCB8] p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-serif-editorial text-base font-bold">
+                  {isKo ? 'Top 불량 파레토 (Pareto 80/20)' : 'Phân tích Pareto Top Lỗi (Quy tắc 80/20)'}
+                </h3>
+                <span className="text-[11px] font-mono-data text-[#64748B]">
+                  {totalDefectPcs.toLocaleString()} pcs
+                </span>
+              </div>
+              {paretoData.length === 0 ? (
+                <div className="h-64 flex items-center justify-center text-xs text-[#64748B] italic">
+                  {isKo ? '표시할 불량 데이터가 없습니다.' : 'Chưa có dữ liệu NCR để phân tích Pareto.'}
+                </div>
+              ) : (
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={paretoData} layout="vertical" margin={{ left: 10, right: 16 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E5DEC9" />
+                      <XAxis type="number" tick={{ fontSize: 11 }} />
+                      <YAxis type="category" dataKey="shortName" width={130} tick={{ fontSize: 10 }} />
+                      <Tooltip />
+                      <Bar dataKey="qty" name={isKo ? '불량 수량 (pcs)' : 'Số lượng lỗi (pcs)'}>
+                        {paretoData.map((entry) => (
+                          <Cell
+                            key={entry.defectType}
+                            fill={entry.cumPct <= 80 ? '#B91C1C' : '#64748B'}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
           </div>
+
+          {paretoData.length > 0 && (
+            <div className="bg-white border border-[#D4CCB8] overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                    <th className="py-2 px-3 text-left">#</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '불량 유형' : 'Loại lỗi (Defect Type)'}</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '수량 (pcs)' : 'Số lượng (pcs)'}</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '비중 %' : 'Tỷ trọng %'}</th>
+                    <th className="py-2 px-3 text-right">{isKo ? '누적 %' : 'Tích lũy %'}</th>
+                    <th className="py-2 px-3 text-left">{isKo ? '파레토 그룹' : 'Nhóm ưu tiên'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5DEC9]">
+                  {paretoData.map((row, idx) => (
+                    <tr key={row.defectType} className="hover:bg-[#FAF7F0]">
+                      <td className="py-2 px-3 font-mono-data font-bold">{idx + 1}</td>
+                      <td className="py-2 px-3 font-medium">{row.defectType}</td>
+                      <td className="py-2 px-3 text-right font-mono-data font-bold text-[#B91C1C]">
+                        {row.qty.toLocaleString()}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-data">{row.sharePct}%</td>
+                      <td className="py-2 px-3 text-right font-mono-data font-bold">{row.cumPct}%</td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            row.cumPct <= 80
+                              ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                              : 'bg-[#F1F5F9] text-[#475569]'
+                          }`}
+                        >
+                          {row.cumPct <= 80
+                            ? isKo
+                              ? '핵심 80% 집중 개선'
+                              : 'Nhóm A (80% Trọng điểm)'
+                            : isKo
+                              ? '일반 모니터링'
+                              : 'Nhóm B/C'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -755,7 +879,16 @@ export const QualityPage: React.FC = () => {
                       onClick={() => openNcrModal(n)}
                       className="hover:bg-[#FAF7F0] cursor-pointer"
                     >
-                      <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">{n.id}</td>
+                      <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span>{n.id}</span>
+                          {n.defectPhotoUrl && (
+                            <span title={isKo ? '불량 사진 첨부됨' : 'Có ảnh lỗi đính kèm'}>
+                              <Camera className="w-3.5 h-3.5 text-[#0F766E]" />
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="py-2.5 px-3">
                         <strong>{n.vendorId}</strong> · {n.lineCode}
                       </td>
@@ -828,7 +961,7 @@ export const QualityPage: React.FC = () => {
                 ? 'E. 시정 및 예방 조치 추적 (카드 클릭 시 진척률·방안 수정)'
                 : 'E. Theo dõi Hành động Khắc phục & Phòng ngừa (Nhấp từng mục để cập nhật chi tiết)'}
             </h3>
-            {canApproveQuality && scopedNcrsForCapa.length > 0 && (
+            {canApproveNcrCapa && scopedNcrsForCapa.length > 0 && (
               <button
                 type="button"
                 onClick={openCreateCapaModal}
@@ -970,7 +1103,7 @@ export const QualityPage: React.FC = () => {
                 <tbody className="divide-y divide-[#E5DEC9]">
                   {filteredIso.map((row) => {
                     const daysLeft = getDaysUntilExpiry(row.expiryDate);
-                    const editable = canApproveQuality && canEditVendor(row.vendorId);
+                    const editable = canApproveQuality && canEditAuditVendor(row.vendorId);
                     return (
                       <tr key={row.id} className="hover:bg-[#FAF7F0]">
                         <td className="py-2.5 px-3 font-bold text-[#0B192C]">{row.vendorId}</td>
@@ -1255,7 +1388,7 @@ export const QualityPage: React.FC = () => {
                             onClick={() => openChecksheetGrader(cs.id)}
                             className="px-3 py-1.5 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
                           >
-                            {canApproveQuality && canEditVendor(cs.vendorId)
+                            {canApproveQuality && canEditAuditVendor(cs.vendorId)
                               ? isKo
                                 ? '체크시트 채점'
                                 : 'Chấm điểm / Mở'
@@ -1283,7 +1416,7 @@ export const QualityPage: React.FC = () => {
           {/* Quick ISO Status Summary Cards (Synced from Checksheets) */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {filteredIso.map((row) => {
-              const canApproveThisAudit = canApproveQuality && canEditVendor(row.vendorId);
+              const canApproveThisAudit = canApproveQuality && canEditAuditVendor(row.vendorId);
               return (
                 <div key={row.id} className="bg-white border border-[#D4CCB8] p-4 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between border-b border-[#E5DEC9] pb-2">
@@ -1370,6 +1503,7 @@ export const QualityPage: React.FC = () => {
                 rootCause: ncrEditCause,
                 correctiveAction: ncrEditAction,
                 status: ncrEditStatus,
+                defectPhotoUrl: ncrEditPhotoUrl || undefined,
               });
               setSelectedNcrId(null);
               notify(
@@ -1378,7 +1512,7 @@ export const QualityPage: React.FC = () => {
                   : `Đã lưu hồ sơ 8D cho ${selectedNcr.id}.`
               );
             }}
-            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-xl w-full shadow-2xl"
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
@@ -1479,6 +1613,74 @@ export const QualityPage: React.FC = () => {
                 <div className="text-right font-mono-data text-[#64748B]">
                   Owner: <strong>{selectedNcr.owner}</strong>
                 </div>
+              </div>
+
+              {/* Defect Evidence Photo Upload & Preview */}
+              <div className="bg-white border border-[#D4CCB8] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#14181F] inline-flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-[#0B192C]" />
+                    {isKo ? '불량 현장 사진 (Defect Evidence)' : 'Ảnh hiện trường lỗi (Defect Evidence)'}
+                  </span>
+                  {canEditVendor(selectedNcr.vendorId) && (
+                    <div className="inline-flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#FAF7F0] border border-[#D4CCB8] hover:border-[#0B192C] font-semibold cursor-pointer">
+                        <Upload className="w-3 h-3" />
+                        {uploadingNcrPhoto
+                          ? isKo
+                            ? '업로드 중...'
+                            : 'Đang tải...'
+                          : ncrEditPhotoUrl
+                            ? isKo
+                              ? '사진 변경'
+                              : 'Đổi ảnh'
+                            : isKo
+                              ? '사진 업로드'
+                              : 'Tải ảnh lỗi'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            setUploadingNcrPhoto(true);
+                            try {
+                              const uploaded = await uploadEvidenceFile(file);
+                              setNcrEditPhotoUrl(uploaded.url);
+                            } finally {
+                              setUploadingNcrPhoto(false);
+                              e.target.value = '';
+                            }
+                          }}
+                        />
+                      </label>
+                      {ncrEditPhotoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setNcrEditPhotoUrl('')}
+                          className="text-[#B91C1C] hover:underline font-semibold cursor-pointer"
+                        >
+                          {isKo ? '삭제' : 'Xóa ảnh'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {ncrEditPhotoUrl ? (
+                  <img
+                    src={ncrEditPhotoUrl}
+                    alt={selectedNcr.defectType}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-36 object-cover border border-[#E5DEC9]"
+                  />
+                ) : (
+                  <div className="text-[11px] text-[#64748B] italic py-2">
+                    {isKo
+                      ? '등록된 불량 사진이 없습니다. (PNG/JPG/WEBP)'
+                      : 'Chưa có ảnh hiện trường sản phẩm lỗi. Có thể tải lên ảnh chụp thực tế (PNG/JPG/WEBP).'}
+                  </div>
+                )}
               </div>
 
               {ncrEditStatus === 'Closed' && selectedNcrIncompleteCapas.length > 0 && (
@@ -1646,7 +1848,7 @@ export const QualityPage: React.FC = () => {
       )}
 
       {/* CREATE NEW CAPA MODAL */}
-      {showNewCapa && canApproveQuality && (
+      {showNewCapa && canApproveNcrCapa && (
         <div
           className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
           onClick={() => setShowNewCapa(false)}
@@ -2026,7 +2228,7 @@ export const QualityPage: React.FC = () => {
 
       {/* STREAMLINED AUDIT CHECKSHEET GRADER MODAL */}
       {activeChecksheet && (() => {
-        const canGradeThisSheet = canApproveQuality && canEditVendor(activeChecksheet.vendorId);
+        const canGradeThisSheet = canApproveQuality && canEditAuditVendor(activeChecksheet.vendorId);
         const evaluable = draftChecksheetItems.filter((it) => it.result !== 'N/A');
         const liveScorePts = evaluable.reduce((s, it) => {
           if (it.result === 'Pass') return s + 1;

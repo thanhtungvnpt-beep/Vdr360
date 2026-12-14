@@ -19,6 +19,7 @@ import { trIssue } from '../i18n/translations';
 import {
   DepartmentHeader,
   EditorialImage,
+  IngestionModeBanner,
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
 import { CustomerOrderShipment, ProductionLine, VendorId } from '../types/platform';
@@ -43,6 +44,7 @@ export const ProductionPage: React.FC = () => {
     setActivePage,
     currentUser,
     isVendorLocked,
+    canManualInputForModule,
     language,
   } = usePlatform();
 
@@ -60,21 +62,29 @@ export const ProductionPage: React.FC = () => {
     { id: 'reports', label: isKo ? '보고서' : 'Reports' },
   ];
 
-  const canUpdateOutput = currentUser.canEdit;
-  const canApproveProd = currentUser.canCreate && currentUser.canEdit;
+  const canManualProduction = canManualInputForModule('production');
+  const canUpdateOutput = currentUser.canEdit && canManualProduction;
+  const canApproveProd = currentUser.canCreate && currentUser.canEdit && canManualProduction;
   const canEditVendor = (vId: VendorId) =>
-    currentUser.canEdit && (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === vId);
+    canManualProduction &&
+    currentUser.canEdit &&
+    (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === vId);
 
   const [subTab, setSubTab] = useState('overview');
   const [drillLineId, setDrillLineId] = useState<string | null>(null);
   const [editPlanned, setEditPlanned] = useState<number>(0);
   const [editQty, setEditQty] = useState<number>(0);
   const [editStatus, setEditStatus] = useState<ProductionLine['status']>('Running');
+  const [editYieldPct, setEditYieldPct] = useState<number>(95);
+  const [editVerdict, setEditVerdict] = useState<NonNullable<ProductionLine['testRunVerdict']>>('Pending');
+  const [editVarianceNote, setEditVarianceNote] = useState<string>('');
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
-  // Inline drafts for Plan, Actual, and PO shipped qty
+  // Inline drafts for Plan, Actual, Test Run, and PO shipped qty
   const [draftPlannedMap, setDraftPlannedMap] = useState<Record<string, string>>({});
   const [draftActualMap, setDraftActualMap] = useState<Record<string, string>>({});
+  const [draftYieldMap, setDraftYieldMap] = useState<Record<string, string>>({});
+  const [draftNoteMap, setDraftNoteMap] = useState<Record<string, string>>({});
   const [draftShippedMap, setDraftShippedMap] = useState<Record<string, string>>({});
 
   // Create PO form state
@@ -141,7 +151,7 @@ export const ProductionPage: React.FC = () => {
   const stoppedLinesList = filteredLines.filter((l) => l.status === 'Stopped');
 
   const oeeChartData = filteredVendors.map((v) => ({
-    vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
+    vendor: v.shortCode || (v.id === 'HOJEONG VINA' ? 'HJVN' : v.id),
     oee: v.oee,
     planned: Math.round((v.plannedOutput * rangeMultiplier) / 1000),
     actual: Math.round((v.actualOutput * rangeMultiplier) / 1000),
@@ -154,6 +164,9 @@ export const ProductionPage: React.FC = () => {
     setEditPlanned(line.plannedQty);
     setEditQty(line.actualQty);
     setEditStatus(line.status);
+    setEditYieldPct(line.testRunYieldPct ?? 95);
+    setEditVerdict(line.testRunVerdict ?? 'Pending');
+    setEditVarianceNote(line.varianceNote ?? '');
   };
 
   const prodIssues = issues.filter(
@@ -185,6 +198,12 @@ export const ProductionPage: React.FC = () => {
           if (t === 'reports') setActivePage('reports');
           else setSubTab(t);
         }}
+      />
+
+      <IngestionModeBanner
+        moduleId="production"
+        departmentNoteVi="Sản lượng Plan/Actual, Test Run và tiến độ PO đang nhận tự động từ ERP/MES Local. Chuyển sang Song song hoặc Nhập tay nếu cần chỉnh trực tiếp."
+        departmentNoteKo="Plan/Actual 생산량, Test Run, PO 출하 수량은 로컬 ERP/MES API에서 자동 수신 중입니다."
       />
 
       {/* Governance & Permission Notice */}
@@ -265,13 +284,13 @@ export const ProductionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
-                  setPoVendorId(
-                    currentUser.vendorScope === 'ALL'
-                      ? effectiveVendorFilter === 'ALL'
-                        ? 'KHV'
-                        : effectiveVendorFilter
-                      : currentUser.vendorScope
-                  );
+                  const defaultVendor =
+                    currentUser.vendorScope !== 'ALL'
+                      ? currentUser.vendorScope
+                      : effectiveVendorFilter !== 'ALL'
+                        ? effectiveVendorFilter
+                        : 'KHV';
+                  setPoVendorId(defaultVendor);
                   setShowNewPo((v) => !v);
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
@@ -782,45 +801,222 @@ export const ProductionPage: React.FC = () => {
         </div>
       )}
 
-      {/* TEST RUN LOT SPOTLIGHT CARDS */}
+      {/* TEST RUN LOT SPOTLIGHT CARDS & DEDICATED YIELD/VERDICT TABLE */}
       {subTab === 'test-run' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {filteredLines.filter((l) => l.status === 'Test / Setup').length === 0 ? (
-            <div className="md:col-span-3 bg-white border border-[#D4CCB8] p-6 text-center text-xs text-[#64748B]">
-              {isKo ? '선택 범위 내 Test / Setup 중인 라인이 없습니다.' : 'Hiện không có chuyền nào đang Test / Setup Model mới trong phạm vi.'}
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {filteredLines.filter((l) => l.status === 'Test / Setup').length === 0 ? (
+              <div className="md:col-span-3 bg-white border border-[#D4CCB8] p-6 text-center text-xs text-[#64748B]">
+                {isKo ? '선택 범위 내 Test / Setup 중인 라인이 없습니다.' : 'Hiện không có chuyền nào đang Test / Setup Model mới trong phạm vi.'}
+              </div>
+            ) : (
+              filteredLines
+                .filter((l) => l.status === 'Test / Setup')
+                .map((l) => {
+                  const progressPct = l.plannedQty ? Math.round((l.actualQty / l.plannedQty) * 100) : 0;
+                  const fpy = l.testRunYieldPct ?? 92.0;
+                  const verdict = l.testRunVerdict ?? 'Pending';
+                  return (
+                    <div
+                      key={l.id}
+                      onClick={() => openLineDrill(l)}
+                      className="bg-white border border-[#D4CCB8] hover:border-[#0B192C] p-4 space-y-2 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-mono-data font-bold text-[#0B192C]">
+                          {l.lineCode} · {l.vendorId}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            verdict === 'Pass'
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : verdict === 'Hold'
+                                ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                                : 'bg-[#FEF3C7] text-[#B45309]'
+                          }`}
+                        >
+                          {verdict}
+                        </span>
+                      </div>
+                      <div className="font-serif-editorial text-base font-bold text-[#14181F]">
+                        {l.modelName}
+                      </div>
+                      <div className="flex items-center justify-between text-xs font-mono-data">
+                        <span className="text-[#475569]">
+                          {l.actualQty.toLocaleString()} / {l.plannedQty.toLocaleString()} ({progressPct}%)
+                        </span>
+                        <span
+                          className={`font-bold ${
+                            fpy >= 95 ? 'text-[#15803D]' : fpy >= 90 ? 'text-[#B45309]' : 'text-[#B91C1C]'
+                          }`}
+                        >
+                          FPY {fpy}%
+                        </span>
+                      </div>
+                      <div className="h-2 bg-[#E2E8F0]">
+                        <div
+                          className={`h-full ${
+                            verdict === 'Pass' ? 'bg-[#15803D]' : verdict === 'Hold' ? 'bg-[#B91C1C]' : 'bg-[#D97706]'
+                          }`}
+                          style={{ width: `${Math.min(100, progressPct)}%` }}
+                        />
+                      </div>
+                      {l.varianceNote && (
+                        <div className="text-[11px] text-[#475569] truncate pt-0.5">
+                          {l.varianceNote}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+            )}
+          </div>
+
+          {filteredLines.filter((l) => l.status === 'Test / Setup').length > 0 && (
+            <div className="bg-white border border-[#D4CCB8]">
+              <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-serif-editorial text-base font-bold">
+                    {isKo
+                      ? '테스트 런(Test Run) FPY 수율 및 QA 판정 (Pass / Hold)'
+                      : 'Đánh giá Lô Test Run — Tỷ lệ Đạt lần đầu (FPY %) & Phán quyết Pass / Hold'}
+                  </h3>
+                  <p className="text-[11px] text-[#475569]">
+                    {isKo
+                      ? 'Pass 최종 승인은 Vendor Manager / Production Planner 권한이 필요합니다.'
+                      : 'Clerk cập nhật FPY % & ghi chú; quyền chốt Pass xuất chuyền thuộc về Manager / Planner.'}
+                  </p>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-[#D4CCB8] bg-[#FAF7F0] text-[#475569] uppercase text-[11px]">
+                      <th className="py-2 px-3 text-left">{isKo ? '라인 / 벤더' : 'Line / Vendor'}</th>
+                      <th className="py-2 px-3 text-left">{isKo ? '모델' : 'Model'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '초도 수율 FPY %' : 'FPY Yield %'}</th>
+                      <th className="py-2 px-3 text-left">{isKo ? '판정' : 'Phán quyết'}</th>
+                      <th className="py-2 px-3 text-left">{isKo ? '이슈 / 비고' : 'Ghi chú sai lệch'}</th>
+                      <th className="py-2 px-3 text-right">{isKo ? '저장' : 'Lưu'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5DEC9]">
+                    {filteredLines
+                      .filter((l) => l.status === 'Test / Setup')
+                      .map((line) => {
+                        const editable = canEditVendor(line.vendorId);
+                        const baseYield = line.testRunYieldPct ?? 92.0;
+                        const draftY = draftYieldMap[line.id] ?? String(baseYield);
+                        const draftN = draftNoteMap[line.id] ?? (line.varianceNote || '');
+                        const verdict = line.testRunVerdict ?? 'Pending';
+                        return (
+                          <tr key={line.id} className="hover:bg-[#FAF7F0]">
+                            <td
+                              onClick={() => openLineDrill(line)}
+                              className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C] hover:underline cursor-pointer"
+                            >
+                              {line.lineCode} · {line.vendorId}
+                            </td>
+                            <td className="py-2.5 px-3 font-medium">{line.modelName}</td>
+                            <td className="py-2.5 px-3 text-right">
+                              {editable ? (
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  min={0}
+                                  max={100}
+                                  aria-label={`FPY yield for ${line.lineCode}`}
+                                  value={draftY}
+                                  onChange={(e) =>
+                                    setDraftYieldMap((prev) => ({
+                                      ...prev,
+                                      [line.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-16 border border-[#D4CCB8] bg-white px-1.5 py-0.5 text-right font-mono-data font-bold"
+                                />
+                              ) : (
+                                <span className="font-mono-data font-bold">{baseYield}%</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <select
+                                aria-label={`Test run verdict for ${line.lineCode}`}
+                                disabled={!editable}
+                                value={verdict}
+                                onChange={(e) => {
+                                  const nextVerdict = e.target.value as NonNullable<
+                                    ProductionLine['testRunVerdict']
+                                  >;
+                                  updateLineOutput(line.id, line.actualQty, line.status, undefined, {
+                                    testRunYieldPct: Number(draftY),
+                                    testRunVerdict: nextVerdict,
+                                    varianceNote: draftN,
+                                  });
+                                  notify(
+                                    isKo
+                                      ? `${line.lineCode} 테스트 판정(${nextVerdict}) 저장됨`
+                                      : `Đã cập nhật phán quyết ${line.lineCode}: ${nextVerdict}.`
+                                  );
+                                }}
+                                className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                              >
+                                <option value="Pending">Pending</option>
+                                <option value="Hold">Hold</option>
+                                <option value="Pass" disabled={!canApproveProd}>
+                                  Pass
+                                </option>
+                              </select>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {editable ? (
+                                <input
+                                  type="text"
+                                  value={draftN}
+                                  placeholder={isKo ? '불량/셋업 이슈 메모' : 'Ghi chú lỗi / điều chỉnh...'}
+                                  onChange={(e) =>
+                                    setDraftNoteMap((prev) => ({
+                                      ...prev,
+                                      [line.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full min-w-[180px] border border-[#D4CCB8] bg-white px-2 py-0.5"
+                                />
+                              ) : (
+                                <span className="text-[#475569]">{line.varianceNote || '—'}</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              {editable && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextY = Number(draftY);
+                                    if (Number.isNaN(nextY)) return;
+                                    updateLineOutput(line.id, line.actualQty, line.status, undefined, {
+                                      testRunYieldPct: nextY,
+                                      testRunVerdict: verdict,
+                                      varianceNote: draftN,
+                                    });
+                                    notify(
+                                      isKo
+                                        ? `${line.lineCode} Test Run 수율(${nextY}%) 저장 완료`
+                                        : `Đã lưu kết quả Test Run ${line.lineCode} (FPY ${nextY}%).`
+                                    );
+                                  }}
+                                  className="px-2.5 py-0.5 bg-[#0B192C] text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  {isKo ? '저장' : 'Lưu'}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          ) : (
-            filteredLines
-              .filter((l) => l.status === 'Test / Setup')
-              .map((l) => {
-                const yieldPct = l.plannedQty ? Math.round((l.actualQty / l.plannedQty) * 100) : 0;
-                return (
-                  <div
-                    key={l.id}
-                    onClick={() => openLineDrill(l)}
-                    className="bg-white border border-[#D4CCB8] hover:border-[#0B192C] p-4 space-y-2 cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono-data font-bold text-[#0B192C]">
-                        {l.lineCode} · {l.vendorId}
-                      </span>
-                      <span className="px-2 py-0.5 bg-[#FEF3C7] text-[#B45309] text-[10px] font-bold uppercase">
-                        {trLineStatus(l.status)}
-                      </span>
-                    </div>
-                    <div className="font-serif-editorial text-base font-bold text-[#14181F]">
-                      {l.modelName}
-                    </div>
-                    <div className="text-xs text-[#475569] font-mono-data">
-                      {isKo ? '트라이얼 수량:' : 'Sản lượng Test:'} {l.actualQty.toLocaleString()} /{' '}
-                      {l.plannedQty.toLocaleString()} ({yieldPct}%)
-                    </div>
-                    <div className="h-2 bg-[#E2E8F0]">
-                      <div className="h-full bg-[#D97706]" style={{ width: `${Math.min(100, yieldPct)}%` }} />
-                    </div>
-                  </div>
-                );
-              })
           )}
         </div>
       )}
@@ -1029,7 +1225,14 @@ export const ProductionPage: React.FC = () => {
                         {line.lineCode}
                       </td>
                       <td className="py-2.5 px-3">
-                        <span className="font-bold">{line.vendorId}</span> · {line.modelName}
+                        <div>
+                          <span className="font-bold">{line.vendorId}</span> · {line.modelName}
+                        </div>
+                        {line.varianceNote && (
+                          <div className="text-[11px] text-[#B45309] mt-0.5">
+                            {line.varianceNote}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono-data">
                         {line.plannedQty.toLocaleString()}
@@ -1099,8 +1302,8 @@ export const ProductionPage: React.FC = () => {
         </div>
       )}
 
-      {/* LINE PERFORMANCE & TEST RUN DRILL-DOWN */}
-      {(subTab === 'lines' || subTab === 'test-run') && (
+      {/* LINE PERFORMANCE DRILL-DOWN */}
+      {subTab === 'lines' && (
         <div className="bg-white border border-[#D4CCB8]">
           <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
             <div>
@@ -1127,9 +1330,7 @@ export const ProductionPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
-                {filteredLines
-                  .filter((l) => (subTab === 'test-run' ? l.status === 'Test / Setup' : true))
-                  .map((line) => (
+                {filteredLines.map((line) => (
                     <tr
                       key={line.id}
                       onClick={() => openLineDrill(line)}
@@ -1357,6 +1558,58 @@ export const ProductionPage: React.FC = () => {
                       </select>
                     </div>
                   </div>
+                  <div>
+                    <label className="block mb-1 font-semibold">
+                      {isKo ? '차이 사유 / 비고 (Variance Note)' : 'Ghi chú nguyên nhân sai lệch sản lượng / Test Run'}
+                    </label>
+                    <input
+                      type="text"
+                      value={editVarianceNote}
+                      onChange={(e) => setEditVarianceNote(e.target.value)}
+                      placeholder={
+                        isKo ? '예: 자재 지연 또는 셋업 조정 중...' : 'Ví dụ: Chậm vật tư / chỉnh dao / chờ QA Buy-off...'
+                      }
+                      className="w-full border border-[#D4CCB8] px-2 py-1"
+                    />
+                  </div>
+                  {(editStatus === 'Test / Setup' || drillLine.testRunVerdict) && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block mb-1 font-semibold">
+                          {isKo ? '테스트 런 수율 FPY %' : 'Tỷ lệ đạt Test Run (FPY %)'}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          max={100}
+                          value={editYieldPct}
+                          onChange={(e) => setEditYieldPct(Number(e.target.value))}
+                          className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
+                        />
+                      </div>
+                      <div>
+                        <label className="block mb-1 font-semibold">
+                          {isKo ? '테스트 판정' : 'Phán quyết Test Run'}
+                        </label>
+                        <select
+                          value={editVerdict}
+                          onChange={(e) =>
+                            setEditVerdict(
+                              e.target.value as NonNullable<ProductionLine['testRunVerdict']>
+                            )
+                          }
+                          className="w-full border border-[#D4CCB8] px-2 py-1"
+                        >
+                          <option value="Pending">Pending</option>
+                          <option value="Hold">Hold</option>
+                          <option value="Pass" disabled={!canApproveProd}>
+                            Pass
+                          </option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
                   {!canApproveProd && drillLine.status !== 'Running' && (
                     <div className="text-[11px] text-[#B45309] flex items-center gap-1">
                       <Lock className="w-3 h-3" />
@@ -1373,7 +1626,13 @@ export const ProductionPage: React.FC = () => {
                           drillLine.id,
                           editQty,
                           editStatus,
-                          canApproveProd ? editPlanned : undefined
+                          canApproveProd ? editPlanned : undefined,
+                          {
+                            varianceNote: editVarianceNote,
+                            ...(editStatus === 'Test / Setup' || drillLine.testRunVerdict
+                              ? { testRunYieldPct: editYieldPct, testRunVerdict: editVerdict }
+                              : {}),
+                          }
                         );
                         setDrillLineId(null);
                         notify(

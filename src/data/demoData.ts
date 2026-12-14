@@ -538,6 +538,7 @@ export const INITIAL_LINES: ProductionLine[] = [
   {
     id: 'line-daal-3', vendorId: 'DAAL', lineCode: 'DAAL-L03', modelName: 'CNC ON2 Test Run', status: 'Test / Setup',
     plannedQty: 50000, actualQty: 35500, oee: 71, downtimeMinutes: 95, shiftLeader: 'Nguyễn Hải Đăng',
+    testRunYieldPct: 92.4, testRunVerdict: 'Pending', varianceNote: 'Chờ kết quả đo CMM lô mẫu #2 để chốt QA Buy-off',
     dailyLogs: [{ date: '08 Dec', planned: 10000, actual: 7100, downtimeMin: 95 }],
   },
   {
@@ -579,6 +580,7 @@ export const INITIAL_LINES: ProductionLine[] = [
   {
     id: 'line-ktech-3', vendorId: 'KTECH', lineCode: 'KTC-L03', modelName: 'CNC ON3 New Model', status: 'Stopped',
     plannedQty: 45000, actualQty: 18000, oee: 40, downtimeMinutes: 260, shiftLeader: 'Phan Thanh Sơn',
+    varianceNote: 'Dừng máy CNC-KTC-014 chờ vòng bi trục chính SP-BRG-7014',
     dailyLogs: [
       { date: '04 Dec', planned: 9000, actual: 5200, downtimeMin: 140 },
       { date: '05 Dec', planned: 9000, actual: 4800, downtimeMin: 160 },
@@ -590,6 +592,7 @@ export const INITIAL_LINES: ProductionLine[] = [
   {
     id: 'line-ktech-4', vendorId: 'KTECH', lineCode: 'KTC-L04', modelName: 'Power Shield Pro', status: 'Test / Setup',
     plannedQty: 40000, actualQty: 26800, oee: 67, downtimeMinutes: 110, shiftLeader: 'Lý Văn Cường',
+    testRunYieldPct: 84.5, testRunVerdict: 'Hold', varianceNote: 'Ba via cạnh mép +0.08mm đang chỉnh lại bù dao',
     dailyLogs: [{ date: '08 Dec', planned: 8000, actual: 5360, downtimeMin: 110 }],
   },
   {
@@ -620,6 +623,7 @@ export const INITIAL_LINES: ProductionLine[] = [
   {
     id: 'line-hoj-3', vendorId: 'HOJEONG', lineCode: 'HOJ-L03', modelName: 'Battery Frame V3', status: 'Test / Setup',
     plannedQty: 45000, actualQty: 31700, oee: 70, downtimeMinutes: 90, shiftLeader: 'Hoàng Minh Đức',
+    testRunYieldPct: 95.1, testRunVerdict: 'Pending', varianceNote: 'Đạt ngoại quan, chờ duyệt FAI 300 pcs đầu tiên',
     dailyLogs: [{ date: '08 Dec', planned: 9000, actual: 6340, downtimeMin: 90 }],
   },
   {
@@ -644,41 +648,49 @@ export const INITIAL_EQUIPMENT: EquipmentItem[] = [
     id: 'eq-1', machineCode: 'CNC-KTC-014', name: 'HAAS VF-3 CNC Machining Center', category: 'CNC Machining',
     vendorId: 'KTECH', lineCode: 'KTC-L03', status: 'Breakdown', availabilityPct: 68.4, utilizationPct: 71.0,
     lastPmDate: '2026-11-02', nextPmDate: '2026-12-02', pmStatus: 'Overdue', serialNumber: 'HS-2024-8814',
+    setupSteps: [true, true, true, false, false],
   },
   {
     id: 'eq-2', machineCode: 'SMT-KTC-008', name: 'Yamaha YSM20R High-Speed Mounter', category: 'SMT Placer',
     vendorId: 'KTECH', lineCode: 'KTC-L01', status: 'Maintenance', availabilityPct: 79.2, utilizationPct: 82.5,
     lastPmDate: '2026-11-18', nextPmDate: '2026-12-10', pmStatus: 'Upcoming', serialNumber: 'YM-2023-4410',
+    setupSteps: [true, true, true, true, false],
   },
   {
     id: 'eq-3', machineCode: 'CNC-DAL-005', name: 'Fanuc Robodrill Alpha-D21', category: 'CNC Machining',
     vendorId: 'DAAL', lineCode: 'DAAL-L03', status: 'Breakdown', availabilityPct: 77.5, utilizationPct: 80.1,
     lastPmDate: '2026-11-10', nextPmDate: '2026-12-06', pmStatus: 'Overdue', serialNumber: 'FN-2024-1190',
+    setupSteps: [true, true, true, false, false],
   },
   {
     id: 'eq-4', machineCode: 'AOI-HST-003', name: 'Koh Young Zenith 3D AOI', category: 'AOI Inspection',
     vendorId: 'HSTEC', lineCode: 'HST-L01', status: 'Maintenance', availabilityPct: 91.2, utilizationPct: 88.4,
     lastPmDate: '2026-11-05', nextPmDate: '2026-12-09', pmStatus: 'Upcoming', serialNumber: 'KY-2024-3092',
+    setupSteps: [true, true, true, true, false],
   },
   {
     id: 'eq-5', machineCode: 'SMT-KHV-011', name: 'Fuji NXT III Modular Placer', category: 'SMT Placer',
     vendorId: 'KHV', lineCode: 'KHV-L01', status: 'Running', availabilityPct: 96.8, utilizationPct: 93.4,
     lastPmDate: '2026-12-01', nextPmDate: '2027-01-01', pmStatus: 'Completed', serialNumber: 'FJ-2025-0712',
+    setupSteps: [true, true, true, true, true],
   },
   {
     id: 'eq-6', machineCode: 'ASM-DRM-009', name: 'Epson SCARA Auto Assembly Cell', category: 'Auto Assembly',
     vendorId: 'DREAM TECH', lineCode: 'DRM-L01', status: 'Running', availabilityPct: 97.4, utilizationPct: 95.1,
     lastPmDate: '2026-12-03', nextPmDate: '2027-01-03', pmStatus: 'Completed', serialNumber: 'EP-2025-5521',
+    setupSteps: [true, true, true, true, true],
   },
   {
     id: 'eq-7', machineCode: 'PRS-HOJ-007', name: 'Aida 200T Servo Press', category: 'Press / Molding',
     vendorId: 'HOJEONG', lineCode: 'HOJ-L02', status: 'Breakdown', availabilityPct: 81.0, utilizationPct: 78.6,
     lastPmDate: '2026-11-12', nextPmDate: '2026-12-07', pmStatus: 'Overdue', serialNumber: 'AD-2023-2204',
+    setupSteps: [true, true, false, false, false],
   },
   {
     id: 'eq-8', machineCode: 'RFW-HJVN-004', name: 'Heller 1936 MK5 Reflow Oven', category: 'Reflow Oven',
     vendorId: 'HOJEONG VINA', lineCode: 'HJVN-L01', status: 'Running', availabilityPct: 95.6, utilizationPct: 92.0,
     lastPmDate: '2026-12-04', nextPmDate: '2027-01-04', pmStatus: 'Completed', serialNumber: 'HL-2024-7740',
+    setupSteps: [true, true, true, true, true],
   },
 ];
 
@@ -710,6 +722,12 @@ export const INITIAL_MAINTENANCE_EVENTS: MaintenanceEvent[] = [
     rootCause: 'Scheduled Preventive Maintenance',
     technician: 'Vũ Thành Công', startTime: '2026-12-09 08:00', endTime: 'Scheduled',
     repairStatus: 'Scheduled', downtimeHours: 2.0,
+    pmChecklist: [
+      { label: 'Vệ sinh thấu kính & đèn LED ring AOI', koLabel: 'AOI 렌즈 및 LED 링 청소', checked: true },
+      { label: 'Kiểm tra độ rơ ray dẫn hướng & cảm biến giới hạn', koLabel: '컨베이어 레일 유격 및 리밋 센서 점검', checked: false },
+      { label: 'Hiệu chuẩn tọa độ XY bằng bảng chuẩn 3D', koLabel: '3D 표준 보드 XY 좌표 교정', checked: false },
+      { label: 'Chạy thử 50 board & xác nhận không báo giả (False Call < 0.2%)', koLabel: '50매 시운전 및 가성불량(<0.2%) 확인', checked: false },
+    ],
   },
   {
     id: 'PM-1179', type: 'PM', machineId: 'eq-5', machineCode: 'SMT-KHV-011', vendorId: 'KHV',
@@ -717,6 +735,12 @@ export const INITIAL_MAINTENANCE_EVENTS: MaintenanceEvent[] = [
     rootCause: 'Scheduled Preventive Maintenance',
     technician: 'Phạm Đức Hòa', startTime: '2026-12-01 09:00', endTime: '2026-12-01 11:30',
     repairStatus: 'Completed', downtimeHours: 2.5,
+    pmChecklist: [
+      { label: 'Đo áp suất hút chân không đầu gắn nozzle (>= -80 kPa)', koLabel: '노즐 헤드 진공 압력 점검 (>= -80 kPa)', checked: true },
+      { label: 'Bôi trơn trục vít me X/Y & ray trượt tuyến tính', koLabel: 'X/Y 볼스크류 및 리니어 가이드 윤활', checked: true },
+      { label: 'Kiểm tra pitch khay feeder & vệ sinh cảm biến quang', koLabel: '피더 뱅크 피치 점검 및 광센서 청소', checked: true },
+      { label: 'Chạy kiểm tra độ lệch vị trí (< ±0.03mm) & bàn giao ca', koLabel: '실장 정도(±0.03mm) 확인 및 교대 인계', checked: true },
+    ],
   },
 ];
 
@@ -1122,13 +1146,13 @@ export const INITIAL_AUDIT_CHECKSHEETS: AuditChecksheet[] = [
 ];
 
 export const INITIAL_MANPOWER_DEPTS: ManpowerDeptBreakdown[] = [
-  { vendorId: 'KHV', department: 'Production Assembly', planned: 290, actual: 288, shortage: 2, skillCoveragePct: 97, seniorityAvgMonths: 26 },
-  { vendorId: 'DAAL', department: 'CNC Operation & Deburring', planned: 310, actual: 276, shortage: 34, skillCoveragePct: 84, seniorityAvgMonths: 14 },
-  { vendorId: 'DREAM TECH', department: 'SMT & FPCB Inspection', planned: 285, actual: 284, shortage: 1, skillCoveragePct: 98, seniorityAvgMonths: 31 },
-  { vendorId: 'KTECH', department: 'New Model Setup & EQM', planned: 295, actual: 267, shortage: 28, skillCoveragePct: 81, seniorityAvgMonths: 16 },
-  { vendorId: 'HSTEC', department: 'Auto Assembly & QC', planned: 280, actual: 275, shortage: 5, skillCoveragePct: 94, seniorityAvgMonths: 22 },
-  { vendorId: 'HOJEONG', department: 'Die-Cast & Thermal Press', planned: 305, actual: 284, shortage: 21, skillCoveragePct: 87, seniorityAvgMonths: 19 },
-  { vendorId: 'HOJEONG VINA', department: 'Precision Machining', planned: 310, actual: 335, shortage: 0, skillCoveragePct: 96, seniorityAvgMonths: 24 },
+  { vendorId: 'KHV', department: 'Production Assembly', planned: 290, actual: 288, shortage: 2, skillCoveragePct: 97, seniorityAvgMonths: 26, weeklyPrevPlanned: 285, dayShiftActual: 178, nightShiftActual: 110, skillScores: [99, 93, 98, 95, 98] },
+  { vendorId: 'DAAL', department: 'CNC Operation & Deburring', planned: 310, actual: 276, shortage: 34, skillCoveragePct: 84, seniorityAvgMonths: 14, weeklyPrevPlanned: 300, dayShiftActual: 171, nightShiftActual: 105, skillScores: [86, 80, 85, 78, 91] },
+  { vendorId: 'DREAM TECH', department: 'SMT & FPCB Inspection', planned: 285, actual: 284, shortage: 1, skillCoveragePct: 98, seniorityAvgMonths: 31, weeklyPrevPlanned: 285, dayShiftActual: 176, nightShiftActual: 108, skillScores: [100, 94, 99, 96, 99] },
+  { vendorId: 'KTECH', department: 'New Model Setup & EQM', planned: 295, actual: 267, shortage: 28, skillCoveragePct: 81, seniorityAvgMonths: 16, weeklyPrevPlanned: 280, dayShiftActual: 166, nightShiftActual: 101, skillScores: [83, 77, 82, 75, 88] },
+  { vendorId: 'HSTEC', department: 'Auto Assembly & QC', planned: 280, actual: 275, shortage: 5, skillCoveragePct: 94, seniorityAvgMonths: 22, weeklyPrevPlanned: 280, dayShiftActual: 170, nightShiftActual: 105, skillScores: [96, 90, 95, 88, 92] },
+  { vendorId: 'HOJEONG', department: 'Die-Cast & Thermal Press', planned: 305, actual: 284, shortage: 21, skillCoveragePct: 87, seniorityAvgMonths: 19, weeklyPrevPlanned: 295, dayShiftActual: 176, nightShiftActual: 108, skillScores: [89, 83, 88, 81, 94] },
+  { vendorId: 'HOJEONG VINA', department: 'Precision Machining', planned: 310, actual: 335, shortage: 0, skillCoveragePct: 96, seniorityAvgMonths: 24, weeklyPrevPlanned: 305, dayShiftActual: 208, nightShiftActual: 127, skillScores: [98, 92, 97, 90, 95] },
 ];
 
 export const INITIAL_SKILL_SHORTAGES: SkillShortageRow[] = [
@@ -1184,6 +1208,24 @@ export const INITIAL_NEW_MODELS: NewModelProject[] = [
       { stage: '5. Line Assembly', plannedDeadline: '2026-12-18', actualCompletion: 'Pending', progressPct: 65, responsiblePerson: 'Trần Hữu Dũng', status: 'On Track' },
       { stage: '6. Test Run', plannedDeadline: '2026-12-25', actualCompletion: 'Pending', progressPct: 30, responsiblePerson: 'Nguyễn Thu Hà', status: 'On Track' },
     ],
+    documents: [
+      {
+        id: 'nm-doc-1',
+        name: 'ON1_Line_Layout_RevC.pdf',
+        url: 'demo://new-model/ON1_Line_Layout_RevC.pdf',
+        mimeType: 'application/pdf',
+        uploadedAt: '2026-12-02 10:15',
+        uploadedBy: 'Park Joon-Ho',
+      },
+      {
+        id: 'nm-doc-2',
+        name: 'ON1_JIG_Calibration_FAI.xlsx',
+        url: 'demo://new-model/ON1_JIG_Calibration_FAI.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        uploadedAt: '2026-12-05 16:40',
+        uploadedBy: 'Nguyễn Văn Tài',
+      },
+    ],
   },
   {
     id: 'NM-02', projectCode: 'CNC ON2', projectName: 'Chassis Bracket Beta ON2', vendorId: 'DAAL',
@@ -1209,6 +1251,16 @@ export const INITIAL_NEW_MODELS: NewModelProject[] = [
       { stage: '4. SET/PBA Preparation', plannedDeadline: '2026-12-16', actualCompletion: 'In Progress', progressPct: 48, responsiblePerson: 'Lý Văn Cường', status: 'At Risk' },
       { stage: '5. Line Assembly', plannedDeadline: '2026-12-23', actualCompletion: 'Pending', progressPct: 20, responsiblePerson: 'Đoàn Văn Lâm', status: 'At Risk' },
       { stage: '6. Test Run', plannedDeadline: '2026-12-30', actualCompletion: 'Pending', progressPct: 0, responsiblePerson: 'Phạm Hoàng Nam', status: 'At Risk' },
+    ],
+    documents: [
+      {
+        id: 'nm-doc-3',
+        name: 'ON3_JIG_Clamp_Drawing_v2.pdf',
+        url: 'demo://new-model/ON3_JIG_Clamp_Drawing_v2.pdf',
+        mimeType: 'application/pdf',
+        uploadedAt: '2026-12-06 14:20',
+        uploadedBy: 'Phan Thanh Sơn',
+      },
     ],
   },
   {

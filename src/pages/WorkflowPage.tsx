@@ -92,7 +92,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
     {
       id: 'rbac-matrix',
       label: isKo
-        ? `${users.length}개 계정·7개 벤더 권한 맵`
+        ? `${users.length}개 계정·${vendors.length}개 벤더 권한 맵`
         : `Ma trận phân quyền ${users.length} tài khoản`,
     },
   ];
@@ -448,8 +448,8 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
               <span className="text-xs font-mono-data text-[#475569]">
                 {activeScope === 'ALL'
                   ? isKo
-                    ? '전체 7개 벤더 범위'
-                    : 'Phạm vi: Toàn bộ 7 Vendor'
+                    ? `전체 ${vendors.length}개 벤더 범위`
+                    : `Phạm vi: Toàn bộ ${vendors.length} Vendor`
                   : `${isKo ? '벤더 필터' : 'Phạm vi'}: ${activeScope}`}
               </span>
             </div>
@@ -999,7 +999,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                         ? 'Tầng 1: Central Admin & 본부 부서장 (4명)'
                         : 'Tầng 1: Central Admin & Trưởng Bộ phận (4)'}
                     </td>
-                    <td className="py-2.5 px-3 font-mono-data">ALL (7 Vendors)</td>
+                    <td className="py-2.5 px-3 font-mono-data">ALL ({vendors.length} Vendors)</td>
                     <td className="py-2.5 px-3 text-[#15803D] font-semibold">
                       {isKo ? '전체 허용' : 'Toàn quyền'}
                     </td>
@@ -1067,7 +1067,7 @@ export const WorkflowPage: React.FC<WorkflowPageProps> = ({
                 <h2 className="font-serif-editorial text-base font-bold text-[#14181F]">
                   {isKo
                     ? `전체 계정 디렉터리 (${filteredAccounts.length} / ${users.length})`
-                    : `Danh bạ ${users.length} Tài khoản trên 7 Vendor (${filteredAccounts.length} / ${users.length})`}
+                    : `Danh bạ ${users.length} Tài khoản trên ${vendors.length} Vendor (${filteredAccounts.length} / ${users.length})`}
                 </h2>
               </div>
 

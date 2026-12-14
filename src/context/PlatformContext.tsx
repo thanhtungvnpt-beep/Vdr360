@@ -32,10 +32,13 @@ import {
   AuditLogEntry,
   CapaRecord,
   CustomerOrderShipment,
+  DataIngestionConfig,
+  DataIngestionMode,
   DateRangePreset,
   EquipmentItem,
   EquipmentTransfer,
   EvidenceFile,
+  IngestionModuleId,
   IsoComplianceRecord,
   IssueRecord,
   KaizenProposal,
@@ -70,6 +73,35 @@ const DEFAULT_ALERT_CHANNELS: AlertChannelSettings = {
   webhookUrl: '',
   dailyDigestTime: '07:30',
   autoDispatchCritical: true,
+};
+
+const DEFAULT_INGESTION_CONFIG: DataIngestionConfig = {
+  globalMode: 'hybrid',
+  moduleOverrides: {},
+};
+
+function resolveModuleIngestionMode(
+  config: DataIngestionConfig | undefined,
+  moduleId: IngestionModuleId
+): DataIngestionMode {
+  const override = config?.moduleOverrides?.[moduleId];
+  if (override === 'manual' || override === 'hybrid' || override === 'api') {
+    return override;
+  }
+  const globalMode = config?.globalMode;
+  if (globalMode === 'manual' || globalMode === 'hybrid' || globalMode === 'api') {
+    return globalMode;
+  }
+  return 'hybrid';
+}
+
+const CSV_DATASET_TO_MODULE: Record<CsvImportDataset, IngestionModuleId> = {
+  lines: 'production',
+  eqm: 'eqm',
+  quality: 'quality',
+  manpower: 'manpower',
+  materials: 'material',
+  'new-model': 'new-model',
 };
 
 const INITIAL_DISPATCH_LOGS: OutboundDispatchLog[] = [
@@ -119,6 +151,62 @@ export interface ServerIntegrationStatus {
   connectedSseClients: number;
 }
 
+export type ConnectorSystemId = string;
+export type ConnectorCategory = 'ERP' | 'MES' | 'WMS' | 'SPC / QMS' | 'CMMS' | 'Custom';
+
+export interface ConnectorSystemStatus {
+  id: ConnectorSystemId;
+  label: string;
+  category?: ConnectorCategory;
+  isBuiltIn?: boolean;
+  ingestPath: string;
+  pullPath: string;
+  keyConfigured: boolean;
+  keyPrefix: string | null;
+  pullUrlConfigured: boolean;
+  pullHost?: string | null;
+  lastIngestAt: string | null;
+  lastVendorId: string | null;
+  lastRecordCount: number;
+  lastMode: 'push' | 'pull' | 'test' | null;
+  lastSummary: string | null;
+}
+
+export interface ConnectorIngestLog {
+  id: string;
+  systemId: ConnectorSystemId;
+  systemLabel: string;
+  mode: 'push' | 'pull' | 'test';
+  vendorId: string;
+  appliedCount: number;
+  timestamp: string;
+  summary: string;
+}
+
+export interface ConnectorStatusPayload {
+  systems: ConnectorSystemStatus[];
+  ingestLogs: ConnectorIngestLog[];
+}
+
+export type AiProviderType = 'gemini' | 'openai' | 'anthropic' | 'deepseek' | 'openai-compatible';
+
+export interface AiModelConfig {
+  id: string;
+  label: string;
+  provider: AiProviderType;
+  modelId: string;
+  secretEnvVar: string;
+  secretConfigured: boolean;
+  baseHost?: string | null;
+  isBuiltIn: boolean;
+}
+
+export interface AiModelsPayload {
+  activeModelId: string;
+  models: AiModelConfig[];
+  availableSecretVars: { name: string; configured: boolean }[];
+}
+
 interface PersistedState {
   vendors: Vendor[];
   lines: ProductionLine[];
@@ -144,6 +232,7 @@ interface PersistedState {
   shipments: CustomerOrderShipment[];
   shiftHandovers: ShiftHandoverRecord[];
   kaizens: KaizenProposal[];
+  ingestionConfig: DataIngestionConfig;
   currentUserId: string;
 }
 
@@ -173,6 +262,7 @@ function getDefaultPersistedState(): PersistedState {
     shipments: INITIAL_SHIPMENTS,
     shiftHandovers: INITIAL_SHIFT_HANDOVERS,
     kaizens: INITIAL_KAIZENS,
+    ingestionConfig: DEFAULT_INGESTION_CONFIG,
     currentUserId: INITIAL_USERS[0].id,
   };
 }
@@ -193,6 +283,7 @@ function loadInitialState(): PersistedState {
           shiftHandovers: parsed.shiftHandovers || defaults.shiftHandovers,
           kaizens: parsed.kaizens || defaults.kaizens,
           auditChecksheets: parsed.auditChecksheets || defaults.auditChecksheets,
+          ingestionConfig: parsed.ingestionConfig || defaults.ingestionConfig,
         };
       }
     } catch {
@@ -249,9 +340,23 @@ interface PlatformContextValue extends PersistedState {
     lineId: string,
     actualQty: number,
     status: ProductionLine['status'],
-    plannedQty?: number
+    plannedQty?: number,
+    meta?: {
+      testRunYieldPct?: number;
+      testRunVerdict?: ProductionLine['testRunVerdict'];
+      varianceNote?: string;
+    }
   ) => void;
-  updateManpowerDept: (vendorId: VendorId, actual: number) => void;
+  updateManpowerDept: (
+    vendorId: VendorId,
+    actual: number,
+    patch?: {
+      planned?: number;
+      dayShiftActual?: number;
+      nightShiftActual?: number;
+      skillScores?: number[];
+    }
+  ) => void;
   updateMaterial: (id: string, patch: Partial<MaterialRecord>) => void;
   addMaterial: (mat: Omit<MaterialRecord, 'id'>) => void;
   addNewModelProject: (project: {
@@ -269,6 +374,7 @@ interface PlatformContextValue extends PersistedState {
     progressPct: number,
     status: NewModelProject['stages'][number]['status']
   ) => void;
+  updateNewModelDocuments: (projectId: string, documents: EvidenceFile[]) => void;
   reviewAiInsight: (id: string, decision: 'Approved' | 'Rejected' | 'Executed after Approval') => void;
   executeAiInsightAction: (id: string) => string;
   addAiInsight: (insight: AiInsight) => void;
@@ -310,6 +416,39 @@ interface PlatformContextValue extends PersistedState {
   setStrictLoginGate: (enabled: boolean) => Promise<boolean>;
   logoutSession: () => void;
   refreshIntegrationStatus: () => Promise<void>;
+  connectorStatus: ConnectorStatusPayload | null;
+  refreshConnectorStatus: () => Promise<void>;
+  createConnectorSystem: (input: {
+    label: string;
+    id?: string;
+    category?: ConnectorCategory;
+    pullUrl?: string;
+  }) => Promise<{ ok: boolean; system?: ConnectorSystemStatus; error?: string }>;
+  deleteConnectorSystem: (
+    systemId: ConnectorSystemId
+  ) => Promise<{ ok: boolean; error?: string }>;
+  generateConnectorKey: (
+    systemId: ConnectorSystemId
+  ) => Promise<{ ok: boolean; apiKey?: string; prefix?: string; error?: string }>;
+  triggerConnectorPull: (
+    systemId: ConnectorSystemId
+  ) => Promise<{ ok: boolean; summary?: string; error?: string }>;
+  simulateConnectorIngest: (
+    systemId: ConnectorSystemId,
+    vendorId?: VendorId
+  ) => Promise<{ ok: boolean; summary?: string; error?: string }>;
+  aiModelsState: AiModelsPayload | null;
+  refreshAiModels: () => Promise<void>;
+  addAiModel: (input: {
+    label: string;
+    provider: AiProviderType;
+    modelId: string;
+    secretEnvVar?: string;
+    baseUrl?: string;
+    setAsDefault?: boolean;
+  }) => Promise<{ ok: boolean; model?: AiModelConfig; error?: string }>;
+  removeAiModel: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  setActiveAiModel: (id: string) => Promise<{ ok: boolean; error?: string }>;
   runCronDigestNow: () => Promise<string | null>;
   updateCronSchedule: (enabled: boolean, time: string) => Promise<boolean>;
   syncFromServer: (tokenOverride?: string) => Promise<boolean>;
@@ -352,6 +491,25 @@ interface PlatformContextValue extends PersistedState {
     patch: Partial<KaizenReplication>
   ) => void;
   deleteKaizen: (id: string) => boolean;
+  addVendor: (input: {
+    id: string;
+    name: string;
+    factoryName: string;
+    location: string;
+    director: string;
+    integrationSource: Vendor['integrationSource'];
+    manpowerPlanned: number;
+    initialLineCode?: string;
+    initialModelName?: string;
+  }) => { ok: boolean; error?: string };
+  removeVendor: (vendorId: VendorId) => { ok: boolean; error?: string };
+  getModuleIngestionMode: (moduleId: IngestionModuleId) => DataIngestionMode;
+  canManualInputForModule: (moduleId: IngestionModuleId) => boolean;
+  updateGlobalIngestionMode: (mode: DataIngestionMode) => { ok: boolean; error?: string };
+  setModuleIngestionMode: (
+    moduleId: IngestionModuleId,
+    mode: DataIngestionMode | 'inherit'
+  ) => { ok: boolean; error?: string };
   resetDemoData: () => void;
 }
 
@@ -395,6 +553,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     dynamicUsers: [],
   });
   const [integrationStatus, setIntegrationStatus] = useState<ServerIntegrationStatus | null>(null);
+  const [connectorStatus, setConnectorStatus] = useState<ConnectorStatusPayload | null>(null);
+  const [aiModelsState, setAiModelsState] = useState<AiModelsPayload | null>(null);
 
   const skipNextBroadcastRef = useRef(false);
   const skipNextServerPushRef = useRef(false);
@@ -523,9 +683,43 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const refreshConnectorStatus = async () => {
+    try {
+      const res = await fetch('/api/connectors/status', {
+        headers: authTokenRef.current
+          ? { Authorization: `Bearer ${authTokenRef.current}` }
+          : undefined,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as ConnectorStatusPayload;
+        setConnectorStatus(data);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const refreshAiModels = async () => {
+    try {
+      const res = await fetch('/api/ai-models', {
+        headers: authTokenRef.current
+          ? { Authorization: `Bearer ${authTokenRef.current}` }
+          : undefined,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as AiModelsPayload;
+        setAiModelsState(data);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     refreshAuthStatus();
     refreshIntegrationStatus();
+    refreshConnectorStatus();
+    refreshAiModels();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -543,6 +737,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setState((prev) => ({
             ...prev,
             ...(ev.data.payload as PersistedState),
+            ingestionConfig:
+              (ev.data.payload as Partial<PersistedState>).ingestionConfig ||
+              prev.ingestionConfig ||
+              DEFAULT_INGESTION_CONFIG,
             currentUserId: prev.currentUserId,
           }));
         }
@@ -570,6 +768,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setState((prev) => ({
               ...prev,
               ...data.payload,
+              ingestionConfig:
+                data.payload?.ingestionConfig || prev.ingestionConfig || DEFAULT_INGESTION_CONFIG,
               currentUserId: prev.currentUserId,
             }));
             setLastSyncedAt(data.updatedAt || new Date().toISOString());
@@ -588,6 +788,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                     setState((prev) => ({
                       ...prev,
                       ...(srv.payload as Partial<PersistedState>),
+                      ingestionConfig:
+                        (srv.payload as Partial<PersistedState>).ingestionConfig ||
+                        prev.ingestionConfig ||
+                        DEFAULT_INGESTION_CONFIG,
                       currentUserId: prev.currentUserId,
                     }));
                     setLastSyncedAt(srv.updatedAt || new Date().toISOString());
@@ -603,6 +807,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       es.addEventListener('auth_updated', () => {
         void refreshAuthStatus();
+      });
+      es.addEventListener('connector_ingested', () => {
+        void refreshConnectorStatus();
+      });
+      es.addEventListener('connectors_updated', () => {
+        void refreshConnectorStatus();
+      });
+      es.addEventListener('ai_models_updated', () => {
+        void refreshAiModels();
       });
       es.onerror = () => {
         setSseConnected(false);
@@ -692,6 +905,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...prev,
           ...incoming,
           auditChecksheets: incoming.auditChecksheets || prev.auditChecksheets,
+          ingestionConfig:
+            incoming.ingestionConfig || prev.ingestionConfig || DEFAULT_INGESTION_CONFIG,
           currentUserId: prev.currentUserId,
         }));
         setLastSyncedAt(data.updatedAt || new Date().toISOString());
@@ -898,6 +1113,161 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const logoutSession = () => {
     setAuthToken(null);
     setAuthError(null);
+  };
+
+  const createConnectorSystem: PlatformContextValue['createConnectorSystem'] = async (input) => {
+    try {
+      const res = await fetch('/api/connectors', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(input),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Failed to add connector system.' };
+      }
+      await refreshConnectorStatus();
+      return { ok: true, system: data.system };
+    } catch {
+      return { ok: false, error: 'Cannot reach server.' };
+    }
+  };
+
+  const deleteConnectorSystem: PlatformContextValue['deleteConnectorSystem'] = async (
+    systemId
+  ) => {
+    try {
+      const res = await fetch(`/api/connectors/${encodeURIComponent(systemId)}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Failed to remove connector system.' };
+      }
+      await refreshConnectorStatus();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Cannot reach server.' };
+    }
+  };
+
+  const generateConnectorKey: PlatformContextValue['generateConnectorKey'] = async (systemId) => {
+    try {
+      const res = await fetch(`/api/connectors/${encodeURIComponent(systemId)}/key`, {
+        method: 'POST',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Failed to generate API key.' };
+      }
+      await refreshConnectorStatus();
+      return { ok: true, apiKey: data.apiKey, prefix: data.prefix };
+    } catch {
+      return { ok: false, error: 'Cannot reach server.' };
+    }
+  };
+
+  const triggerConnectorPull: PlatformContextValue['triggerConnectorPull'] = async (systemId) => {
+    try {
+      await pushToServer();
+      const res = await fetch(`/api/connectors/${encodeURIComponent(systemId)}/pull`, {
+        method: 'POST',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Pull failed.' };
+      }
+      await refreshConnectorStatus();
+      await syncFromServer();
+      return {
+        ok: true,
+        summary: `${data.system}: ${data.vendorId} (${data.appliedCount} records)`,
+      };
+    } catch {
+      return { ok: false, error: 'Cannot reach server.' };
+    }
+  };
+
+  const simulateConnectorIngest: PlatformContextValue['simulateConnectorIngest'] = async (
+    systemId,
+    vendorId
+  ) => {
+    try {
+      await pushToServer();
+      const res = await fetch(`/api/connectors/${encodeURIComponent(systemId)}/simulate-local`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(vendorId ? { vendorId } : {}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Simulation failed.' };
+      }
+      await refreshConnectorStatus();
+      await syncFromServer();
+      return {
+        ok: true,
+        summary: data.logEntry?.summary || `${data.system}: ${data.vendorId} (${data.appliedCount} records)`,
+      };
+    } catch {
+      return { ok: false, error: 'Cannot reach server.' };
+    }
+  };
+
+  const addAiModel: PlatformContextValue['addAiModel'] = async (input) => {
+    try {
+      const res = await fetch('/api/ai-models', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(input),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Failed to add AI model.' };
+      }
+      await refreshAiModels();
+      return { ok: true, model: data.model };
+    } catch {
+      return { ok: false, error: 'Cannot reach server.' };
+    }
+  };
+
+  const removeAiModel: PlatformContextValue['removeAiModel'] = async (id) => {
+    try {
+      const res = await fetch(`/api/ai-models/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Failed to remove AI model.' };
+      }
+      await refreshAiModels();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Cannot reach server.' };
+    }
+  };
+
+  const setActiveAiModel: PlatformContextValue['setActiveAiModel'] = async (id) => {
+    try {
+      const res = await fetch('/api/ai-models/active', {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({ id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Failed to update default AI model.' };
+      }
+      await refreshAiModels();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Cannot reach server.' };
+    }
   };
 
   const runCronDigestNow = async (): Promise<string | null> => {
@@ -1722,7 +2092,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     lineId,
     actualQty,
     status,
-    plannedQty
+    plannedQty,
+    meta
   ) => {
     if (!currentUser.canEdit) return;
     const canApproveProd = currentUser.canCreate && currentUser.canEdit;
@@ -1748,6 +2119,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? Math.max(40, Math.round((nextActual / Math.max(1, nextPlanned)) * 80))
           : Math.min(99, Math.round((nextActual / Math.max(1, nextPlanned)) * 100));
 
+      const nextYield =
+        meta?.testRunYieldPct !== undefined && !Number.isNaN(meta.testRunYieldPct)
+          ? Math.max(0, Math.min(100, Math.round(meta.testRunYieldPct * 10) / 10))
+          : target.testRunYieldPct;
+
+      const requestedVerdict = meta?.testRunVerdict;
+      const safeVerdict: ProductionLine['testRunVerdict'] =
+        requestedVerdict !== undefined
+          ? !canApproveProd && requestedVerdict === 'Pass'
+            ? target.testRunVerdict ?? 'Pending'
+            : requestedVerdict
+          : target.testRunVerdict;
+
+      const nextVarianceNote =
+        meta?.varianceNote !== undefined ? meta.varianceNote.trim() : target.varianceNote;
+
       const actualDelta = nextActual - target.actualQty;
       const plannedDelta = nextPlanned - target.plannedQty;
       const nextDailyLogs =
@@ -1772,6 +2159,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 actualQty: nextActual,
                 status: safeStatus,
                 oee: nextOee,
+                testRunYieldPct: nextYield,
+                testRunVerdict: safeVerdict,
+                varianceNote: nextVarianceNote,
                 dailyLogs: nextDailyLogs,
               }
             : l
@@ -1779,24 +2169,78 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         auditLogs: appendLog(
           prev,
           `Cập nhật Line ${target.lineCode}`,
-          `KH: ${nextPlanned.toLocaleString()} · TT: ${nextActual.toLocaleString()} · ${safeStatus}`
+          `KH: ${nextPlanned.toLocaleString()} · TT: ${nextActual.toLocaleString()} · ${safeStatus}${safeVerdict ? ` (${safeVerdict})` : ''}`
         ),
       };
     });
   };
 
-  const updateManpowerDept: PlatformContextValue['updateManpowerDept'] = (vendorId, actual) => {
+  const updateManpowerDept: PlatformContextValue['updateManpowerDept'] = (
+    vendorId,
+    actual,
+    patch
+  ) => {
     if (!currentUser.canCreate || !currentUser.canEdit) return;
     if (currentUser.vendorScope !== 'ALL' && vendorId !== currentUser.vendorScope) return;
-    const safeActual = Number.isNaN(actual) ? 0 : Math.max(0, Math.min(5000, Math.round(actual)));
+
     setState((prev) => ({
       ...prev,
-      manpowerDepts: prev.manpowerDepts.map((m) =>
-        m.vendorId === vendorId
-          ? { ...m, actual: safeActual, shortage: Math.max(0, m.planned - safeActual) }
-          : m
+      manpowerDepts: prev.manpowerDepts.map((m) => {
+        if (m.vendorId !== vendorId) return m;
+        const nextPlanned =
+          patch?.planned !== undefined && !Number.isNaN(patch.planned)
+            ? Math.max(10, Math.min(5000, Math.round(patch.planned)))
+            : m.planned;
+
+        let nextDay = m.dayShiftActual ?? Math.round(m.actual * 0.62);
+        let nextNight = m.nightShiftActual ?? Math.max(0, m.actual - nextDay);
+        let nextActual = Number.isNaN(actual)
+          ? m.actual
+          : Math.max(0, Math.min(5000, Math.round(actual)));
+
+        if (patch?.dayShiftActual !== undefined || patch?.nightShiftActual !== undefined) {
+          nextDay = Math.max(
+            0,
+            Math.min(5000, Math.round(patch.dayShiftActual ?? nextDay))
+          );
+          nextNight = Math.max(
+            0,
+            Math.min(5000, Math.round(patch.nightShiftActual ?? nextNight))
+          );
+          nextActual = nextDay + nextNight;
+        } else if (actual !== m.actual) {
+          nextDay = Math.round(nextActual * 0.62);
+          nextNight = Math.max(0, nextActual - nextDay);
+        }
+
+        const nextSkills =
+          patch?.skillScores && patch.skillScores.length === 5
+            ? patch.skillScores.map((s) => Math.max(0, Math.min(100, Math.round(s))))
+            : m.skillScores;
+        const nextSkillPct = nextSkills
+          ? Math.round(nextSkills.reduce((acc, s) => acc + s, 0) / nextSkills.length)
+          : m.skillCoveragePct;
+
+        return {
+          ...m,
+          planned: nextPlanned,
+          actual: nextActual,
+          shortage: Math.max(0, nextPlanned - nextActual),
+          dayShiftActual: nextDay,
+          nightShiftActual: nextNight,
+          skillScores: nextSkills,
+          skillCoveragePct: nextSkillPct,
+        };
+      }),
+      auditLogs: appendLog(
+        prev,
+        `Cập nhật nhân lực ${vendorId}`,
+        patch?.skillScores
+          ? `Ma trận kỹ năng (${Math.round(patch.skillScores.reduce((a, b) => a + b, 0) / patch.skillScores.length)}%)`
+          : patch?.planned !== undefined
+            ? `Định biên KH: ${patch.planned}`
+            : `Thực tế: ${actual}`
       ),
-      auditLogs: appendLog(prev, `Cập nhật nhân lực ${vendorId}`, `Thực tế: ${safeActual}`),
     }));
   };
 
@@ -2010,6 +2454,31 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         `${clampedPct}% · ${safeStatus}`
       ),
     }));
+  };
+
+  const updateNewModelDocuments: PlatformContextValue['updateNewModelDocuments'] = (
+    projectId,
+    documents
+  ) => {
+    if (!currentUser.canEdit) return;
+    setState((prev) => {
+      const target = prev.newModels.find((nm) => nm.id === projectId);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+      return {
+        ...prev,
+        newModels: prev.newModels.map((nm) =>
+          nm.id === projectId ? { ...nm, documents } : nm
+        ),
+        auditLogs: appendLog(
+          prev,
+          `Cập nhật tài liệu kỹ thuật ${target.projectCode}`,
+          `${documents.length} tệp`
+        ),
+      };
+    });
   };
 
   const reviewAiInsight: PlatformContextValue['reviewAiInsight'] = (id, decision) => {
@@ -2373,10 +2842,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Bulk CSV / Excel Importer across all 6 operational pillars
   const applyCsvImport = (dataset: CsvImportDataset, rows: Record<string, string>[]): number => {
-    if (!currentUser.canEdit || rows.length === 0) return 0;
+    const targetModule = CSV_DATASET_TO_MODULE[dataset];
+    if (
+      !currentUser.canEdit ||
+      rows.length === 0 ||
+      resolveModuleIngestionMode(state.ingestionConfig, targetModule) === 'api'
+    ) {
+      return 0;
+    }
     let applied = 0;
 
     setState((prev) => {
+      if (resolveModuleIngestionMode(prev.ingestionConfig, targetModule) === 'api') {
+        return prev;
+      }
       const nextLines = [...prev.lines];
       const nextEquipment = [...prev.equipment];
       const nextNcrs = [...prev.ncrs];
@@ -3211,6 +3690,219 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return true;
   };
 
+  const addVendor: PlatformContextValue['addVendor'] = (input) => {
+    if (currentUser.role !== 'Central Group Admin') {
+      return { ok: false, error: 'Only Central Group Admin can add vendors.' };
+    }
+    const cleanId = input.id.trim().toUpperCase().replace(/\s+/g, ' ');
+    if (cleanId.length < 2 || cleanId.length > 24 || cleanId === 'ALL') {
+      return { ok: false, error: 'Vendor code must be 2–24 characters and cannot be ALL.' };
+    }
+    if (state.vendors.some((v) => v.id.toUpperCase() === cleanId)) {
+      return { ok: false, error: `Vendor "${cleanId}" already exists.` };
+    }
+
+    const shortCode =
+      cleanId.replace(/[^A-Z0-9]/g, '').slice(0, 6) || cleanId.slice(0, 6);
+    const plannedHeadcount = Math.max(10, Math.round(input.manpowerPlanned || 120));
+    const lineCode = (input.initialLineCode?.trim() || `${shortCode}-L01`).toUpperCase();
+    const modelName = input.initialModelName?.trim() || 'SMT / Precision Line A';
+    const director = input.director.trim() || 'Plant Director';
+
+    const newVendor: Vendor = {
+      id: cleanId,
+      shortCode,
+      name: input.name.trim() || `${cleanId} Precision Vina`,
+      factoryName: input.factoryName.trim() || `${cleanId} Factory – Industrial Park`,
+      location: input.location.trim() || 'Bắc Ninh',
+      healthScore: 90,
+      status: 'ỔN ĐỊNH',
+      linesCount: 1,
+      activeLines: 1,
+      stoppedLines: 0,
+      testLines: 0,
+      oee: 90,
+      plannedOutput: 40000,
+      actualOutput: 36000,
+      totalEquipment: 48,
+      runningEquipment: 46,
+      maintenanceEquipment: 2,
+      breakdownEquipment: 0,
+      setupEquipment: 0,
+      defectRate: 0.48,
+      ppm: 480,
+      manpowerPlanned: plannedHeadcount,
+      manpowerActual: plannedHeadcount,
+      materialReadiness: 96,
+      newModelProgress: 85,
+      director,
+      integrationSource: input.integrationSource || 'GMES',
+    };
+
+    const starterLine: ProductionLine = {
+      id: `line-${shortCode.toLowerCase()}-${Date.now().toString().slice(-4)}`,
+      vendorId: cleanId,
+      lineCode,
+      modelName,
+      status: 'Running',
+      plannedQty: 40000,
+      actualQty: 36000,
+      oee: 90,
+      downtimeMinutes: 10,
+      shiftLeader: director,
+      dailyLogs: [
+        { date: '06 Dec', planned: 40000, actual: 35600, downtimeMin: 14 },
+        { date: '07 Dec', planned: 40000, actual: 36200, downtimeMin: 10 },
+        { date: '08 Dec', planned: 40000, actual: 36000, downtimeMin: 10 },
+      ],
+    };
+
+    const dayShift = Math.round(plannedHeadcount * 0.62);
+    const starterManpower: ManpowerDeptBreakdown = {
+      vendorId: cleanId,
+      department: 'Production',
+      planned: plannedHeadcount,
+      actual: plannedHeadcount,
+      shortage: 0,
+      skillCoveragePct: 90,
+      seniorityAvgMonths: 14,
+      weeklyPrevPlanned: plannedHeadcount,
+      dayShiftActual: dayShift,
+      nightShiftActual: Math.max(0, plannedHeadcount - dayShift),
+      skillScores: [90, 90, 90, 90, 90],
+    };
+
+    setState((prev) => ({
+      ...prev,
+      vendors: [...prev.vendors, newVendor],
+      lines: [...prev.lines, starterLine],
+      manpowerDepts: [...prev.manpowerDepts, starterManpower],
+      notifications: [
+        {
+          id: `n-vnd-${Date.now()}`,
+          title: `Đã thêm nhà máy Vendor mới: ${cleanId} (${newVendor.factoryName})`,
+          vendorId: cleanId,
+          department: 'Production',
+          severity: 'Thấp',
+          timestamp: 'Vừa xong',
+          read: false,
+          targetPage: 'control-tower',
+        },
+        ...prev.notifications,
+      ],
+      auditLogs: appendLog(prev, `Thêm Vendor mới ${cleanId}`, `${newVendor.factoryName} · ${lineCode}`),
+    }));
+
+    return { ok: true };
+  };
+
+  const removeVendor: PlatformContextValue['removeVendor'] = (vendorId) => {
+    if (currentUser.role !== 'Central Group Admin') {
+      return { ok: false, error: 'Only Central Group Admin can remove vendors.' };
+    }
+    if (state.vendors.length <= 1) {
+      return { ok: false, error: 'Cannot remove the last remaining vendor.' };
+    }
+    if (!state.vendors.some((v) => v.id === vendorId)) {
+      return { ok: false, error: `Vendor "${vendorId}" not found.` };
+    }
+
+    if (selectedVendorFilter === vendorId) {
+      setSelectedVendorFilterRaw('ALL');
+    }
+    if (inspectVendorId === vendorId) {
+      setInspectVendorIdRaw(null);
+    }
+    if (activeArticle && activeArticle.vendorId === vendorId) {
+      setActiveArticle(null);
+    }
+
+    setState((prev) => ({
+      ...prev,
+      vendors: prev.vendors.filter((v) => v.id !== vendorId),
+      lines: prev.lines.filter((l) => l.vendorId !== vendorId),
+      equipment: prev.equipment.filter((e) => e.vendorId !== vendorId),
+      maintenanceEvents: prev.maintenanceEvents.filter((m) => m.vendorId !== vendorId),
+      mroParts: prev.mroParts.filter((p) => p.vendorId !== vendorId),
+      transfers: prev.transfers.filter((t) => t.fromVendor !== vendorId && t.toVendor !== vendorId),
+      ncrs: prev.ncrs.filter((n) => n.vendorId !== vendorId),
+      capas: prev.capas.filter((c) => c.vendorId !== vendorId),
+      isoRecords: prev.isoRecords.filter((r) => r.vendorId !== vendorId),
+      auditChecksheets: prev.auditChecksheets.filter((s) => s.vendorId !== vendorId),
+      manpowerDepts: prev.manpowerDepts.filter((m) => m.vendorId !== vendorId),
+      materials: prev.materials.filter((m) => m.vendorId !== vendorId),
+      newModels: prev.newModels.filter((nm) => nm.vendorId !== vendorId),
+      shipments: prev.shipments.filter((s) => s.vendorId !== vendorId),
+      shiftHandovers: prev.shiftHandovers.filter((h) => h.vendorId !== vendorId),
+      issues: prev.issues.filter((i) => i.vendorId !== vendorId),
+      articles: prev.articles.filter((a) => a.vendorId !== vendorId),
+      aiInsights: prev.aiInsights.filter((a) => a.affectedVendor !== vendorId),
+      notifications: prev.notifications.filter((n) => n.vendorId !== vendorId),
+      kaizens: prev.kaizens
+        .filter((k) => k.vendorId !== vendorId)
+        .map((k) => ({
+          ...k,
+          replications: k.replications.filter((r) => r.vendorId !== vendorId),
+        })),
+      auditLogs: appendLog(prev, `Xóa Vendor ${vendorId}`, 'Đã dọn dữ liệu liên quan'),
+    }));
+
+    return { ok: true };
+  };
+
+  const getModuleIngestionMode: PlatformContextValue['getModuleIngestionMode'] = (moduleId) =>
+    resolveModuleIngestionMode(state.ingestionConfig, moduleId);
+
+  const canManualInputForModule: PlatformContextValue['canManualInputForModule'] = (moduleId) =>
+    resolveModuleIngestionMode(state.ingestionConfig, moduleId) !== 'api';
+
+  const updateGlobalIngestionMode: PlatformContextValue['updateGlobalIngestionMode'] = (mode) => {
+    if (currentUser.role !== 'Central Group Admin') {
+      return { ok: false, error: 'Only Central Group Admin can change Data Ingestion Mode.' };
+    }
+    const labelMap: Record<DataIngestionMode, string> = {
+      manual: 'Manual / Excel Only',
+      hybrid: 'Hybrid (Manual + Local API)',
+      api: 'Local API Auto',
+    };
+    setState((prev) => ({
+      ...prev,
+      ingestionConfig: {
+        globalMode: mode,
+        moduleOverrides: prev.ingestionConfig?.moduleOverrides || {},
+      },
+      auditLogs: appendLog(prev, 'Đổi chế độ nạp dữ liệu mặc định', labelMap[mode]),
+    }));
+    return { ok: true };
+  };
+
+  const setModuleIngestionMode: PlatformContextValue['setModuleIngestionMode'] = (moduleId, mode) => {
+    if (currentUser.role !== 'Central Group Admin') {
+      return { ok: false, error: 'Only Central Group Admin can configure screen ingestion mode.' };
+    }
+    setState((prev) => {
+      const nextOverrides = { ...(prev.ingestionConfig?.moduleOverrides || {}) };
+      if (mode === 'inherit') {
+        delete nextOverrides[moduleId];
+      } else {
+        nextOverrides[moduleId] = mode;
+      }
+      return {
+        ...prev,
+        ingestionConfig: {
+          globalMode: prev.ingestionConfig?.globalMode || 'hybrid',
+          moduleOverrides: nextOverrides,
+        },
+        auditLogs: appendLog(
+          prev,
+          `Cấu hình nạp dữ liệu màn hình ${moduleId.toUpperCase()}`,
+          mode === 'inherit' ? 'Theo mặc định hệ thống' : mode.toUpperCase()
+        ),
+      };
+    });
+    return { ok: true };
+  };
+
   const resetDemoData = () => {
     if (currentUser.role !== 'Central Group Admin') return;
     if (typeof window !== 'undefined') {
@@ -3269,6 +3961,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addMaterial,
         addNewModelProject,
         updateNewModelStage,
+        updateNewModelDocuments,
         reviewAiInsight,
         executeAiInsightAction,
         addAiInsight,
@@ -3298,6 +3991,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setStrictLoginGate,
         logoutSession,
         refreshIntegrationStatus,
+        connectorStatus,
+        refreshConnectorStatus,
+        createConnectorSystem,
+        deleteConnectorSystem,
+        generateConnectorKey,
+        triggerConnectorPull,
+        simulateConnectorIngest,
+        aiModelsState,
+        refreshAiModels,
+        addAiModel,
+        removeAiModel,
+        setActiveAiModel,
         runCronDigestNow,
         updateCronSchedule,
         syncFromServer,
@@ -3317,6 +4022,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         assignKaizenReplication,
         updateKaizenReplication,
         deleteKaizen,
+        addVendor,
+        removeVendor,
+        getModuleIngestionMode,
+        canManualInputForModule,
+        updateGlobalIngestionMode,
+        setModuleIngestionMode,
         resetDemoData,
       }}
     >

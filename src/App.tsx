@@ -39,6 +39,7 @@ const WorkspaceShell: React.FC = () => {
     isAuthenticatedSession,
     loginWithPassword,
     users,
+    vendors,
     authError,
   } = usePlatform();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -106,7 +107,9 @@ const WorkspaceShell: React.FC = () => {
             </div>
             <div>
               <label className="block font-bold mb-1 text-[#14181F]">
-                {isKo ? '계정 선택 (7개 벤더 · 부서)' : 'Chọn tài khoản (7 Vendor / Phòng ban)'}
+                {isKo
+                  ? `계정 선택 (${vendors.length}개 벤더 · 부서)`
+                  : `Chọn tài khoản (${vendors.length} Vendor / Phòng ban)`}
               </label>
               <select
                 value={gateUserId}

@@ -404,7 +404,9 @@ export const VendorDailyPage: React.FC = () => {
               className="bg-[#FAF7F0] border border-[#D4CCB8] px-2 py-0.5 text-xs font-semibold text-[#14181F] cursor-pointer disabled:bg-[#FEF3C7] disabled:cursor-not-allowed"
             >
               {!isVendorLocked && (
-                <option value="ALL">{isKo ? '전체 7개 벤더' : 'Tất cả 7 Vendor'}</option>
+                <option value="ALL">
+                  {isKo ? `전체 ${vendors.length}개 벤더` : `Tất cả ${vendors.length} Vendor`}
+                </option>
               )}
               {scopedVendors.map((v) => (
                 <option key={v.id} value={v.id}>
@@ -437,8 +439,8 @@ export const VendorDailyPage: React.FC = () => {
             </span>
             <h2 className="editorial-headline text-3xl sm:text-4xl font-black text-[#14181F] tracking-tight leading-[1.1]">
               {isKo
-                ? '7개 벤더 종합 현황: 지금 무슨 일이 일어나고 있는가?'
-                : 'TOÀN CẢNH 7 VENDOR: ĐIỀU GÌ ĐANG DIỄN RA?'}
+                ? `${vendors.length}개 벤더 종합 현황: 지금 무슨 일이 일어나고 있는가?`
+                : `TOÀN CẢNH ${vendors.length} VENDOR: ĐIỀU GÌ ĐANG DIỄN RA?`}
             </h2>
             <p className="mt-1.5 text-sm md:text-[15px] text-[#334155]">
               {isKo
@@ -461,8 +463,8 @@ export const VendorDailyPage: React.FC = () => {
                 alt={
                   leadTranslated?.headline ||
                   (isKo
-                    ? '7개 벤더 자동화 SMT 및 정밀 생산 라인 전경'
-                    : 'Toàn cảnh dây chuyền SMT và gia công CNC tại 7 Vendor')
+                    ? `${vendors.length}개 벤더 자동화 SMT 및 정밀 생산 라인 전경`
+                    : `Toàn cảnh dây chuyền SMT và gia công CNC tại ${vendors.length} Vendor`)
                 }
                 caption={
                   leadTranslated
@@ -616,8 +618,8 @@ export const VendorDailyPage: React.FC = () => {
                 {isVendorLocked
                   ? `${currentUser.vendorScope} AT A GLANCE`
                   : isKo
-                    ? '7개 벤더 한눈에 보기'
-                    : '7 VENDOR AT A GLANCE'}
+                    ? `${vendors.length}개 벤더 한눈에 보기`
+                    : `${vendors.length} VENDOR AT A GLANCE`}
               </h3>
               <span className="text-[11px] font-mono-data text-[#64748B]">
                 {isKo ? '클릭하여 상세 보기' : 'Nhấp để xem hồ sơ'}

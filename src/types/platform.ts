@@ -1,6 +1,6 @@
 export type Language = 'vi' | 'ko';
 
-export type VendorId =
+export type DefaultVendorId =
   | 'KHV'
   | 'DAAL'
   | 'DREAM TECH'
@@ -8,6 +8,8 @@ export type VendorId =
   | 'HSTEC'
   | 'HOJEONG'
   | 'HOJEONG VINA';
+
+export type VendorId = DefaultVendorId | (string & {});
 
 export type PageId =
   | 'vendor-daily'
@@ -34,6 +36,19 @@ export type DepartmentId =
 export type OperationalStatus = 'ỔN ĐỊNH' | 'CẢNH BÁO' | 'RỦI RO';
 export type SeverityLevel = 'Cao' | 'Trung bình' | 'Thấp';
 export type DateRangePreset = 'today' | '7d' | '30d' | 'q4';
+export type DataIngestionMode = 'manual' | 'hybrid' | 'api';
+export type IngestionModuleId =
+  | 'production'
+  | 'eqm'
+  | 'quality'
+  | 'manpower'
+  | 'material'
+  | 'new-model';
+
+export interface DataIngestionConfig {
+  globalMode: DataIngestionMode;
+  moduleOverrides: Partial<Record<IngestionModuleId, DataIngestionMode>>;
+}
 
 export type UserRole =
   | 'Central Group Admin'
@@ -85,7 +100,7 @@ export interface Vendor {
   materialReadiness: number;
   newModelProgress: number;
   director: string;
-  integrationSource: 'VOMS PRO' | 'ETMS PRO' | 'GMES';
+  integrationSource: 'VOMS PRO' | 'ETMS PRO' | 'GMES' | (string & {});
 }
 
 export interface ProductionLine {
@@ -99,6 +114,9 @@ export interface ProductionLine {
   oee: number;
   downtimeMinutes: number;
   shiftLeader: string;
+  testRunYieldPct?: number;
+  testRunVerdict?: 'Pending' | 'Pass' | 'Hold';
+  varianceNote?: string;
   dailyLogs: { date: string; planned: number; actual: number; downtimeMin: number }[];
 }
 
@@ -116,6 +134,7 @@ export interface EquipmentItem {
   nextPmDate: string;
   pmStatus: 'Completed' | 'Upcoming' | 'Overdue';
   serialNumber: string;
+  setupSteps?: boolean[];
 }
 
 export interface MaintenanceEvent {
@@ -131,6 +150,8 @@ export interface MaintenanceEvent {
   endTime: string;
   repairStatus: 'In Progress' | 'Waiting Spare Parts' | 'Completed' | 'Scheduled';
   downtimeHours: number;
+  pmChecklist?: { label: string; koLabel?: string; checked: boolean }[];
+  afterPhotoUrl?: string;
 }
 
 export interface MroSparePart {
@@ -168,6 +189,7 @@ export interface NcrRecord {
   owner: string;
   deadline: string;
   status: 'Open' | 'Investigating' | 'Verified' | 'Closed';
+  defectPhotoUrl?: string;
 }
 
 export interface CapaRecord {
@@ -237,6 +259,10 @@ export interface ManpowerDeptBreakdown {
   shortage: number;
   skillCoveragePct: number;
   seniorityAvgMonths: number;
+  weeklyPrevPlanned?: number;
+  dayShiftActual?: number;
+  nightShiftActual?: number;
+  skillScores?: number[];
 }
 
 export interface SkillShortageRow {
@@ -293,6 +319,7 @@ export interface NewModelProject {
     setPbaPct: number;
   };
   stages: NewModelStage[];
+  documents?: EvidenceFile[];
 }
 
 export interface IssueComment {

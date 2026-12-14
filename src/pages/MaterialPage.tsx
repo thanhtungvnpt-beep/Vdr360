@@ -15,6 +15,7 @@ import { IMAGE_ASSETS } from '../data/demoData';
 import {
   DepartmentHeader,
   EditorialImage,
+  IngestionModeBanner,
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
 import { MaterialRecord, VendorId } from '../types/platform';
@@ -29,12 +30,14 @@ export const MaterialPage: React.FC = () => {
     setActivePage,
     currentUser,
     isVendorLocked,
+    canManualInputForModule,
     language,
   } = usePlatform();
 
   const isKo = language === 'ko';
-  const canUpdateStock = currentUser.canEdit;
-  const canApprovePo = currentUser.canCreate && currentUser.canEdit;
+  const canManualMaterial = canManualInputForModule('material');
+  const canUpdateStock = currentUser.canEdit && canManualMaterial;
+  const canApprovePo = currentUser.canCreate && currentUser.canEdit && canManualMaterial;
 
   const MATERIAL_TABS = [
     { id: 'overview', label: isKo ? '개요 (Overview)' : 'Overview' },
@@ -108,7 +111,7 @@ export const MaterialPage: React.FC = () => {
   const delayedCount = filteredMaterials.filter((m) => m.purchaseStatus === 'Delayed').length;
 
   const readinessData = filteredVendors.map((v) => ({
-    vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
+    vendor: v.shortCode || (v.id === 'HOJEONG VINA' ? 'HJVN' : v.id),
     readiness: v.materialReadiness,
   }));
 
@@ -118,13 +121,12 @@ export const MaterialPage: React.FC = () => {
   const readyVendorsCount = filteredVendors.filter((v) => v.materialReadiness >= 84).length;
 
   const handleOpenAddModal = () => {
-    setMatVendor(
-      isVendorLocked
-        ? (currentUser.vendorScope as VendorId)
-        : effectiveVendorFilter !== 'ALL'
-          ? effectiveVendorFilter
-          : 'KTECH'
-    );
+    const defaultVendor = isVendorLocked
+      ? (currentUser.vendorScope as VendorId)
+      : effectiveVendorFilter !== 'ALL'
+        ? effectiveVendorFilter
+        : filteredVendors[0]?.id || 'KTECH';
+    setMatVendor(defaultVendor);
     setShowAddMat(true);
   };
 
@@ -213,6 +215,12 @@ export const MaterialPage: React.FC = () => {
             </button>
           )
         }
+      />
+
+      <IngestionModeBanner
+        moduleId="material"
+        departmentNoteVi="Nhu cầu (Demand), tồn kho an toàn & trạng thái PO vật tư đang nhận từ ERP/WMS Local. Chuyển sang Song song hoặc Nhập tay nếu cần sửa trực tiếp."
+        departmentNoteKo="자재 소요량(Demand), 안전 재고 및 PO 상태는 로컬 ERP/WMS API에서 자동 수신 중입니다."
       />
 
       {/* Governance & Permission Notice */}

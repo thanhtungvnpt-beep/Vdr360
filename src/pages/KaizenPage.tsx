@@ -563,13 +563,13 @@ export const KaizenPage: React.FC = () => {
         }
         headline={
           isKo
-            ? '라인별 Before–After 개선 추적 및 7개 벤더 Best Practice 수평 전개'
+            ? `라인별 Before–After 개선 추적 및 ${vendors.length}개 벤더 Best Practice 수평 전개`
             : 'Theo Dõi Cải Tiến Before–After Theo Dây Chuyền & Nhân Rộng Best Practice Liên Vendor'
         }
         subtitle={
           isKo
             ? '공정 개선 제안 등록, 정량 효과 검증, 4대 기준 점수 평가 및 우수 사례 전사 확산 현황'
-            : 'Quản trị sáng kiến cải tiến dây chuyền, đo lường hiệu quả Trước–Sau, chấm điểm ROI và điều phối nhân rộng chuẩn mực giữa 7 nhà máy'
+            : `Quản trị sáng kiến cải tiến dây chuyền, đo lường hiệu quả Trước–Sau, chấm điểm ROI và điều phối nhân rộng chuẩn mực giữa ${vendors.length} nhà máy`
         }
         subTabs={KAIZEN_TABS}
         activeSubTab={subTab}
@@ -2753,7 +2753,7 @@ export const KaizenPage: React.FC = () => {
                 />
                 <span>
                   {isKo
-                    ? '그룹 Best Practice로 인증하고 VENDOR DAILY에 우수 사례로 공표 (7개 벤더 수평 전개 대상 등록)'
+                    ? `그룹 Best Practice로 인증하고 VENDOR DAILY에 우수 사례로 공표 (${vendors.length}개 벤더 수평 전개 대상 등록)`
                     : 'Chứng nhận Group Best Practice & công bố trên VENDOR DAILY (mở khóa điều phối nhân rộng liên Vendor)'}
                 </span>
               </label>

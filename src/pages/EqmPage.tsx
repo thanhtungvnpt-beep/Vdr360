@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   ChevronRight,
   Lock,
   Newspaper,
   Plus,
+  Upload,
   Wrench,
   X,
 } from 'lucide-react';
@@ -23,19 +25,10 @@ import { IMAGE_ASSETS } from '../data/demoData';
 import {
   DepartmentHeader,
   EditorialImage,
+  IngestionModeBanner,
   KpiEditorialBox,
 } from '../components/EditorialPrimitives';
 import { EquipmentItem, EquipmentTransfer, MaintenanceEvent, VendorId } from '../types/platform';
-
-const ALL_VENDORS: VendorId[] = [
-  'KHV',
-  'DAAL',
-  'DREAM TECH',
-  'KTECH',
-  'HSTEC',
-  'HOJEONG',
-  'HOJEONG VINA',
-];
 
 export const EqmPage: React.FC = () => {
   const {
@@ -52,10 +45,12 @@ export const EqmPage: React.FC = () => {
     updateMroPart,
     addTransfer,
     updateTransferStatus,
+    uploadEvidenceFile,
     openNewsComposer,
     setActivePage,
     currentUser,
     isVendorLocked,
+    canManualInputForModule,
     language,
   } = usePlatform();
 
@@ -72,15 +67,18 @@ export const EqmPage: React.FC = () => {
     { id: 'reports', label: isKo ? '보고서' : 'Reports' },
   ];
 
-  const canReportCm = currentUser.canEdit;
-  const canApproveEqm = currentUser.canCreate && currentUser.canEdit;
+  const canManualEqm = canManualInputForModule('eqm');
+  const canReportCm = currentUser.canEdit && canManualEqm;
+  const canApproveEqm = currentUser.canCreate && currentUser.canEdit && canManualEqm;
   const canManageTransfer =
     currentUser.role === 'Central Group Admin' ||
     currentUser.role === 'EQM Department Lead' ||
     (currentUser.vendorScope === 'ALL' && currentUser.canApproveAI);
 
   const canEditVendor = (vId: VendorId) =>
-    currentUser.canEdit && (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === vId);
+    canManualEqm &&
+    currentUser.canEdit &&
+    (currentUser.vendorScope === 'ALL' || currentUser.vendorScope === vId);
 
   const scopedEquipment =
     currentUser.vendorScope === 'ALL'
@@ -112,8 +110,8 @@ export const EqmPage: React.FC = () => {
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [trMachineCode, setTrMachineCode] = useState('');
   const [trMachineName, setTrMachineName] = useState('');
-  const [trFromVendor, setTrFromVendor] = useState<VendorId>('KHV');
-  const [trToVendor, setTrToVendor] = useState<VendorId>('KTECH');
+  const [trFromVendor, setTrFromVendor] = useState<VendorId>(vendors[0]?.id || 'KHV');
+  const [trToVendor, setTrToVendor] = useState<VendorId>(vendors[1]?.id || vendors[0]?.id || 'KTECH');
   const [trDate, setTrDate] = useState('2026-12-10');
   const [trReason, setTrReason] = useState('');
 
@@ -124,6 +122,34 @@ export const EqmPage: React.FC = () => {
   const [editCause, setEditCause] = useState('');
   const [editTech, setEditTech] = useState('');
   const [editStatus, setEditStatus] = useState<MaintenanceEvent['repairStatus']>('In Progress');
+  const [editChecklist, setEditChecklist] = useState<
+    NonNullable<MaintenanceEvent['pmChecklist']>
+  >([]);
+  const [editAfterPhotoUrl, setEditAfterPhotoUrl] = useState('');
+  const [uploadingAfterPhoto, setUploadingAfterPhoto] = useState(false);
+
+  const getDefaultChecklist = (
+    ev: MaintenanceEvent
+  ): NonNullable<MaintenanceEvent['pmChecklist']> => {
+    if (ev.pmChecklist && ev.pmChecklist.length > 0) {
+      return ev.pmChecklist.map((it) => ({ ...it }));
+    }
+    const completed = ev.repairStatus === 'Completed';
+    if (ev.type === 'PM') {
+      return [
+        { label: 'Kiểm tra nguồn, áp suất khí/chân không', koLabel: '전원 및 공압/진공 압력 점검', checked: completed },
+        { label: 'Vệ sinh & bôi trơn trục dẫn hướng', koLabel: '가이드 레일 청소 및 윤활', checked: completed },
+        { label: 'Hiệu chuẩn thông số & cảm biến an toàn', koLabel: '파라미터 및 안전 센서 교정', checked: completed },
+        { label: 'Chạy thử nghiệm thu & bàn giao Line', koLabel: '시운전 검수 및 라인 인계', checked: completed },
+      ];
+    }
+    return [
+      { label: 'Cô lập nguồn LOTO & khoanh vùng lỗi', koLabel: 'LOTO 전원 차단 및 고장 부위 격리', checked: true },
+      { label: 'Thay thế / sửa chữa cụm linh kiện lỗi', koLabel: '결함 부품 교체 및 수리 완료', checked: completed },
+      { label: 'Kiểm tra chạy không tải & độ rung/nhiệt', koLabel: '무부하 시운전 및 진동/온도 점검', checked: completed },
+      { label: 'Xác nhận an toàn & mở lại sản xuất', koLabel: '안전 확인 및 생산 가동 복귀', checked: completed },
+    ];
+  };
 
   const notify = (msg: string) => {
     setSaveNotice(msg);
@@ -142,6 +168,8 @@ export const EqmPage: React.FC = () => {
     setEditCause(ev.rootCause);
     setEditTech(ev.technician);
     setEditStatus(ev.repairStatus);
+    setEditChecklist(getDefaultChecklist(ev));
+    setEditAfterPhotoUrl(ev.afterPhotoUrl || '');
   };
 
   const openCmModal = (preferredMachineId?: string) => {
@@ -355,6 +383,12 @@ export const EqmPage: React.FC = () => {
         }
       />
 
+      <IngestionModeBanner
+        moduleId="eqm"
+        departmentNoteVi="Trạng thái máy, PM/CM và tồn kho MRO đang nhận tự động từ hệ thống CMMS/ERP Local. Chuyển sang Song song hoặc Nhập tay nếu cần cập nhật trực tiếp."
+        departmentNoteKo="설비 가동 상태, PM/CM 및 MRO 재고는 로컬 CMMS/ERP API에서 자동 수신 중입니다."
+      />
+
       {/* Governance & Permission Notice */}
       <div className="bg-[#F2EDE1] border border-[#D4CCB8] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 text-[#14181F]">
@@ -387,7 +421,13 @@ export const EqmPage: React.FC = () => {
         <KpiEditorialBox
           label={isKo ? '총 보유 설비' : 'Tổng thiết bị'}
           value={totalEqm.toLocaleString()}
-          sublabel={effectiveVendorFilter === 'ALL' ? (isKo ? '7개 벤더' : '7 Vendor') : effectiveVendorFilter}
+          sublabel={
+            effectiveVendorFilter === 'ALL'
+              ? isKo
+                ? `${vendors.length}개 벤더`
+                : `${vendors.length} Vendor`
+              : effectiveVendorFilter
+          }
         />
         <KpiEditorialBox
           label={isKo ? '가동 설비' : 'Đang vận hành'}
@@ -432,8 +472,8 @@ export const EqmPage: React.FC = () => {
                 </span>
                 <h2 className="font-serif-editorial text-xl font-bold text-[#14181F] leading-snug">
                   {isKo
-                    ? `${effectiveVendorFilter === 'ALL' ? '7개 벤더' : effectiveVendorFilter} 설비 가용률 ${availabilityPct}% — 고장 ${breakdownEqm}대 · PM 초과 ${liveOverduePm.length}대`
-                    : `Khả dụng thiết bị ${effectiveVendorFilter === 'ALL' ? '7 Vendor' : effectiveVendorFilter} đạt ${availabilityPct}% — ${breakdownEqm} máy dừng CM · ${liveOverduePm.length} máy quá hạn PM`}
+                    ? `${effectiveVendorFilter === 'ALL' ? `${vendors.length}개 벤더` : effectiveVendorFilter} 설비 가용률 ${availabilityPct}% — 고장 ${breakdownEqm}대 · PM 초과 ${liveOverduePm.length}대`
+                    : `Khả dụng thiết bị ${effectiveVendorFilter === 'ALL' ? `${vendors.length} Vendor` : effectiveVendorFilter} đạt ${availabilityPct}% — ${breakdownEqm} máy dừng CM · ${liveOverduePm.length} máy quá hạn PM`}
                 </h2>
                 <EditorialImage
                   src={IMAGE_ASSETS.eqmCnc}
@@ -636,68 +676,121 @@ export const EqmPage: React.FC = () => {
         </div>
       )}
 
-      {/* DEDICATED SETUP PROGRESS SCREEN */}
+      {/* DEDICATED SETUP PROGRESS SCREEN (Interactive 5-Step Milestones & QA Buy-off) */}
       {subTab === 'setup' && (
         <div className="space-y-4">
           <div className="bg-white border border-[#D4CCB8] p-4">
-            <h3 className="font-serif-editorial text-base font-bold text-[#14181F] mb-3">
-              {isKo
-                ? '신규 라인·모델 설비 셋업 마일스톤 (설비 상태 기반 자동 연동)'
-                : 'Tiến độ Lắp đặt & Hiệu chuẩn Thiết bị Line mới (Đồng bộ theo trạng thái máy)'}
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 className="font-serif-editorial text-base font-bold text-[#14181F]">
+                  {isKo
+                    ? '신규 라인·모델 설비 셋업 체크리스트 (단계 클릭으로 직접 체크)'
+                    : 'Tiến độ Lắp đặt & Nghiệm thu Thiết bị 5 bước (Nhấp từng bước để đánh dấu)'}
+                </h3>
+                <p className="text-[11px] text-[#475569]">
+                  {isKo
+                    ? '1~4단계는 현장 엔지니어가 체크하고, 최종 5단계 QA Buy-off는 Vendor Manager/Lead가 승인합니다.'
+                    : 'Bước 1–4 do kỹ thuật viên xác nhận; Bước 5 (QA Buy-off) do Vendor Manager / EQM Lead chốt đưa máy vào chạy.'}
+                </p>
+              </div>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {filteredEquipment.map((eq) => {
-                const basePct = eq.status === 'Running' ? 100 : eq.status === 'Setup' ? 68 : eq.status === 'Maintenance' ? 84 : 52;
-                const steps = [
-                  { label: isKo ? '1. 기초/반입' : '1. Định vị', pct: 100 },
-                  { label: isKo ? '2. 전원/공압' : '2. Điện/Khí', pct: basePct >= 65 ? 100 : 80 },
-                  { label: isKo ? '3. 정밀 교정' : '3. Hiệu chuẩn', pct: basePct },
-                  { label: isKo ? '4. Dry Run' : '4. Chạy thử', pct: basePct === 100 ? 100 : Math.max(20, basePct - 20) },
-                  { label: '5. QA Buy-off', pct: eq.status === 'Running' ? 100 : 0 },
+                const defaultSteps: boolean[] =
+                  eq.setupSteps && eq.setupSteps.length === 5
+                    ? eq.setupSteps
+                    : eq.status === 'Running'
+                      ? [true, true, true, true, true]
+                      : eq.status === 'Maintenance'
+                        ? [true, true, true, true, false]
+                        : eq.status === 'Setup'
+                          ? [true, true, true, false, false]
+                          : [true, true, false, false, false];
+                const completedSteps = defaultSteps.filter(Boolean).length;
+                const overallPct = Math.round((completedSteps / 5) * 100);
+                const editable = canEditVendor(eq.vendorId);
+                const stepLabels = [
+                  isKo ? '1. 기초/반입' : '1. Định vị',
+                  isKo ? '2. 전원/공압' : '2. Điện/Khí',
+                  isKo ? '3. 정밀 교정' : '3. Hiệu chuẩn',
+                  isKo ? '4. Dry Run' : '4. Chạy thử',
+                  '5. QA Buy-off',
                 ];
+
                 return (
                   <div
                     key={eq.id}
-                    onClick={() => setSelectedMachineId(eq.id)}
-                    className="border border-[#D4CCB8] bg-[#FAF7F0] hover:border-[#0B192C] p-3.5 space-y-2.5 cursor-pointer"
+                    className="border border-[#D4CCB8] bg-[#FAF7F0] p-3.5 space-y-2.5"
                   >
-                    <div className="flex items-center justify-between">
-                      <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMachineId(eq.id)}
+                        className="text-left hover:underline cursor-pointer"
+                      >
                         <span className="font-mono-data font-bold text-[#0B192C] text-xs">
                           {eq.machineCode}
                         </span>
                         <span className="text-xs text-[#64748B] mx-1.5">·</span>
                         <span className="text-xs font-semibold text-[#14181F]">{eq.vendorId}</span>
+                      </button>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-data text-[11px] font-bold text-[#0B192C]">
+                          {completedSteps}/5 ({overallPct}%)
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            eq.status === 'Running'
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : 'bg-[#FEF3C7] text-[#B45309]'
+                          }`}
+                        >
+                          {trEqStatus(eq.status)}
+                        </span>
                       </div>
-                      <span
-                        className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
-                          eq.status === 'Running'
-                            ? 'bg-[#DCFCE7] text-[#15803D]'
-                            : 'bg-[#FEF3C7] text-[#B45309]'
-                        }`}
-                      >
-                        {trEqStatus(eq.status)}
-                      </span>
                     </div>
                     <div className="text-xs font-medium text-[#334155]">
                       {eq.name} ({eq.lineCode})
                     </div>
                     <div className="grid grid-cols-5 gap-1.5 text-[10px]">
-                      {steps.map((st) => (
-                        <div key={st.label} className="bg-white border border-[#E5DEC9] p-1.5">
-                          <div className="truncate text-[#475569]">{st.label}</div>
-                          <div className="font-mono-data font-bold mt-0.5">{st.pct}%</div>
-                          <div className="h-1 bg-[#E2E8F0] mt-1">
-                            <div
-                              className="h-full"
-                              style={{
-                                width: `${st.pct}%`,
-                                backgroundColor: st.pct === 100 ? '#15803D' : '#D97706',
-                              }}
-                            />
-                          </div>
-                        </div>
-                      ))}
+                      {stepLabels.map((label, idx) => {
+                        const done = defaultSteps[idx];
+                        const canTickStep = editable && (idx < 4 || canApproveEqm);
+                        return (
+                          <button
+                            key={label}
+                            type="button"
+                            disabled={!canTickStep}
+                            onClick={() => {
+                              if (!canTickStep) return;
+                              const nextSteps = defaultSteps.map((s, i) => (i === idx ? !s : s));
+                              const allFiveDone = nextSteps.every(Boolean);
+                              updateEquipment(eq.id, {
+                                setupSteps: nextSteps,
+                                ...(idx === 4 && allFiveDone && canApproveEqm
+                                  ? { status: 'Running' }
+                                  : {}),
+                              });
+                              notify(
+                                isKo
+                                  ? `${eq.machineCode} "${label}" 체크 상태 변경됨`
+                                  : `Đã cập nhật "${label}" cho ${eq.machineCode}.`
+                              );
+                            }}
+                            className={`text-left border p-1.5 transition-colors ${
+                              done
+                                ? 'bg-[#DCFCE7] border-[#86EFAC] text-[#14532D]'
+                                : 'bg-white border-[#E5DEC9] text-[#475569]'
+                            } ${canTickStep ? 'hover:border-[#0B192C] cursor-pointer' : 'opacity-75 cursor-default'}`}
+                          >
+                            <div className="truncate font-semibold">{label}</div>
+                            <div className="font-mono-data font-bold mt-1 flex items-center justify-between">
+                              <span>{done ? 'DONE' : 'WAIT'}</span>
+                              {idx === 4 && !canApproveEqm && <Lock className="w-2.5 h-2.5" />}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -853,10 +946,26 @@ export const EqmPage: React.FC = () => {
                         onClick={() => openEventModal(ev)}
                         className="hover:bg-[#FAF7F0] cursor-pointer"
                       >
-                        <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">{ev.id}</td>
+                        <td className="py-2.5 px-3 font-mono-data font-bold text-[#0B192C]">
+                          <div className="inline-flex items-center gap-1.5">
+                            <span>{ev.id}</span>
+                            {ev.afterPhotoUrl && (
+                              <span title={isKo ? '작업 완료 사진 있음' : 'Có ảnh nghiệm thu'}>
+                                <Camera className="w-3.5 h-3.5 text-[#0F766E]" />
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="py-2.5 px-3 font-mono-data font-semibold">{ev.machineCode}</td>
                         <td className="py-2.5 px-3 font-bold">{ev.vendorId}</td>
-                        <td className="py-2.5 px-3 max-w-xs">{ev.description}</td>
+                        <td className="py-2.5 px-3 max-w-xs">
+                          <div>{ev.description}</div>
+                          {ev.pmChecklist && ev.pmChecklist.length > 0 && (
+                            <div className="text-[10px] font-mono-data text-[#0F766E] mt-0.5">
+                              Checklist: {ev.pmChecklist.filter((c) => c.checked).length}/{ev.pmChecklist.length}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3 text-[#475569] max-w-xs">{ev.rootCause}</td>
                         <td className="py-2.5 px-3">{ev.technician}</td>
                         <td className="py-2.5 px-3 font-mono-data text-[11px]">
@@ -1302,10 +1411,10 @@ export const EqmPage: React.FC = () => {
           onClick={() => setSelectedEventId(null)}
         >
           <div
-            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-xl w-full shadow-2xl"
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between sticky top-0 z-10">
               <span className="text-sm font-bold font-mono-data">
                 {isKo ? '보전 작업 상세' : 'Chi tiết sự kiện'} {selectedEvent.id} · {selectedEvent.machineCode}
               </span>
@@ -1335,14 +1444,21 @@ export const EqmPage: React.FC = () => {
                       rootCause: editCause,
                       technician: editTech,
                       repairStatus: editStatus,
+                      pmChecklist: editChecklist,
+                      afterPhotoUrl: editAfterPhotoUrl || undefined,
                       endTime:
                         editStatus === 'Completed'
                           ? '2026-12-08 ' + new Date().toTimeString().slice(0, 5)
                           : selectedEvent.endTime,
                     });
                     setSelectedEventId(null);
+                    notify(
+                      isKo
+                        ? `${selectedEvent.id} 점검 체크리스트 및 조치 저장 완료`
+                        : `Đã lưu checklist & cập nhật bảo trì ${selectedEvent.id}.`
+                    );
                   }}
-                  className="bg-white border border-[#D4CCB8] p-3.5 space-y-2.5"
+                  className="bg-white border border-[#D4CCB8] p-3.5 space-y-3"
                 >
                   <div className="font-bold uppercase text-[#475569]">
                     {isKo ? '조치 결과 및 근본 원인 업데이트' : 'Cập nhật Nguyên nhân gốc & Trạng thái sửa chữa'}
@@ -1383,6 +1499,98 @@ export const EqmPage: React.FC = () => {
                         </option>
                       </select>
                     </div>
+                  </div>
+
+                  {/* Quick 4-item PM/CM Checklist */}
+                  <div className="border-t border-[#E5DEC9] pt-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between font-bold text-[#14181F]">
+                      <span>
+                        {isKo ? '표준 점검 체크리스트' : 'Checklist kiểm tra kỹ thuật nhanh'}
+                      </span>
+                      <span className="font-mono-data text-[#0F766E]">
+                        {editChecklist.filter((c) => c.checked).length}/{editChecklist.length}
+                      </span>
+                    </div>
+                    <div className="space-y-1">
+                      {editChecklist.map((item, idx) => (
+                        <label
+                          key={idx}
+                          className="flex items-center gap-2 bg-[#FAF7F0] border border-[#E5DEC9] px-2.5 py-1.5 cursor-pointer hover:border-[#0B192C]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={item.checked}
+                            onChange={() =>
+                              setEditChecklist((prev) =>
+                                prev.map((it, i) =>
+                                  i === idx ? { ...it, checked: !it.checked } : it
+                                )
+                              )
+                            }
+                            className="accent-[#0B192C]"
+                          />
+                          <span className={item.checked ? 'line-through text-[#64748B]' : 'text-[#14181F]'}>
+                            {isKo ? item.koLabel || item.label : item.label}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Verification Photo after PM/CM */}
+                  <div className="border-t border-[#E5DEC9] pt-2.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[#14181F] inline-flex items-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5 text-[#0B192C]" />
+                        {isKo ? '보전 완료 확인 사진' : 'Ảnh nghiệm thu sau bảo trì / sửa chữa'}
+                      </span>
+                      <div className="inline-flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#FAF7F0] border border-[#D4CCB8] hover:border-[#0B192C] font-semibold cursor-pointer">
+                          <Upload className="w-3 h-3" />
+                          {uploadingAfterPhoto
+                            ? isKo
+                              ? '업로드 중...'
+                              : 'Đang tải...'
+                            : isKo
+                              ? '사진 첨부'
+                              : 'Tải ảnh nghiệm thu'}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setUploadingAfterPhoto(true);
+                              try {
+                                const uploaded = await uploadEvidenceFile(file);
+                                setEditAfterPhotoUrl(uploaded.url);
+                              } finally {
+                                setUploadingAfterPhoto(false);
+                                e.target.value = '';
+                              }
+                            }}
+                          />
+                        </label>
+                        {editAfterPhotoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setEditAfterPhotoUrl('')}
+                            className="text-[#B91C1C] hover:underline font-semibold cursor-pointer"
+                          >
+                            {isKo ? '삭제' : 'Xóa'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {editAfterPhotoUrl && (
+                      <img
+                        src={editAfterPhotoUrl}
+                        alt={selectedEvent.machineCode}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-32 object-cover border border-[#E5DEC9]"
+                      />
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     {currentUser.canCreate ? (
@@ -1691,9 +1899,9 @@ export const EqmPage: React.FC = () => {
                     onChange={(e) => setTrFromVendor(e.target.value as VendorId)}
                     className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold"
                   >
-                    {ALL_VENDORS.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
+                    {vendors.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.id}
                       </option>
                     ))}
                   </select>
@@ -1701,13 +1909,13 @@ export const EqmPage: React.FC = () => {
                 <div>
                   <label className="block font-bold mb-1">{isKo ? '반입 벤더' : 'Đến Vendor'}</label>
                   <select
-                    value={trToVendor}
+                    value={vendors.some((v) => v.id === trToVendor) ? trToVendor : vendors[0]?.id || ''}
                     onChange={(e) => setTrToVendor(e.target.value as VendorId)}
                     className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold"
                   >
-                    {ALL_VENDORS.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
+                    {vendors.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.id}
                       </option>
                     ))}
                   </select>

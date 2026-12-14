@@ -4,9 +4,12 @@ import {
   ArrowRight,
   Bell,
   Bookmark,
+  Building2,
   CheckCircle2,
   Clock,
   Cloud,
+  Copy,
+  Cpu,
   Database,
   Download,
   ExternalLink,
@@ -15,13 +18,18 @@ import {
   Languages,
   Lock,
   LogOut,
+  PenLine,
   Pin,
+  Play,
+  Plug,
+  Plus,
   Printer,
   Radio,
   RefreshCw,
   Search,
   Send,
   Shield,
+  SlidersHorizontal,
   Trash2,
   UserCheck,
   UserPlus,
@@ -39,7 +47,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { usePlatform } from '../context/PlatformContext';
+import { AiProviderType, ConnectorCategory, ConnectorSystemId, usePlatform } from '../context/PlatformContext';
 import { WEEKLY_HEALTH_TREND } from '../data/demoData';
 import { EditorialImage, SeverityStamp, StatusLabel } from './EditorialPrimitives';
 import {
@@ -52,7 +60,7 @@ import {
   trKaizen,
   trNotification,
 } from '../i18n/translations';
-import { PageId, VendorId } from '../types/platform';
+import { DataIngestionMode, IngestionModuleId, PageId, VendorId } from '../types/platform';
 
 export const ArticleModal: React.FC = () => {
   const {
@@ -1846,14 +1854,26 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                         </option>
                       ))}
                     </optgroup>
-                    <optgroup label={isKo ? '7개 벤더 공장장 (Vendor Managers)' : '7 Giám đốc Vendor (7)'}>
+                    <optgroup
+                      label={
+                        isKo
+                          ? `${vendors.length}개 벤더 공장장 (Vendor Managers)`
+                          : `Giám đốc Vendor (${vendorManagers.length})`
+                      }
+                    >
                       {vendorManagers.map((u) => (
                         <option key={u.id} value={u.id}>
                           {u.role} — {u.name}
                         </option>
                       ))}
                     </optgroup>
-                    <optgroup label={isKo ? '7개 벤더 현장 입력 (Line/QA Clerks)' : '7 Thư ký Ca / QA Vendor (7)'}>
+                    <optgroup
+                      label={
+                        isKo
+                          ? `${vendors.length}개 벤더 현장 입력 (Line/QA Clerks)`
+                          : `Thư ký Ca / QA Vendor (${lineClerks.length})`
+                      }
+                    >
                       {lineClerks.map((u) => (
                         <option key={u.id} value={u.id}>
                           {u.role} — {u.name}
@@ -1962,7 +1982,9 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
 
                     <form onSubmit={handleProvision} className="space-y-2">
                       <div className="font-bold text-[#334155]">
-                        {isKo ? '관리자 전용: 7개 벤더 및 부서 담당자 비밀번호 발급' : 'Admin cấp mật khẩu cho các tài khoản hiện có:'}
+                        {isKo
+                          ? `관리자 전용: ${vendors.length}개 벤더 및 부서 담당자 비밀번호 발급`
+                          : 'Admin cấp mật khẩu cho các tài khoản hiện có:'}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <select
@@ -1979,14 +2001,14 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                                 </option>
                               ))}
                           </optgroup>
-                          <optgroup label={isKo ? '7개 벤더 관리자' : '7 Vendor Managers'}>
+                          <optgroup label={isKo ? '벤더 관리자' : `Vendor Managers (${vendorManagers.length})`}>
                             {vendorManagers.map((u) => (
                               <option key={u.id} value={u.id}>
                                 {u.role} ({u.name}) — {authStatus.configuredUserIds.includes(u.id) ? '✓' : 'Chưa đặt'}
                               </option>
                             ))}
                           </optgroup>
-                          <optgroup label={isKo ? '7개 벤더 입력 담당자' : '7 Line/QA Clerks'}>
+                          <optgroup label={isKo ? '벤더 입력 담당자' : `Line/QA Clerks (${lineClerks.length})`}>
                             {lineClerks.map((u) => (
                               <option key={u.id} value={u.id}>
                                 {u.role} ({u.name}) — {authStatus.configuredUserIds.includes(u.id) ? '✓' : 'Chưa đặt'}
@@ -2017,7 +2039,9 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                       <div className="flex items-center gap-1.5 font-bold text-[#0B192C]">
                         <UserPlus className="w-3.5 h-3.5" />
                         <span>
-                          {isKo ? '신규 직원 계정 추가 생성 (동적 RBAC)' : 'Tạo tài khoản nhân sự mới (Động cho 7 Vendor)'}
+                          {isKo
+                            ? '신규 직원 계정 추가 생성 (동적 RBAC)'
+                            : `Tạo tài khoản nhân sự mới (${vendors.length} Vendor)`}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -2051,7 +2075,7 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
                           <option value="Department Lead">Department Lead (Group)</option>
                         </select>
                         <select
-                          value={newUserVendor}
+                          value={vendors.some((v) => v.id === newUserVendor) ? newUserVendor : (vendors[0]?.id || '')}
                           onChange={(e) => setNewUserVendor(e.target.value as VendorId)}
                           disabled={newUserTier === 'Department Lead'}
                           className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1.5 font-semibold disabled:opacity-50"
@@ -2118,8 +2142,8 @@ export const ProfileAndRbacModal: React.FC<{ open: boolean; onClose: () => void 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold uppercase tracking-wider text-[#475569]">
                 {isKo
-                  ? `RBAC 역할 전환 (${users.length}개 계정 · 전 7개 벤더)`
-                  : `Chuyển đổi vai trò RBAC (${users.length} tài khoản · Đủ 7 Vendor)`}
+                  ? `RBAC 역할 전환 (${users.length}개 계정 · ${vendors.length}개 벤더)`
+                  : `Chuyển đổi vai trò RBAC (${users.length} tài khoản · ${vendors.length} Vendor)`}
               </div>
               <div className="flex flex-wrap border border-[#D4CCB8] bg-white text-[11px]">
                 {[
@@ -2261,6 +2285,28 @@ export const SettingsModal: React.FC<{
     updateAlertChannels,
     dispatchLogs,
     dispatchOutboundAlert,
+    vendors,
+    lines,
+    ncrs,
+    issues,
+    addVendor,
+    removeVendor,
+    connectorStatus,
+    refreshConnectorStatus,
+    createConnectorSystem,
+    deleteConnectorSystem,
+    generateConnectorKey,
+    triggerConnectorPull,
+    simulateConnectorIngest,
+    aiModelsState,
+    refreshAiModels,
+    addAiModel,
+    removeAiModel,
+    setActiveAiModel,
+    ingestionConfig,
+    getModuleIngestionMode,
+    updateGlobalIngestionMode,
+    setModuleIngestionMode,
   } = usePlatform();
   const [resetDone, setResetDone] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -2268,10 +2314,49 @@ export const SettingsModal: React.FC<{
   const [cronBusy, setCronBusy] = useState(false);
   const [cronEnabled, setCronEnabled] = useState(true);
   const [cronTime, setCronTime] = useState('07:30');
+  // Vendor Add / Remove state (Central Group Admin)
+  const [vId, setVId] = useState('');
+  const [vName, setVName] = useState('');
+  const [vFactory, setVFactory] = useState('');
+  const [vLocation, setVLocation] = useState('Bắc Ninh');
+  const [vDirector, setVDirector] = useState('');
+  const [vErp, setVErp] = useState<string>('GMES');
+  const [vManpower, setVManpower] = useState(180);
+  const [vLineCode, setVLineCode] = useState('');
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [vendorNotice, setVendorNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  // Local ERP / MES Connector Gateway state
+  const [connectorBusyId, setConnectorBusyId] = useState<ConnectorSystemId | null>(null);
+  const [generatedConnectorKey, setGeneratedConnectorKey] = useState<{
+    systemId: ConnectorSystemId;
+    apiKey: string;
+  } | null>(null);
+  const [connectorNotice, setConnectorNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showSampleConnector, setShowSampleConnector] = useState<ConnectorSystemId | null>(null);
+  const [copiedConnectorId, setCopiedConnectorId] = useState<string | null>(null);
+  const [newConnLabel, setNewConnLabel] = useState('');
+  const [newConnSlug, setNewConnSlug] = useState('');
+  const [newConnCategory, setNewConnCategory] = useState<ConnectorCategory>('ERP');
+  const [newConnPullUrl, setNewConnPullUrl] = useState('');
+  const [creatingConnector, setCreatingConnector] = useState(false);
+  const [confirmRemoveConnId, setConfirmRemoveConnId] = useState<string | null>(null);
+  // Multi-Provider AI Model Registry state
+  const [aiModelLabel, setAiModelLabel] = useState('');
+  const [aiProvider, setAiProvider] = useState<AiProviderType>('openai');
+  const [aiModelIdInput, setAiModelIdInput] = useState('');
+  const [aiSecretEnvVar, setAiSecretEnvVar] = useState('OPENAI_API_KEY');
+  const [aiBaseUrl, setAiBaseUrl] = useState('');
+  const [aiSetDefault, setAiSetDefault] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [confirmRemoveAiId, setConfirmRemoveAiId] = useState<string | null>(null);
+  const [aiModelNotice, setAiModelNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [ingestionNotice, setIngestionNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (open) {
       void refreshIntegrationStatus();
+      void refreshConnectorStatus();
+      void refreshAiModels();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -2424,6 +2509,247 @@ export const SettingsModal: React.FC<{
             </div>
           </div>
 
+          {/* Vendor / Factory Directory Manager (Central Group Admin) */}
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+              <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-[#0B192C]">
+                <Building2 className="w-4 h-4" />
+                <span>
+                  {isKo
+                    ? `벤더 / 공장 추가 · 삭제 관리 (${vendors.length}개)`
+                    : `Quản lý Danh sách Vendor / Nhà máy (${vendors.length} Vendor)`}
+                </span>
+              </div>
+              {!canAdminSystem && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                  <Lock className="w-3 h-3" />
+                  {isKo ? 'Central Group Admin 전용' : 'Chỉ Central Group Admin'}
+                </span>
+              )}
+            </div>
+
+            <div className="border border-[#E5DEC9] divide-y divide-[#E5DEC9] max-h-48 overflow-y-auto">
+              {vendors.map((v) => {
+                const lineCnt = lines.filter((l) => l.vendorId === v.id).length;
+                const openNcrCnt = ncrs.filter((n) => n.vendorId === v.id && n.status !== 'Closed').length;
+                const openIssueCnt = issues.filter(
+                  (i) => i.vendorId === v.id && i.status !== 'Đã giải quyết'
+                ).length;
+                const isConfirming = confirmRemoveId === v.id;
+
+                return (
+                  <div
+                    key={v.id}
+                    className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] hover:bg-[#FAF7F0]"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#14181F]">
+                        {v.id}{' '}
+                        <span className="font-normal text-[#475569]">
+                          · {v.factoryName} ({v.location})
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#64748B] font-mono-data">
+                        {v.integrationSource} · {lineCnt} Line · {v.manpowerPlanned} HC · OEE {v.oee}%
+                        {(openNcrCnt > 0 || openIssueCnt > 0) &&
+                          ` · ${openNcrCnt} NCR · ${openIssueCnt} Issue`}
+                      </div>
+                    </div>
+                    {canAdminSystem && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isConfirming ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = removeVendor(v.id);
+                                setConfirmRemoveId(null);
+                                setVendorNotice(
+                                  res.ok
+                                    ? {
+                                        ok: true,
+                                        text: isKo
+                                          ? `${v.id} 벤더 및 연관 운영 데이터를 삭제했습니다.`
+                                          : `Đã xóa Vendor ${v.id} và tự động cập nhật bộ lọc toàn hệ thống.`,
+                                      }
+                                    : { ok: false, text: res.error || 'Error' }
+                                );
+                                setTimeout(() => setVendorNotice(null), 4000);
+                              }}
+                              className="px-2 py-1 bg-[#B91C1C] text-white font-bold cursor-pointer"
+                            >
+                              {isKo ? '삭제 확정' : 'Xác nhận xóa'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveId(null)}
+                              className="px-2 py-1 border border-[#D4CCB8] bg-white text-[#475569] font-semibold cursor-pointer"
+                            >
+                              {isKo ? '취소' : 'Hủy'}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={vendors.length <= 1}
+                            onClick={() => setConfirmRemoveId(v.id)}
+                            title={
+                              vendors.length <= 1
+                                ? isKo
+                                  ? '최소 1개 벤더를 유지해야 합니다.'
+                                  : 'Phải giữ lại tối thiểu 1 Vendor.'
+                                : isKo
+                                  ? '벤더 삭제'
+                                  : 'Xóa Vendor này'
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 border border-[#FCA5A5] text-[#B91C1C] hover:bg-[#FEE2E2] font-semibold disabled:opacity-40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            {isKo ? '삭제' : 'Xóa'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {canAdminSystem && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const res = addVendor({
+                    id: vId,
+                    name: vName,
+                    factoryName: vFactory,
+                    location: vLocation,
+                    director: vDirector,
+                    integrationSource: vErp,
+                    manpowerPlanned: vManpower,
+                    initialLineCode: vLineCode,
+                  });
+                  if (res.ok) {
+                    const addedCode = vId.trim().toUpperCase();
+                    setVId('');
+                    setVName('');
+                    setVFactory('');
+                    setVDirector('');
+                    setVLineCode('');
+                    setVendorNotice({
+                      ok: true,
+                      text: isKo
+                        ? `신규 벤더 ${addedCode} 추가 완료 (전체 필터·KPI·계정 생성에 즉시 반영됨).`
+                        : `Đã thêm Vendor ${addedCode} (đã tự tạo Line/Nhân sự khởi đầu & đồng bộ toàn bộ bộ lọc).`,
+                    });
+                  } else {
+                    setVendorNotice({ ok: false, text: res.error || 'Error' });
+                  }
+                  setTimeout(() => setVendorNotice(null), 4000);
+                }}
+                className="bg-[#FAF7F0] border border-[#E5DEC9] p-3 space-y-2"
+              >
+                <div className="font-bold text-[#0B192C] flex items-center gap-1.5">
+                  <Plus className="w-3.5 h-3.5 text-[#15803D]" />
+                  <span>
+                    {isKo ? '신규 벤더 공장 추가' : 'Thêm Vendor / Nhà máy mới'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={vId}
+                    onChange={(e) => setVId(e.target.value)}
+                    placeholder={isKo ? '벤더 코드* (예: SEOWON)' : 'Mã Vendor* (VD: SEOWON)'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data uppercase font-bold"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={vName}
+                    onChange={(e) => setVName(e.target.value)}
+                    placeholder={isKo ? '회사명* (예: SEOWON Vina)' : 'Tên công ty*'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="text"
+                    value={vFactory}
+                    onChange={(e) => setVFactory(e.target.value)}
+                    placeholder={isKo ? '공장명 (예: Quế Võ 공장)' : 'Tên nhà máy / KCN'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="text"
+                    value={vLocation}
+                    onChange={(e) => setVLocation(e.target.value)}
+                    placeholder={isKo ? '지역 (예: Bắc Ninh)' : 'Tỉnh / Địa điểm'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="text"
+                    value={vDirector}
+                    onChange={(e) => setVDirector(e.target.value)}
+                    placeholder={isKo ? '공장장 성명' : 'Giám đốc nhà máy'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5"
+                  />
+                  <select
+                    value={vErp}
+                    onChange={(e) => setVErp(e.target.value)}
+                    className="border border-[#D4CCB8] bg-white px-2 py-1.5 font-semibold"
+                  >
+                    {(
+                      connectorStatus?.systems?.map((s) => s.label) || [
+                        'GMES',
+                        'VOMS PRO',
+                        'ETMS PRO',
+                      ]
+                    ).map((srcLabel) => (
+                      <option key={srcLabel} value={srcLabel}>
+                        ERP: {srcLabel}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={10}
+                    max={5000}
+                    value={vManpower}
+                    onChange={(e) => setVManpower(Number(e.target.value) || 120)}
+                    placeholder={isKo ? '계획 인원(HC)' : 'Định biên nhân sự'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data"
+                  />
+                  <input
+                    type="text"
+                    value={vLineCode}
+                    onChange={(e) => setVLineCode(e.target.value)}
+                    placeholder={isKo ? '초기 라인 코드 (선택)' : 'Mã Line đầu (VD: SWN-L01)'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data uppercase"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center gap-1 px-3 py-1.5 bg-[#15803D] text-white font-bold hover:bg-[#166534] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {isKo ? '벤더 추가' : 'Thêm Vendor'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {vendorNotice && (
+              <div
+                className={`px-3 py-1.5 font-semibold border ${
+                  vendorNotice.ok
+                    ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]'
+                    : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#B91C1C]'
+                }`}
+              >
+                {vendorNotice.text}
+              </div>
+            )}
+          </div>
+
           {/* Multi-User SSE Sync & Excel/CSV Importer */}
           <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
@@ -2480,6 +2806,1059 @@ export const SettingsModal: React.FC<{
             {syncNotice && (
               <div className="bg-[#DCFCE7] border border-[#BBF7D0] text-[#15803D] px-3 py-1.5 font-semibold">
                 {syncNotice}
+              </div>
+            )}
+          </div>
+
+          {/* Flexible Data Ingestion Mode Switcher (Per Screen / Department) */}
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+              <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-[#0B192C]">
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>
+                  {isKo
+                    ? '화면별 유연한 데이터 입력 모드 (수동 · 하이브리드 · API)'
+                    : 'Chế độ Nạp dữ liệu Linh hoạt theo từng Màn hình (Nhập tay · Song song · API)'}
+                </span>
+              </div>
+              {!canAdminSystem && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                  <Lock className="w-3 h-3" />
+                  {isKo ? '변경: Group Admin 전용' : 'Chuyển chế độ: Chỉ Group Admin'}
+                </span>
+              )}
+            </div>
+
+            <p className="text-[11px] text-[#475569] leading-relaxed">
+              {isKo
+                ? '로컬 ERP/MES API 개발 중에도 각 업무 화면(Production, EQM, Quality 등)별로 수동 입력·Excel과 API 자동 수신을 독립적으로 전환하거나 병행할 수 있습니다.'
+                : 'Trong lúc đang phát triển API nội bộ, Admin có thể chọn chế độ mặc định chung hoặc cấu hình riêng từng màn hình phòng ban (màn hình nào xong API trước thì bật API Tự động, màn hình còn lại giữ Nhập tay hoặc Song song):'}
+            </p>
+
+            <div className="grid sm:grid-cols-3 gap-2.5">
+              {(
+                [
+                  {
+                    id: 'manual' as DataIngestionMode,
+                    title: isKo ? '수동 입력 & Excel' : 'Nhập tay & Excel/CSV',
+                    badge: 'MANUAL ONLY',
+                    desc: isKo
+                      ? '해당 화면 수동 입력·Excel 허용. 외부 API Push/Pull(409) 차단으로 덮어쓰기 방지.'
+                      : 'Nhập liệu trực tiếp trên màn hình & Excel/CSV. Chặn API ngoài ghi đè lên dữ liệu đang nhập tay.',
+                    activeClass: 'border-[#B45309] bg-[#FEF3C7]',
+                    badgeClass: 'bg-[#B45309] text-white',
+                  },
+                  {
+                    id: 'hybrid' as DataIngestionMode,
+                    title: isKo ? '하이브리드 (병행)' : 'Song song (Manual + API)',
+                    badge: 'HYBRID',
+                    desc: isKo
+                      ? '수동 입력과 로컬 API 푸시 모두 허용. API 개발·단계별 테스트 기간에 권장됩니다.'
+                      : 'Vừa nhập tay trên màn hình vừa nhận API Local & Test Push. Khuyên dùng khi đang tích hợp từng phần.',
+                    activeClass: 'border-[#0B192C] bg-[#EEF2FF]',
+                    badgeClass: 'bg-[#0B192C] text-white',
+                  },
+                  {
+                    id: 'api' as DataIngestionMode,
+                    title: isKo ? '로컬 API 자동' : 'API Local Tự động',
+                    badge: 'API AUTO',
+                    desc: isKo
+                      ? '해당 화면 운영 지표 수동 입력 및 Excel 잠금 (ISO/감사/이슈/Kaizen은 수동 유지).'
+                      : 'Khóa nhập tay & Excel chỉ số màn hình để đồng bộ 100% từ API (ISO/Checksheet, Sự cố, Kaizen vẫn nhập tay).',
+                    activeClass: 'border-[#15803D] bg-[#DCFCE7]',
+                    badgeClass: 'bg-[#15803D] text-white',
+                  },
+                ] as const
+              ).map((opt) => {
+                const isSelected = (ingestionConfig?.globalMode || 'hybrid') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={!canAdminSystem}
+                    onClick={() => {
+                      const res = updateGlobalIngestionMode(opt.id);
+                      setIngestionNotice(
+                        res.ok
+                          ? {
+                              ok: true,
+                              text: isKo
+                                ? `기본 입력 모드를 [${opt.title}]로 전환했습니다.`
+                                : `Đã chuyển chế độ nạp liệu mặc định sang [${opt.title}].`,
+                            }
+                          : { ok: false, text: res.error || 'Error' }
+                      );
+                      setTimeout(() => setIngestionNotice(null), 3500);
+                    }}
+                    className={`text-left p-3 border-2 transition-colors cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed ${
+                      isSelected
+                        ? opt.activeClass
+                        : 'border-[#E5DEC9] bg-[#FAF7F0] hover:border-[#0B192C]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <span className="font-bold text-[#0B192C] text-xs flex items-center gap-1">
+                        {opt.id === 'manual' && <PenLine className="w-3.5 h-3.5 text-[#B45309]" />}
+                        {opt.id === 'hybrid' && <SlidersHorizontal className="w-3.5 h-3.5 text-[#0B192C]" />}
+                        {opt.id === 'api' && <Plug className="w-3.5 h-3.5 text-[#15803D]" />}
+                        {opt.title}
+                      </span>
+                      <span className={`text-[9px] font-bold px-1.5 py-0.5 ${opt.badgeClass}`}>
+                        {opt.badge}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-[#334155] leading-snug">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="border border-[#E5DEC9] divide-y divide-[#E5DEC9]">
+              <div className="bg-[#F2EDE1] px-3 py-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#475569]">
+                <span>{isKo ? '6개 부문 화면별 개별 설정' : 'Cấu hình riêng cho từng Màn hình Phòng ban'}</span>
+                <span>{isKo ? '현재 적용 모드' : 'Chế độ đang áp dụng'}</span>
+              </div>
+              {(
+                [
+                  {
+                    id: 'production' as IngestionModuleId,
+                    name: isKo ? 'Production (생산 관리)' : 'Production (Sản xuất & PO/OTD)',
+                    detail: isKo
+                      ? 'Plan/Actual, 라인 가동·OEE, Test Run, PO 출하'
+                      : 'Plan/Actual, trạng thái Line, OEE, Test Run & PO',
+                  },
+                  {
+                    id: 'eqm' as IngestionModuleId,
+                    name: isKo ? 'EQM (설비 관리)' : 'EQM (Quản lý Thiết bị & MRO)',
+                    detail: isKo
+                      ? '설비 가동, 예방/사후보전(PM/CM), 셋업, MRO 재고'
+                      : 'Trạng thái máy, PM/CM, Setup 5 bước & tồn kho MRO',
+                  },
+                  {
+                    id: 'quality' as IngestionModuleId,
+                    name: isKo ? 'Quality (품질 관리)' : 'Quality (Chất lượng & NCR/CAPA)',
+                    detail: isKo
+                      ? 'NCR/CAPA 지표 (ISO 인증·Audit 체크시트는 항상 수동)'
+                      : 'NCR & CAPA (ISO & Audit Checksheet luôn giữ nhập tay)',
+                  },
+                  {
+                    id: 'manpower' as IngestionModuleId,
+                    name: isKo ? 'Manpower (인력 관리)' : 'Manpower (Nhân lực & Ca làm)',
+                    detail: isKo
+                      ? '주간 정원, 일일 출근 실원, 주/야간 배분, 숙련도'
+                      : 'Định biên tuần, quân số thực tế, Ca Ngày/Đêm & kỹ năng',
+                  },
+                  {
+                    id: 'material' as IngestionModuleId,
+                    name: isKo ? 'Material (자재 관리)' : 'Material (Vật tư & Tồn kho)',
+                    detail: isKo
+                      ? '자재 소요량(Demand), 가용 재고, PO 발주·입고'
+                      : 'Nhu cầu (Demand), tồn kho an toàn & trạng thái PO',
+                  },
+                  {
+                    id: 'new-model' as IngestionModuleId,
+                    name: isKo ? 'New Model (신모델 개발)' : 'New Model (Phát triển Model mới)',
+                    detail: isKo
+                      ? '6단계 라인 준비 진척도 및 신규 프로젝트 등록'
+                      : 'Tiến độ 6 giai đoạn chuẩn bị Line & tạo dự án mới',
+                  },
+                ] as const
+              ).map((mod) => {
+                const overrideVal = ingestionConfig?.moduleOverrides?.[mod.id] || 'inherit';
+                const effectiveMode = getModuleIngestionMode(mod.id);
+                const badgeTone =
+                  effectiveMode === 'manual'
+                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                    : effectiveMode === 'api'
+                      ? 'bg-[#DCFCE7] text-[#15803D]'
+                      : 'bg-[#E0E7FF] text-[#1E3A8A]';
+                const effectiveLabel =
+                  effectiveMode === 'manual'
+                    ? isKo
+                      ? '수동 입력'
+                      : 'NHẬP TAY'
+                    : effectiveMode === 'api'
+                      ? isKo
+                        ? 'API 자동'
+                        : 'API TỰ ĐỘNG'
+                      : isKo
+                        ? '하이브리드'
+                        : 'SONG SONG';
+
+                return (
+                  <div
+                    key={mod.id}
+                    className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#FAF7F0]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[#0B192C]">{mod.name}</span>
+                        <span className={`text-[9px] font-bold px-1.5 py-0.5 ${badgeTone}`}>
+                          {effectiveLabel}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#64748B]">{mod.detail}</div>
+                    </div>
+                    <select
+                      value={overrideVal}
+                      disabled={!canAdminSystem}
+                      onChange={(e) => {
+                        const val = e.target.value as DataIngestionMode | 'inherit';
+                        const res = setModuleIngestionMode(mod.id, val);
+                        setIngestionNotice(
+                          res.ok
+                            ? {
+                                ok: true,
+                                text: isKo
+                                  ? `[${mod.name}] 화면 입력 모드를 업데이트했습니다.`
+                                  : `Đã cập nhật chế độ nạp liệu cho màn hình [${mod.name}].`,
+                              }
+                            : { ok: false, text: res.error || 'Error' }
+                        );
+                        setTimeout(() => setIngestionNotice(null), 3000);
+                      }}
+                      className="border border-[#D4CCB8] bg-white px-2 py-1 text-[11px] font-semibold text-[#14181F] disabled:opacity-60"
+                    >
+                      <option value="inherit">
+                        {isKo
+                          ? `기본값 따름 (${(ingestionConfig?.globalMode || 'hybrid').toUpperCase()})`
+                          : `Theo mặc định (${(ingestionConfig?.globalMode || 'hybrid').toUpperCase()})`}
+                      </option>
+                      <option value="manual">
+                        {isKo ? '수동 입력 & Excel만 허용' : 'Chỉ Nhập tay & Excel'}
+                      </option>
+                      <option value="hybrid">
+                        {isKo ? '하이브리드 (수동 + API)' : 'Song song (Nhập tay + API)'}
+                      </option>
+                      <option value="api">
+                        {isKo ? 'API 자동 (수동 입력 잠금)' : 'API Tự động (Khóa nhập tay)'}
+                      </option>
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+
+            {ingestionNotice && (
+              <div
+                className={`px-3 py-1.5 font-semibold border ${
+                  ingestionNotice.ok
+                    ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]'
+                    : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#B91C1C]'
+                }`}
+              >
+                {ingestionNotice.text}
+              </div>
+            )}
+          </div>
+
+          {/* Local ERP / MES API Connector Gateway (VOMS PRO · ETMS PRO · GMES) */}
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+              <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-[#0B192C]">
+                <Plug className="w-4 h-4" />
+                <span>
+                  {isKo
+                    ? '로컬 ERP/MES API 게이트웨이 (VOMS PRO · ETMS PRO · GMES)'
+                    : 'Cổng kết nối API Hệ thống Local (VOMS PRO · ETMS PRO · GMES)'}
+                </span>
+              </div>
+              {!canAdminSystem && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                  <Lock className="w-3 h-3" />
+                  {isKo ? '키 발급/테스트: Group Admin 전용' : 'Cấp Key & Test: Chỉ Group Admin'}
+                </span>
+              )}
+            </div>
+
+            <p className="text-[11px] text-[#475569] leading-relaxed">
+              {isKo
+                ? '공장 LAN 내부의 로컬 ERP/MES 브리지 스크립트가 HTTP POST + X-Connector-Key 헤더로 실시간 생산·설비·품질 데이터를 푸시할 수 있는 전용 API 포트입니다.'
+                : 'Các hệ thống nội bộ tại nhà máy (LAN) đẩy dữ liệu định kỳ qua HTTP POST kèm header X-Connector-Key về từng cổng bên dưới; hệ thống tự kiểm tra schema, cập nhật KPI 6 phòng ban và phát SSE đồng bộ ngay lập tức.'}
+            </p>
+
+            <div className="space-y-2.5">
+              {(
+                connectorStatus?.systems || [
+                  {
+                    id: 'voms-pro',
+                    label: 'VOMS PRO',
+                    category: 'ERP' as const,
+                    isBuiltIn: true,
+                    ingestPath: '/api/connectors/voms-pro/ingest',
+                    pullPath: '/api/connectors/voms-pro/pull',
+                    keyConfigured: false,
+                    keyPrefix: null,
+                    pullUrlConfigured: false,
+                    pullHost: null,
+                    lastIngestAt: null,
+                    lastVendorId: null,
+                    lastRecordCount: 0,
+                    lastMode: null,
+                    lastSummary: null,
+                  },
+                  {
+                    id: 'etms-pro',
+                    label: 'ETMS PRO',
+                    category: 'ERP' as const,
+                    isBuiltIn: true,
+                    ingestPath: '/api/connectors/etms-pro/ingest',
+                    pullPath: '/api/connectors/etms-pro/pull',
+                    keyConfigured: false,
+                    keyPrefix: null,
+                    pullUrlConfigured: false,
+                    pullHost: null,
+                    lastIngestAt: null,
+                    lastVendorId: null,
+                    lastRecordCount: 0,
+                    lastMode: null,
+                    lastSummary: null,
+                  },
+                  {
+                    id: 'gmes',
+                    label: 'GMES',
+                    category: 'MES' as const,
+                    isBuiltIn: true,
+                    ingestPath: '/api/connectors/gmes/ingest',
+                    pullPath: '/api/connectors/gmes/pull',
+                    keyConfigured: false,
+                    keyPrefix: null,
+                    pullUrlConfigured: false,
+                    pullHost: null,
+                    lastIngestAt: null,
+                    lastVendorId: null,
+                    lastRecordCount: 0,
+                    lastMode: null,
+                    lastSummary: null,
+                  },
+                ]
+              ).map((sys) => {
+                const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                const fullIngestUrl = `${origin}${sys.ingestPath}`;
+                const linkedCount = vendors.filter(
+                  (v) => v.integrationSource.toLowerCase() === sys.label.toLowerCase()
+                ).length;
+                const isBusy = connectorBusyId === sys.id;
+                const isShowingSample = showSampleConnector === sys.id;
+                const isBuiltIn = sys.isBuiltIn !== false && ['voms-pro', 'etms-pro', 'gmes'].includes(sys.id);
+                const isConfirmingConnDel = confirmRemoveConnId === sys.id;
+                const activeKeyValue =
+                  generatedConnectorKey?.systemId === sys.id ? generatedConnectorKey.apiKey : '<YOUR_CONNECTOR_KEY>';
+                const sampleVendor =
+                  vendors.find((v) => v.integrationSource.toLowerCase() === sys.label.toLowerCase())?.id ||
+                  vendors[0]?.id ||
+                  'KHV';
+                const sampleLine =
+                  lines.find((l) => l.vendorId === sampleVendor)?.lineCode || `${sampleVendor}-L01`;
+
+                return (
+                  <div key={sys.id} className="border border-[#E5DEC9] bg-[#FAF7F0] p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-[#0B192C] text-xs">{sys.label}</span>
+                          {sys.category && (
+                            <span className="text-[10px] font-mono-data bg-[#E2E8F0] px-1.5 py-0.5 text-[#0B192C] font-semibold">
+                              {sys.category}
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 font-semibold ${
+                              isBuiltIn
+                                ? 'bg-white border border-[#D4CCB8] text-[#475569]'
+                                : 'bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3]'
+                            }`}
+                          >
+                            {isBuiltIn ? (isKo ? '기본' : 'Mặc định') : isKo ? '사용자 추가' : 'Tùy chỉnh'}
+                          </span>
+                          <span className="text-[10px] font-mono-data bg-white border border-[#D4CCB8] px-1.5 py-0.5 text-[#334155]">
+                            {linkedCount} Vendor
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 ${
+                              sys.keyConfigured
+                                ? 'bg-[#DCFCE7] text-[#15803D]'
+                                : 'bg-[#FEF3C7] text-[#92400E]'
+                            }`}
+                          >
+                            {sys.keyConfigured
+                              ? `Key: ${sys.keyPrefix || 'Active'}`
+                              : isKo
+                                ? 'API 키 미발급'
+                                : 'Chưa cấp Key'}
+                          </span>
+                          {sys.pullUrlConfigured && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 bg-[#E0F2FE] text-[#0369A1]">
+                              Pull: {sys.pullHost || 'Ready'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-mono-data text-[#334155]">
+                          <span>POST {sys.ingestPath}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(fullIngestUrl);
+                              setCopiedConnectorId(`url-${sys.id}`);
+                              setTimeout(() => setCopiedConnectorId(null), 1800);
+                            }}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 border border-[#D4CCB8] bg-white hover:bg-[#F2EDE1] cursor-pointer"
+                          >
+                            <Copy className="w-2.5 h-2.5" />
+                            {copiedConnectorId === `url-${sys.id}`
+                              ? isKo
+                                ? '복사됨'
+                                : 'Đã chép URL'
+                              : isKo
+                                ? 'URL 복사'
+                                : 'Copy URL'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {canAdminSystem && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setConnectorBusyId(sys.id);
+                              const res = await generateConnectorKey(sys.id);
+                              setConnectorBusyId(null);
+                              if (res.ok && res.apiKey) {
+                                setGeneratedConnectorKey({ systemId: sys.id, apiKey: res.apiKey });
+                                setConnectorNotice({
+                                  ok: true,
+                                  text: isKo
+                                    ? `${sys.label} 새 API 키가 발급되었습니다 (안전 해시 저장). 아래 키를 복사해 로컬 브리지에 설정하세요.`
+                                    : `Đã cấp API Key mới cho ${sys.label} (lưu dạng hash an toàn trên Server). Hãy sao chép ngay key bên dưới.`,
+                                });
+                              } else {
+                                setConnectorNotice({ ok: false, text: res.error || 'Error' });
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B192C] text-white font-semibold hover:bg-[#1E3A5F] disabled:opacity-50 cursor-pointer"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            {sys.keyConfigured
+                              ? isKo
+                                ? '키 재발급'
+                                : 'Đổi Key'
+                              : isKo
+                                ? 'API 키 발급'
+                                : 'Tạo API Key'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setConnectorBusyId(sys.id);
+                              const res = await simulateConnectorIngest(sys.id);
+                              setConnectorBusyId(null);
+                              setConnectorNotice(
+                                res.ok
+                                  ? {
+                                      ok: true,
+                                      text: isKo
+                                        ? `로컬 Push 테스트 완료 → ${res.summary}`
+                                        : `Test Push qua cổng ${sys.label} thành công → ${res.summary}`,
+                                    }
+                                  : { ok: false, text: res.error || 'Error' }
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#15803D] text-white font-semibold hover:bg-[#166534] disabled:opacity-50 cursor-pointer"
+                          >
+                            <Play className="w-3 h-3" />
+                            {isKo ? 'Push 테스트' : 'Test Push'}
+                          </button>
+                          {sys.pullUrlConfigured && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setConnectorBusyId(sys.id);
+                                const res = await triggerConnectorPull(sys.id);
+                                setConnectorBusyId(null);
+                                setConnectorNotice(
+                                  res.ok
+                                    ? { ok: true, text: `Pull OK → ${res.summary}` }
+                                    : { ok: false, text: res.error || 'Pull failed' }
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 border border-[#0B192C] bg-white text-[#0B192C] font-semibold hover:bg-[#F2EDE1] disabled:opacity-50 cursor-pointer"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              Pull
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setShowSampleConnector(isShowingSample ? null : sys.id)}
+                            className="px-2 py-1 border border-[#D4CCB8] bg-white text-[#334155] font-semibold hover:bg-[#F2EDE1] cursor-pointer"
+                          >
+                            {isShowingSample
+                              ? isKo
+                                ? '닫기'
+                                : 'Ẩn mẫu'
+                              : isKo
+                                ? 'JSON/cURL'
+                                : 'Mẫu API'}
+                          </button>
+                          {!isBuiltIn && (
+                            isConfirmingConnDel ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    setConnectorBusyId(sys.id);
+                                    const res = await deleteConnectorSystem(sys.id);
+                                    setConnectorBusyId(null);
+                                    setConfirmRemoveConnId(null);
+                                    if (res.ok) {
+                                      if (generatedConnectorKey?.systemId === sys.id) {
+                                        setGeneratedConnectorKey(null);
+                                      }
+                                      setConnectorNotice({
+                                        ok: true,
+                                        text: isKo
+                                          ? `커넥터 ${sys.label} 삭제 완료.`
+                                          : `Đã xóa cổng kết nối ${sys.label}.`,
+                                      });
+                                    } else {
+                                      setConnectorNotice({ ok: false, text: res.error || 'Error' });
+                                    }
+                                  }}
+                                  className="px-2 py-1 bg-[#B91C1C] text-white font-bold cursor-pointer"
+                                >
+                                  {isKo ? '확인' : 'Xác nhận'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRemoveConnId(null)}
+                                  className="px-2 py-1 border border-[#D4CCB8] bg-white text-[#475569] font-semibold cursor-pointer"
+                                >
+                                  {isKo ? '취소' : 'Hủy'}
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveConnId(sys.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 border border-[#FCA5A5] text-[#B91C1C] hover:bg-[#FEE2E2] font-semibold cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                {isKo ? '삭제' : 'Xóa'}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {sys.lastIngestAt && (
+                      <div className="text-[10px] font-mono-data text-[#15803D] bg-white border border-[#D4CCB8] px-2.5 py-1">
+                        Last ({sys.lastMode?.toUpperCase()} · {sys.lastIngestAt.slice(11, 19)}): {sys.lastSummary}
+                      </div>
+                    )}
+
+                    {generatedConnectorKey?.systemId === sys.id && (
+                      <div className="bg-[#DCFCE7] border border-[#15803D] p-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#14532D]">
+                          <span>
+                            {isKo
+                              ? '1회용 평문 API 키 (닫기 전에 로컬 서버에 복사하세요):'
+                              : 'API Key mới (chỉ hiện 1 lần — hãy sao chép để gắn vào Local Bridge):'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(generatedConnectorKey.apiKey);
+                              setCopiedConnectorId(`key-${sys.id}`);
+                              setTimeout(() => setCopiedConnectorId(null), 1800);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#15803D] text-white cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" />
+                            {copiedConnectorId === `key-${sys.id}` ? 'Copied!' : 'Copy Key'}
+                          </button>
+                        </div>
+                        <div className="font-mono-data text-[11px] break-all text-[#0B192C] bg-white px-2 py-1 border border-[#BBF7D0]">
+                          {generatedConnectorKey.apiKey}
+                        </div>
+                      </div>
+                    )}
+
+                    {isShowingSample && (
+                      <pre className="bg-[#0B192C] text-[#E2E8F0] p-2.5 text-[10px] font-mono-data overflow-x-auto leading-relaxed">
+{`curl -X POST "${fullIngestUrl}" \\
+  -H "Content-Type: application/json" \\
+  -H "X-Connector-Key: ${activeKeyValue}" \\
+  -d '{
+    "vendorId": "${sampleVendor}",
+    "lines": [{"lineCode": "${sampleLine}", "actualQty": 43200, "status": "Running"}],
+    "manpower": {"actual": 410}
+  }'`}
+                      </pre>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {canAdminSystem && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setCreatingConnector(true);
+                  const res = await createConnectorSystem({
+                    label: newConnLabel,
+                    id: newConnSlug.trim() || undefined,
+                    category: newConnCategory,
+                    pullUrl: newConnPullUrl.trim() || undefined,
+                  });
+                  setCreatingConnector(false);
+                  if (res.ok && res.system) {
+                    setNewConnLabel('');
+                    setNewConnSlug('');
+                    setNewConnPullUrl('');
+                    setConnectorNotice({
+                      ok: true,
+                      text: isKo
+                        ? `신규 로컬 커넥터 ${res.system.label} 생성 완료 (API 키를 발급해 연결하세요).`
+                        : `Đã tạo cổng kết nối ${res.system.label} (POST ${res.system.ingestPath}). Hãy bấm "Tạo API Key" ngay phía trên.`,
+                    });
+                  } else {
+                    setConnectorNotice({ ok: false, text: res.error || 'Failed to add connector.' });
+                  }
+                }}
+                className="bg-[#FAF7F0] border border-[#E5DEC9] p-3 space-y-2"
+              >
+                <div className="font-bold text-[#0B192C] flex items-center gap-1.5">
+                  <Plus className="w-3.5 h-3.5 text-[#15803D]" />
+                  <span>
+                    {isKo
+                      ? '신규 로컬 시스템 API 포트 추가 (SAP, WMS, SPC 등)'
+                      : 'Thêm cổng kết nối Hệ thống Local mới (SAP, Kingdee, WMS, SPC...)'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={40}
+                    value={newConnLabel}
+                    onChange={(e) => setNewConnLabel(e.target.value)}
+                    placeholder={isKo ? '시스템명* (예: SAP ERP)' : 'Tên hệ thống* (VD: SAP ERP)'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold"
+                  />
+                  <select
+                    value={newConnCategory}
+                    onChange={(e) => setNewConnCategory(e.target.value as ConnectorCategory)}
+                    className="border border-[#D4CCB8] bg-white px-2 py-1.5 font-semibold"
+                  >
+                    <option value="ERP">ERP</option>
+                    <option value="MES">MES</option>
+                    <option value="WMS">WMS</option>
+                    <option value="SPC / QMS">SPC / QMS</option>
+                    <option value="CMMS">CMMS</option>
+                    <option value="Custom">{isKo ? '기타(Custom)' : 'Khác (Custom)'}</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={newConnSlug}
+                    onChange={(e) => setNewConnSlug(e.target.value)}
+                    placeholder={isKo ? '포트 코드 (선택: sap-erp)' : 'Mã cổng (tùy chọn: sap-erp)'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data lowercase"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingConnector}
+                    className="inline-flex items-center justify-center gap-1 px-3 py-1.5 bg-[#0B192C] text-white font-bold hover:bg-[#1E3A5F] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {creatingConnector
+                      ? isKo
+                        ? '생성 중...'
+                        : 'Đang tạo...'
+                      : isKo
+                        ? 'API 포트 생성'
+                        : 'Tạo cổng API'}
+                  </button>
+                </div>
+                <input
+                  type="url"
+                  value={newConnPullUrl}
+                  onChange={(e) => setNewConnPullUrl(e.target.value)}
+                  placeholder={
+                    isKo
+                      ? '선택: 공개 HTTPS Pull URL (공장 LAN 푸시 방식만 사용할 경우 비워두세요)'
+                      : 'Tùy chọn: HTTPS Pull URL công khai (để trống nếu đẩy Push từ LAN nhà máy)'
+                  }
+                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data text-[11px]"
+                />
+              </form>
+            )}
+
+            {connectorNotice && (
+              <div
+                className={`px-3 py-1.5 font-semibold border ${
+                  connectorNotice.ok
+                    ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]'
+                    : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#B91C1C]'
+                }`}
+              >
+                {connectorNotice.text}
+              </div>
+            )}
+
+            {connectorStatus && connectorStatus.ingestLogs.length > 0 && (
+              <div className="border-t border-[#E5DEC9] pt-2">
+                <div className="text-[10px] font-bold uppercase text-[#64748B] mb-1">
+                  {isKo
+                    ? `최근 로컬 API 수신 이력 (${connectorStatus.ingestLogs.length})`
+                    : `Nhật ký nhận dữ liệu API gần nhất (${connectorStatus.ingestLogs.length})`}
+                </div>
+                <div className="max-h-24 overflow-y-auto divide-y divide-[#E5DEC9] border border-[#E5DEC9]">
+                  {connectorStatus.ingestLogs.slice(0, 5).map((lg) => (
+                    <div key={lg.id} className="px-2.5 py-1 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate">
+                        <strong className="text-[#0B192C]">[{lg.systemLabel}]</strong> {lg.summary}
+                      </span>
+                      <span className="shrink-0 font-mono-data text-[#15803D] font-bold">
+                        {lg.mode.toUpperCase()} · {lg.timestamp.slice(11, 19)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Multi-Provider AI Models Manager (Gemini · OpenAI · Claude · DeepSeek · Gateway) */}
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+              <div className="flex items-center gap-2 font-bold uppercase tracking-wider text-[#0B192C]">
+                <Cpu className="w-4 h-4" />
+                <span>
+                  {isKo
+                    ? 'AI 모델 관리 (Gemini · OpenAI · Claude · DeepSeek · Gateway)'
+                    : 'Quản lý AI Models (Gemini · OpenAI · Claude · DeepSeek · Gateway)'}
+                </span>
+              </div>
+              {!canAdminSystem && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                  <Lock className="w-3 h-3" />
+                  {isKo ? '추가·삭제: Group Admin 전용' : 'Thêm/Xóa: Chỉ Group Admin'}
+                </span>
+              )}
+            </div>
+
+            <p className="text-[11px] text-[#475569] leading-relaxed">
+              {isKo
+                ? '기본 Gemini 외에 외부 AI 모델을 등록해 AI 어드바이저와 자동 번역에서 선택할 수 있습니다. 각 API 키는 서버 Secrets 패널에만 안전하게 보관됩니다.'
+                : 'Đăng ký thêm các model AI ngoài Gemini để dùng trong AI Advisor và dịch tự động. API Key của từng nhà cung cấp được giữ an toàn tại phần Settings > Secrets của máy chủ.'}
+            </p>
+
+            <div className="border border-[#E5DEC9] divide-y divide-[#E5DEC9]">
+              {(
+                aiModelsState?.models || [
+                  {
+                    id: 'gemini-4-hydrogen',
+                    label: 'Gemini 4 Hydrogen (Mặc định)',
+                    provider: 'gemini' as const,
+                    modelId: 'gemini-4-hydrogen',
+                    secretEnvVar: 'GEMINI_API_KEY',
+                    secretConfigured: Boolean(integrationStatus?.geminiConfigured),
+                    isBuiltIn: true,
+                  },
+                ]
+              ).map((m) => {
+                const isActive = (aiModelsState?.activeModelId || 'gemini-4-hydrogen') === m.id;
+                const isConfirmingDel = confirmRemoveAiId === m.id;
+
+                return (
+                  <div
+                    key={m.id}
+                    className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#FAF7F0]"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-[#0B192C]">{m.label}</span>
+                        <span className="text-[10px] font-mono-data uppercase bg-[#E2E8F0] px-1.5 py-0.5 text-[#0B192C] font-semibold">
+                          {m.provider}
+                        </span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 font-semibold ${
+                            m.isBuiltIn
+                              ? 'bg-white border border-[#D4CCB8] text-[#475569]'
+                              : 'bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3]'
+                          }`}
+                        >
+                          {m.isBuiltIn ? (isKo ? '기본' : 'Mặc định') : isKo ? '사용자 추가' : 'Tùy chỉnh'}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.5 ${
+                            m.secretConfigured
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : 'bg-[#FEF3C7] text-[#92400E]'
+                          }`}
+                        >
+                          {m.secretEnvVar}:{' '}
+                          {m.secretConfigured
+                            ? isKo
+                              ? 'Ready'
+                              : 'Đã cấu hình'
+                            : isKo
+                              ? 'Secrets 필요'
+                              : 'Cần đặt trong Secrets'}
+                        </span>
+                        {isActive && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 bg-[#0B192C] text-white">
+                            {isKo ? '기본 활성' : 'Đang dùng mặc định'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono-data text-[#475569]">
+                        Model ID: {m.modelId}
+                        {m.baseHost ? ` · Endpoint: ${m.baseHost}` : ''}
+                      </div>
+                    </div>
+
+                    {canAdminSystem && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!isActive && (
+                          <button
+                            type="button"
+                            disabled={aiBusy}
+                            onClick={async () => {
+                              setAiBusy(true);
+                              const res = await setActiveAiModel(m.id);
+                              setAiBusy(false);
+                              setAiModelNotice(
+                                res.ok
+                                  ? {
+                                      ok: true,
+                                      text: isKo
+                                        ? `${m.label} 모델을 기본값으로 설정했습니다.`
+                                        : `Đã đặt ${m.label} làm model AI mặc định.`,
+                                    }
+                                  : { ok: false, text: res.error || 'Error' }
+                              );
+                            }}
+                            className="px-2 py-1 border border-[#0B192C] bg-white text-[#0B192C] font-semibold hover:bg-[#F2EDE1] cursor-pointer"
+                          >
+                            {isKo ? '기본 설정' : 'Đặt mặc định'}
+                          </button>
+                        )}
+                        {!m.isBuiltIn && (
+                          isConfirmingDel ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={aiBusy}
+                                onClick={async () => {
+                                  setAiBusy(true);
+                                  const res = await removeAiModel(m.id);
+                                  setAiBusy(false);
+                                  setConfirmRemoveAiId(null);
+                                  setAiModelNotice(
+                                    res.ok
+                                      ? {
+                                          ok: true,
+                                          text: isKo
+                                            ? `AI 모델 ${m.label} 삭제 완료.`
+                                            : `Đã xóa AI model ${m.label}.`,
+                                        }
+                                      : { ok: false, text: res.error || 'Error' }
+                                  );
+                                }}
+                                className="px-2 py-1 bg-[#B91C1C] text-white font-bold cursor-pointer"
+                              >
+                                {isKo ? '확인' : 'Xác nhận'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveAiId(null)}
+                                className="px-2 py-1 border border-[#D4CCB8] bg-white text-[#475569] font-semibold cursor-pointer"
+                              >
+                                {isKo ? '취소' : 'Hủy'}
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveAiId(m.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1 border border-[#FCA5A5] text-[#B91C1C] hover:bg-[#FEE2E2] font-semibold cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              {isKo ? '삭제' : 'Xóa'}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {canAdminSystem && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setAiBusy(true);
+                  const res = await addAiModel({
+                    label: aiModelLabel,
+                    provider: aiProvider,
+                    modelId: aiModelIdInput,
+                    secretEnvVar: aiSecretEnvVar,
+                    baseUrl: aiBaseUrl.trim() || undefined,
+                    setAsDefault: aiSetDefault,
+                  });
+                  setAiBusy(false);
+                  if (res.ok && res.model) {
+                    setAiModelLabel('');
+                    setAiModelIdInput('');
+                    setAiBaseUrl('');
+                    setAiSetDefault(false);
+                    setAiModelNotice({
+                      ok: true,
+                      text: isKo
+                        ? `${res.model.label} 등록 완료${res.model.secretConfigured ? '.' : ` (Secrets에 ${res.model.secretEnvVar} 추가 필요)`}`
+                        : `Đã thêm model ${res.model.label}${res.model.secretConfigured ? ' (Secret sẵn sàng).' : ` — hãy thêm biến ${res.model.secretEnvVar} trong Settings > Secrets để chạy.`}`,
+                    });
+                  } else {
+                    setAiModelNotice({ ok: false, text: res.error || 'Failed to add model.' });
+                  }
+                }}
+                className="bg-[#FAF7F0] border border-[#E5DEC9] p-3 space-y-2"
+              >
+                <div className="font-bold text-[#0B192C] flex items-center gap-1.5">
+                  <Plus className="w-3.5 h-3.5 text-[#15803D]" />
+                  <span>{isKo ? '신규 AI 모델 추가' : 'Thêm AI Model mới'}</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={50}
+                    value={aiModelLabel}
+                    onChange={(e) => setAiModelLabel(e.target.value)}
+                    placeholder={isKo ? '표시 이름* (예: GPT-4o Executive)' : 'Tên hiển thị* (VD: GPT-4o Executive)'}
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-semibold"
+                  />
+                  <select
+                    value={aiProvider}
+                    onChange={(e) => {
+                      const next = e.target.value as AiProviderType;
+                      setAiProvider(next);
+                      const defaultSecret: Record<AiProviderType, string> = {
+                        gemini: 'GEMINI_API_KEY',
+                        openai: 'OPENAI_API_KEY',
+                        anthropic: 'ANTHROPIC_API_KEY',
+                        deepseek: 'DEEPSEEK_API_KEY',
+                        'openai-compatible': 'CUSTOM_AI_API_KEY',
+                      };
+                      setAiSecretEnvVar(defaultSecret[next]);
+                    }}
+                    className="border border-[#D4CCB8] bg-white px-2 py-1.5 font-semibold"
+                  >
+                    <option value="openai">OpenAI (GPT-4o / o3-mini)</option>
+                    <option value="anthropic">Anthropic (Claude Sonnet / Haiku)</option>
+                    <option value="deepseek">DeepSeek (deepseek-chat / reasoner)</option>
+                    <option value="gemini">Google Gemini (Extra Model ID)</option>
+                    <option value="openai-compatible">OpenAI-Compatible Gateway (Groq, OpenRouter...)</option>
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={aiModelIdInput}
+                    onChange={(e) => setAiModelIdInput(e.target.value)}
+                    placeholder={
+                      aiProvider === 'openai'
+                        ? 'Model ID* (VD: gpt-4o, gpt-4o-mini)'
+                        : aiProvider === 'anthropic'
+                          ? 'Model ID* (VD: claude-3-7-sonnet-latest)'
+                          : aiProvider === 'deepseek'
+                            ? 'Model ID* (VD: deepseek-chat)'
+                            : aiProvider === 'gemini'
+                              ? 'Model ID* (VD: gemini-4-hydrogen)'
+                              : 'Model ID* (VD: llama-3.3-70b-versatile)'
+                    }
+                    className="border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data"
+                  />
+                  <select
+                    value={aiSecretEnvVar}
+                    onChange={(e) => setAiSecretEnvVar(e.target.value)}
+                    className="border border-[#D4CCB8] bg-white px-2 py-1.5 font-mono-data"
+                  >
+                    {(
+                      aiModelsState?.availableSecretVars || [
+                        { name: 'GEMINI_API_KEY', configured: false },
+                        { name: 'OPENAI_API_KEY', configured: false },
+                        { name: 'ANTHROPIC_API_KEY', configured: false },
+                        { name: 'DEEPSEEK_API_KEY', configured: false },
+                        { name: 'GROQ_API_KEY', configured: false },
+                        { name: 'CUSTOM_AI_API_KEY', configured: false },
+                      ]
+                    ).map((sv) => (
+                      <option key={sv.name} value={sv.name}>
+                        Secret: {sv.name} ({sv.configured ? 'Ready' : 'Chưa đặt'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {aiProvider === 'openai-compatible' && (
+                  <input
+                    type="url"
+                    value={aiBaseUrl}
+                    onChange={(e) => setAiBaseUrl(e.target.value)}
+                    placeholder="HTTPS Endpoint Base URL (VD: https://api.groq.com/openai/v1)"
+                    className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 font-mono-data text-[11px]"
+                  />
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={aiSetDefault}
+                      onChange={(e) => setAiSetDefault(e.target.checked)}
+                      className="accent-[#0B192C]"
+                    />
+                    <span>{isKo ? '기본 모델로 즉시 설정' : 'Đặt làm model mặc định ngay'}</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={aiBusy}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#0B192C] text-white font-bold hover:bg-[#1E3A5F] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {aiBusy
+                      ? isKo
+                        ? '저장 중...'
+                        : 'Đang thêm...'
+                      : isKo
+                        ? 'AI 모델 추가'
+                        : 'Thêm AI Model'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {aiModelNotice && (
+              <div
+                className={`px-3 py-1.5 font-semibold border ${
+                  aiModelNotice.ok
+                    ? 'bg-[#DCFCE7] border-[#BBF7D0] text-[#15803D]'
+                    : 'bg-[#FEE2E2] border-[#FCA5A5] text-[#B91C1C]'
+                }`}
+              >
+                {aiModelNotice.text}
               </div>
             )}
           </div>

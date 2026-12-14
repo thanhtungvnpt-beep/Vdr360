@@ -1,12 +1,26 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Factory,
   Filter,
+  Lock,
+  PenLine,
+  Plug,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { DateRangePreset, OperationalStatus, PageId, SeverityLevel, VendorId } from '../types/platform';
+import {
+  DataIngestionMode,
+  DateRangePreset,
+  IngestionModuleId,
+  OperationalStatus,
+  PageId,
+  SeverityLevel,
+  VendorId,
+} from '../types/platform';
 import { usePlatform } from '../context/PlatformContext';
 import { trSeverity, trStatus } from '../i18n/translations';
 
@@ -194,7 +208,9 @@ export const DepartmentHeader: React.FC<{
               className="text-xs font-semibold bg-transparent text-[#14181F] focus:outline-none cursor-pointer disabled:cursor-not-allowed"
             >
               {!isVendorLocked && (
-                <option value="ALL">{isKo ? '전체 7개 벤더' : 'Tất cả 7 Vendor'}</option>
+                <option value="ALL">
+                  {isKo ? `전체 ${vendors.length}개 벤더` : `Tất cả ${vendors.length} Vendor`}
+                </option>
               )}
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>
@@ -280,3 +296,172 @@ export const PAGE_LABELS: Record<PageId, string> = {
   'ai-advisor': 'AI Advisor',
   workflow: 'Workflow',
 };
+
+const MODULE_LABELS: Record<IngestionModuleId, { vi: string; ko: string }> = {
+  production: { vi: 'Màn hình Production', ko: 'Production 화면' },
+  eqm: { vi: 'Màn hình EQM', ko: 'EQM 화면' },
+  quality: { vi: 'Màn hình Quality', ko: 'Quality 화면' },
+  manpower: { vi: 'Màn hình Manpower', ko: 'Manpower 화면' },
+  material: { vi: 'Màn hình Material', ko: 'Material 화면' },
+  'new-model': { vi: 'Màn hình New Model', ko: 'New Model 화면' },
+};
+
+export const IngestionModeBanner: React.FC<{
+  moduleId: IngestionModuleId;
+  departmentNoteVi?: string;
+  departmentNoteKo?: string;
+}> = ({ moduleId, departmentNoteVi, departmentNoteKo }) => {
+  const {
+    currentUser,
+    ingestionConfig,
+    getModuleIngestionMode,
+    setModuleIngestionMode,
+    language,
+  } = usePlatform();
+
+  const [expanded, setExpanded] = useState(false);
+
+  const isKo = language === 'ko';
+  const canAdmin = currentUser.role === 'Central Group Admin';
+  const effectiveMode: DataIngestionMode = getModuleIngestionMode(moduleId);
+  const isInherited = !ingestionConfig?.moduleOverrides?.[moduleId];
+  const modLabel = isKo ? MODULE_LABELS[moduleId].ko : MODULE_LABELS[moduleId].vi;
+
+  const toneClasses =
+    effectiveMode === 'manual'
+      ? 'bg-[#FEF3C7] border-[#D97706] text-[#92400E]'
+      : effectiveMode === 'api'
+        ? 'bg-[#DCFCE7] border-[#15803D] text-[#14532D]'
+        : 'bg-[#EEF2FF] border-[#3730A3] text-[#1E3A8A]';
+
+  const shortModeLabel =
+    effectiveMode === 'manual'
+      ? isKo
+        ? '수동'
+        : 'Nhập tay'
+      : effectiveMode === 'api'
+        ? 'API'
+        : isKo
+          ? '병행'
+          : 'Song song';
+
+  const modeTitle =
+    effectiveMode === 'manual'
+      ? isKo
+        ? '수동 입력 & Excel 모드'
+        : 'CHẾ ĐỘ NHẬP TAY & EXCEL'
+      : effectiveMode === 'api'
+        ? isKo
+          ? '로컬 API 자동 모드 (수동 지표 잠금)'
+          : 'CHẾ ĐỘ API TỰ ĐỘNG (KHÓA NHẬP TAY)'
+        : isKo
+          ? '하이브리드 모드 (수동 + API 병행)'
+          : 'CHẾ ĐỘ SONG SONG (NHẬP TAY + API LOCAL)';
+
+  if (!expanded) {
+    return (
+      <div className="flex justify-end -mt-2">
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          aria-expanded={false}
+          className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer hover:opacity-90 ${toneClasses}`}
+        >
+          {effectiveMode === 'manual' && <PenLine className="w-3 h-3 shrink-0" />}
+          {effectiveMode === 'hybrid' && <SlidersHorizontal className="w-3 h-3 shrink-0" />}
+          {effectiveMode === 'api' && <Plug className="w-3 h-3 shrink-0" />}
+          <span>
+            {isKo ? '데이터 입력:' : 'Nạp liệu:'} <strong>{shortModeLabel}</strong>
+          </span>
+          <ChevronDown className="w-3 h-3 shrink-0 opacity-75" />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${toneClasses}`}
+    >
+      <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+        {effectiveMode === 'manual' && <PenLine className="w-3.5 h-3.5 shrink-0" />}
+        {effectiveMode === 'hybrid' && <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />}
+        {effectiveMode === 'api' && <Plug className="w-3.5 h-3.5 shrink-0" />}
+        <span className="font-bold uppercase tracking-wide">
+          {modLabel} · {modeTitle}
+        </span>
+        <span className="font-mono-data text-[10px] px-1.5 py-0.5 bg-white/75 border border-current/20">
+          {isInherited
+            ? isKo
+              ? '기본값'
+              : 'Mặc định'
+            : isKo
+              ? '화면 개별 설정'
+              : 'Tùy chỉnh riêng'}
+        </span>
+        <span className="text-[11px] opacity-90">
+          {effectiveMode === 'api'
+            ? (isKo ? departmentNoteKo : departmentNoteVi) ||
+              (isKo
+                ? '이 화면의 수치는 로컬 ERP/MES API에서 자동 수신됩니다.'
+                : 'Số liệu màn hình này đang đồng bộ tự động từ API Local.')
+            : effectiveMode === 'manual'
+              ? isKo
+                ? '수동 입력·Excel만 허용하며 API 자동 덮어쓰기를 차단합니다.'
+                : 'Đang ưu tiên nhập tay & Excel (chặn API ngoài ghi đè lên màn hình này).'
+              : isKo
+                ? 'API 개발 중에도 화면 수동 입력과 API 수신을 동시에 사용할 수 있습니다.'
+                : 'Vừa nhập tay trực tiếp trên màn hình vừa nhận API Local song song.'}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {canAdmin ? (
+          <div className="flex items-center gap-1 bg-white/85 border border-[#D4CCB8] p-0.5 shrink-0">
+            {(
+              [
+                { id: 'manual' as const, label: isKo ? '수동' : 'Nhập tay' },
+                { id: 'hybrid' as const, label: isKo ? '병행' : 'Song song' },
+                { id: 'api' as const, label: 'API' },
+              ] as const
+            ).map((opt) => {
+              const active = effectiveMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setModuleIngestionMode(moduleId, opt.id)}
+                  className={`px-2 py-0.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#0B192C] text-white'
+                      : 'text-[#334155] hover:bg-[#F2EDE1]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          effectiveMode === 'api' && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold">
+              <Lock className="w-3 h-3" />
+              {isKo ? 'Group Admin만 전환 가능' : 'Group Admin mới đổi được chế độ'}
+            </span>
+          )
+        )}
+
+        <button
+          type="button"
+          onClick={() => setExpanded(false)}
+          aria-expanded={true}
+          className="inline-flex items-center gap-1 px-2 py-0.5 bg-white/80 border border-current/25 text-[11px] font-semibold hover:bg-white cursor-pointer"
+        >
+          <span>{isKo ? '접기' : 'Ẩn'}</span>
+          <ChevronUp className="w-3 h-3" />
+        </button>
+      </div>
+    </div>
+  );
+};
+

@@ -318,7 +318,7 @@ export const ReportsPage: React.FC = () => {
   }, [filteredVendors, shipments, ncrs, issues, weights]);
 
   const compChartData = filteredVendors.map((v) => ({
-    vendor: v.id === 'HOJEONG VINA' ? 'HJVN' : v.id,
+    vendor: v.shortCode || (v.id === 'HOJEONG VINA' ? 'HJVN' : v.id),
     Health: v.healthScore,
     OEE: v.oee,
     Quality: Math.min(99, Math.max(45, Math.round(100 - v.defectRate * 12))),
@@ -405,8 +405,8 @@ export const ReportsPage: React.FC = () => {
         }
         subtitle={
           isKo
-            ? '일일·주간·월간 리포트, 7개 벤더 성과 비교 및 PDF/Excel 내보내기 (DEMO DATA).'
-            : 'Tổng hợp báo cáo Ngày / Tuần / Tháng, so sánh 7 Vendor, hiệu suất 6 phòng ban và xuất bản in PDF / Excel (DEMO DATA).'
+            ? `일일·주간·월간 리포트, ${vendors.length}개 벤더 성과 비교 및 PDF/Excel 내보내기 (DEMO DATA).`
+            : `Tổng hợp báo cáo Ngày / Tuần / Tháng, so sánh ${vendors.length} Vendor, hiệu suất 6 phòng ban và xuất bản in PDF / Excel (DEMO DATA).`
         }
         subTabs={REPORT_TABS}
         activeSubTab={subTab}

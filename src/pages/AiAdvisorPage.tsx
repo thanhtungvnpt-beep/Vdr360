@@ -34,6 +34,7 @@ export const AiAdvisorPage: React.FC = () => {
     currentUser,
     language,
     getAuthHeaders,
+    aiModelsState,
   } = usePlatform();
 
   const isKo = language === 'ko';
@@ -128,6 +129,8 @@ export const AiAdvisorPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [executionNotice, setExecutionNotice] = useState<string | null>(null);
+  const [selectedModelId, setSelectedModelId] = useState<string>('');
+  const effectiveModelId = selectedModelId || aiModelsState?.activeModelId || 'gemini-4-hydrogen';
 
   const filteredInsights = (
     activeScope === 'ALL'
@@ -183,6 +186,7 @@ export const AiAdvisorPage: React.FC = () => {
           focusVendor: activeScope,
           operationalSnapshot,
           language,
+          modelRecordId: effectiveModelId,
         }),
       });
 
@@ -192,19 +196,13 @@ export const AiAdvisorPage: React.FC = () => {
       }
 
       const raw = data.insight;
-      const validVendorIds: VendorId[] = [
-        'KHV',
-        'DAAL',
-        'DREAM TECH',
-        'KTECH',
-        'HSTEC',
-        'HOJEONG',
-        'HOJEONG VINA',
-      ];
+      const validVendorIds: VendorId[] = vendors.map((v) => v.id);
       const matchedVendor: VendorId =
         activeScope !== 'ALL'
           ? activeScope
-          : validVendorIds.find((v) => String(raw.affectedVendor || '').toUpperCase().includes(v)) || 'KTECH';
+          : validVendorIds.find((v) => String(raw.affectedVendor || '').toUpperCase().includes(v.toUpperCase())) ||
+            validVendorIds[0] ||
+            'KHV';
 
       const validDepts: DepartmentId[] = [
         'Production',
@@ -228,12 +226,15 @@ export const AiAdvisorPage: React.FC = () => {
 
       const newInsight: AiInsight = {
         id: `AI-${String(aiInsights.length + 1).padStart(2, '0')}`,
-        capabilityTag: raw.capabilityTag || 'Gemini Live Executive Analysis',
+        capabilityTag:
+          data.modelUsed?.label
+            ? `${raw.capabilityTag || 'AI Analysis'} · ${data.modelUsed.label}`
+            : raw.capabilityTag || 'AI Live Executive Analysis',
         title:
           raw.title ||
           (isKo
-            ? `${activeScope === 'ALL' ? '7개 벤더' : activeScope} AI 종합 분석`
-            : `Phân tích AI tổng hợp (${activeScope === 'ALL' ? '7 Vendor' : activeScope})`),
+            ? `${activeScope === 'ALL' ? `${vendors.length}개 벤더` : activeScope} AI 종합 분석`
+            : `Phân tích AI tổng hợp (${activeScope === 'ALL' ? `${vendors.length} Vendor` : activeScope})`),
         affectedVendor: matchedVendor,
         department: matchedDept,
         riskLevel,
@@ -272,8 +273,8 @@ export const AiAdvisorPage: React.FC = () => {
         }
         subtitle={
           isKo
-            ? '7개 벤더 다차원 분석: 검증된 사실(Verified Facts)과 예측/가설을 명확히 구분하며, 모든 조치는 담당자 승인 후에만 실행됩니다.'
-            : 'Phân tích đa chiều 7 Vendor: tách bạch rõ Dữ liệu xác thực (Verified Facts) với Dự báo/Giả thuyết (Predictions). Mọi hành động đều cần Human Approval trước khi thực thi.'
+            ? `${vendors.length}개 벤더 다차원 분석: 검증된 사실(Verified Facts)과 예측/가설을 명확히 구분하며, 모든 조치는 담당자 승인 후에만 실행됩니다.`
+            : `Phân tích đa chiều ${vendors.length} Vendor: tách bạch rõ Dữ liệu xác thực (Verified Facts) với Dự báo/Giả thuyết (Predictions). Mọi hành động đều cần Human Approval trước khi thực thi.`
         }
         subTabs={AI_TABS}
         activeSubTab={subTab}
@@ -319,11 +320,30 @@ export const AiAdvisorPage: React.FC = () => {
                 : `Yêu cầu AI Advisor phân tích trực tiếp dữ liệu (${activeScope === 'ALL' ? `${scopedVendors.length} Vendor` : activeScope})`}
             </span>
           </div>
-          <span className="text-[11px] font-mono-data text-[#64748B]">
-            {isKo
-              ? `범위: ${activeScope} · 인간 승인 필수`
-              : `Phạm vi: ${activeScope} · Cần phê duyệt con người`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {aiModelsState && aiModelsState.models.length > 0 && (
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-mono-data text-[#0B192C]">
+                <span className="font-bold">Model:</span>
+                <select
+                  value={effectiveModelId}
+                  onChange={(e) => setSelectedModelId(e.target.value)}
+                  className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1 text-[11px] font-semibold text-[#0B192C]"
+                >
+                  {aiModelsState.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} ({m.provider}
+                      {m.secretConfigured ? '' : ' · cần Secret'})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <span className="text-[11px] font-mono-data text-[#64748B]">
+              {isKo
+                ? `범위: ${activeScope} · 인간 승인 필수`
+                : `Phạm vi: ${activeScope} · Cần phê duyệt con người`}
+            </span>
+          </div>
         </div>
 
         {canRunLiveAi ? (
@@ -395,7 +415,7 @@ export const AiAdvisorPage: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {(isKo
             ? [
-                '1. 7개 벤더 종합 운영 성과 분석',
+                `1. ${vendors.length}개 벤더 종합 운영 성과 분석`,
                 '2. 실시간 이상 KPI 변동 탐지',
                 '3. 잠재적 생산 지연 리스크 조기 식별',
                 '4. 설비(EQM) 결함과 생산 손실 상관분석',
@@ -405,7 +425,7 @@ export const AiAdvisorPage: React.FC = () => {
                 '8. 승인 기반 시정 조치 권고안 도출',
               ]
             : [
-                '1. Phân tích hiệu suất toàn diện across 7 Vendors',
+                `1. Phân tích hiệu suất toàn diện across ${vendors.length} Vendors`,
                 '2. Phát hiện biến động KPI bất thường theo thời gian thực',
                 '3. Nhận diện nguy cơ chậm tiến độ sản xuất sớm',
                 '4. Tương quan sự cố thiết bị (EQM) với tổn thất sản lượng',
