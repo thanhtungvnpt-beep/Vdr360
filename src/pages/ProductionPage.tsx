@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronRight, Lock, Plus, Truck, Wrench, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, Lock, Pencil, Plus, Trash2, Truck, Wrench, X } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -33,6 +33,8 @@ export const ProductionPage: React.FC = () => {
   const {
     vendors,
     lines,
+    equipment,
+    ncrs,
     issues,
     shipments,
     addShipment,
@@ -41,6 +43,9 @@ export const ProductionPage: React.FC = () => {
     setSelectedVendorFilter,
     dateRange,
     updateLineOutput,
+    addProductionLine,
+    updateProductionLine,
+    deleteProductionLine,
     setActivePage,
     currentUser,
     isVendorLocked,
@@ -72,13 +77,38 @@ export const ProductionPage: React.FC = () => {
 
   const [subTab, setSubTab] = useState('overview');
   const [drillLineId, setDrillLineId] = useState<string | null>(null);
+  const [editLineVendor, setEditLineVendor] = useState<VendorId>('KHV');
+  const [editLineCode, setEditLineCode] = useState<string>('');
+  const [editModelName, setEditModelName] = useState<string>('');
+  const [editShiftLeader, setEditShiftLeader] = useState<string>('');
+  const [editDowntimeMin, setEditDowntimeMin] = useState<number>(0);
   const [editPlanned, setEditPlanned] = useState<number>(0);
   const [editQty, setEditQty] = useState<number>(0);
   const [editStatus, setEditStatus] = useState<ProductionLine['status']>('Running');
   const [editYieldPct, setEditYieldPct] = useState<number>(95);
   const [editVerdict, setEditVerdict] = useState<NonNullable<ProductionLine['testRunVerdict']>>('Pending');
   const [editVarianceNote, setEditVarianceNote] = useState<string>('');
+  const [editLineError, setEditLineError] = useState<string | null>(null);
+  const [confirmDeleteLineId, setConfirmDeleteLineId] = useState<string | null>(null);
+  const [confirmDeleteInModal, setConfirmDeleteInModal] = useState(false);
+  const [showLineManage, setShowLineManage] = useState(false);
+  const [showEditInModal, setShowEditInModal] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
+  // Add Line modal state
+  const [showAddLine, setShowAddLine] = useState(false);
+  const [newLineVendor, setNewLineVendor] = useState<VendorId>(
+    currentUser.vendorScope === 'ALL' ? (vendors[0]?.id || 'KHV') : currentUser.vendorScope
+  );
+  const [newLineCode, setNewLineCode] = useState('');
+  const [newLineModel, setNewLineModel] = useState('');
+  const [newLineStatus, setNewLineStatus] = useState<ProductionLine['status']>('Running');
+  const [newLinePlanned, setNewLinePlanned] = useState(20000);
+  const [newLineActual, setNewLineActual] = useState(0);
+  const [newLineDowntime, setNewLineDowntime] = useState(0);
+  const [newLineLeader, setNewLineLeader] = useState('');
+  const [newLineNote, setNewLineNote] = useState('');
+  const [addLineError, setAddLineError] = useState<string | null>(null);
 
   // Inline drafts for Plan, Actual, Test Run, and PO shipped qty
   const [draftPlannedMap, setDraftPlannedMap] = useState<Record<string, string>>({});
@@ -159,14 +189,43 @@ export const ProductionPage: React.FC = () => {
 
   const weeklyTrend = getTrendSeriesByRange(dateRange, avgHealth, avgOee, isKo);
 
-  const openLineDrill = (line: ProductionLine) => {
+  const openLineDrill = (line: ProductionLine, autoExpandEdit = false) => {
     setDrillLineId(line.id);
+    setEditLineVendor(line.vendorId);
+    setEditLineCode(line.lineCode);
+    setEditModelName(line.modelName);
+    setEditShiftLeader(line.shiftLeader);
+    setEditDowntimeMin(line.downtimeMinutes);
     setEditPlanned(line.plannedQty);
     setEditQty(line.actualQty);
     setEditStatus(line.status);
     setEditYieldPct(line.testRunYieldPct ?? 95);
     setEditVerdict(line.testRunVerdict ?? 'Pending');
     setEditVarianceNote(line.varianceNote ?? '');
+    setEditLineError(null);
+    setConfirmDeleteInModal(false);
+    setShowEditInModal(autoExpandEdit);
+  };
+
+  const openAddLineModal = () => {
+    const defaultVendor =
+      currentUser.vendorScope !== 'ALL'
+        ? currentUser.vendorScope
+        : effectiveVendorFilter !== 'ALL'
+          ? effectiveVendorFilter
+          : vendors[0]?.id || 'KHV';
+    const nextIdx = lines.filter((l) => l.vendorId === defaultVendor).length + 1;
+    setNewLineVendor(defaultVendor);
+    setNewLineCode(`${defaultVendor.slice(0, 3)}-L${String(nextIdx).padStart(2, '0')}`);
+    setNewLineModel('');
+    setNewLineStatus('Running');
+    setNewLinePlanned(20000);
+    setNewLineActual(0);
+    setNewLineDowntime(0);
+    setNewLineLeader('');
+    setNewLineNote('');
+    setAddLineError(null);
+    setShowAddLine(true);
   };
 
   const prodIssues = issues.filter(
@@ -189,8 +248,8 @@ export const ProductionPage: React.FC = () => {
         headline={isKo ? 'PRODUCTION JOURNAL – 그룹 생산 현황' : 'PRODUCTION JOURNAL – TÌNH HÌNH SẢN XUẤT'}
         subtitle={
           isKo
-            ? '벤더별 계획 대비 실적(Plan vs Actual), OEE 효율, 24개 라인 가동 상태 및 신모델 테스트 런 진척도를 추적합니다.'
-            : 'Theo dõi sản lượng Kế hoạch vs Thực tế, hiệu suất OEE theo từng Vendor, trạng thái 24 dây chuyền và tiến độ Test Run Model mới.'
+            ? `벤더별 계획 대비 실적(Plan vs Actual), OEE 효율, ${lines.length}개 라인 가동 상태 및 신모델 테스트 런 진척도를 추적합니다.`
+            : `Theo dõi sản lượng Kế hoạch vs Thực tế, hiệu suất OEE theo từng Vendor, trạng thái ${lines.length} dây chuyền và tiến độ Test Run Model mới.`
         }
         subTabs={PROD_TABS}
         activeSubTab={subTab}
@@ -816,6 +875,13 @@ export const ProductionPage: React.FC = () => {
                   const progressPct = l.plannedQty ? Math.round((l.actualQty / l.plannedQty) * 100) : 0;
                   const fpy = l.testRunYieldPct ?? 92.0;
                   const verdict = l.testRunVerdict ?? 'Pending';
+                  const holdNcr = ncrs.find(
+                    (n) =>
+                      n.vendorId === l.vendorId &&
+                      n.lineCode === l.lineCode &&
+                      n.status !== 'Closed' &&
+                      n.defectType.startsWith('[Test Run Hold]')
+                  );
                   return (
                     <div
                       key={l.id}
@@ -866,6 +932,19 @@ export const ProductionPage: React.FC = () => {
                           {l.varianceNote}
                         </div>
                       )}
+                      {holdNcr && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!isVendorLocked) setSelectedVendorFilter(l.vendorId);
+                            setActivePage('quality');
+                          }}
+                          className="text-[10px] font-mono-data font-bold text-[#B91C1C] hover:underline cursor-pointer block"
+                        >
+                          {holdNcr.id} → {isKo ? '품질 NCR 보기' : 'Xem NCR Quality'}
+                        </button>
+                      )}
                     </div>
                   );
                 })
@@ -909,6 +988,13 @@ export const ProductionPage: React.FC = () => {
                         const draftY = draftYieldMap[line.id] ?? String(baseYield);
                         const draftN = draftNoteMap[line.id] ?? (line.varianceNote || '');
                         const verdict = line.testRunVerdict ?? 'Pending';
+                        const holdNcr = ncrs.find(
+                          (n) =>
+                            n.vendorId === line.vendorId &&
+                            n.lineCode === line.lineCode &&
+                            n.status !== 'Closed' &&
+                            n.defectType.startsWith('[Test Run Hold]')
+                        );
                         return (
                           <tr key={line.id} className="hover:bg-[#FAF7F0]">
                             <td
@@ -940,33 +1026,51 @@ export const ProductionPage: React.FC = () => {
                               )}
                             </td>
                             <td className="py-2.5 px-3">
-                              <select
-                                aria-label={`Test run verdict for ${line.lineCode}`}
-                                disabled={!editable}
-                                value={verdict}
-                                onChange={(e) => {
-                                  const nextVerdict = e.target.value as NonNullable<
-                                    ProductionLine['testRunVerdict']
-                                  >;
-                                  updateLineOutput(line.id, line.actualQty, line.status, undefined, {
-                                    testRunYieldPct: Number(draftY),
-                                    testRunVerdict: nextVerdict,
-                                    varianceNote: draftN,
-                                  });
-                                  notify(
-                                    isKo
-                                      ? `${line.lineCode} 테스트 판정(${nextVerdict}) 저장됨`
-                                      : `Đã cập nhật phán quyết ${line.lineCode}: ${nextVerdict}.`
-                                  );
-                                }}
-                                className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer disabled:opacity-60"
-                              >
-                                <option value="Pending">Pending</option>
-                                <option value="Hold">Hold</option>
-                                <option value="Pass" disabled={!canApproveProd}>
-                                  Pass
-                                </option>
-                              </select>
+                              <div className="flex flex-col items-start gap-1">
+                                <select
+                                  aria-label={`Test run verdict for ${line.lineCode}`}
+                                  disabled={!editable}
+                                  value={verdict}
+                                  onChange={(e) => {
+                                    const nextVerdict = e.target.value as NonNullable<
+                                      ProductionLine['testRunVerdict']
+                                    >;
+                                    updateLineOutput(line.id, line.actualQty, line.status, undefined, {
+                                      testRunYieldPct: Number(draftY),
+                                      testRunVerdict: nextVerdict,
+                                      varianceNote: draftN,
+                                    });
+                                    notify(
+                                      nextVerdict === 'Hold'
+                                        ? isKo
+                                          ? `${line.lineCode} Hold 판정 → 품질 NCR 자동 발행 완료`
+                                          : `${line.lineCode}: Hold — đã tự động lập phiếu NCR bên Quality.`
+                                        : isKo
+                                          ? `${line.lineCode} 테스트 판정(${nextVerdict}) 저장됨`
+                                          : `Đã cập nhật phán quyết ${line.lineCode}: ${nextVerdict}.`
+                                    );
+                                  }}
+                                  className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                                >
+                                  <option value="Pending">Pending</option>
+                                  <option value="Hold">Hold</option>
+                                  <option value="Pass" disabled={!canApproveProd}>
+                                    Pass
+                                  </option>
+                                </select>
+                                {holdNcr && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!isVendorLocked) setSelectedVendorFilter(line.vendorId);
+                                      setActivePage('quality');
+                                    }}
+                                    className="text-[10px] font-mono-data font-bold text-[#B91C1C] hover:underline cursor-pointer"
+                                  >
+                                    {holdNcr.id} → Quality
+                                  </button>
+                                )}
+                              </div>
                             </td>
                             <td className="py-2.5 px-3">
                               {editable ? (
@@ -1305,14 +1409,53 @@ export const ProductionPage: React.FC = () => {
       {/* LINE PERFORMANCE DRILL-DOWN */}
       {subTab === 'lines' && (
         <div className="bg-white border border-[#D4CCB8]">
-          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex items-center justify-between">
+          <div className="px-4 py-3 bg-[#F2EDE1] border-b border-[#D4CCB8] flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-serif-editorial text-base font-bold">
                 {isKo
-                  ? '24개 생산 라인 상세 (라인 클릭 시 일일 생산 차트 및 실적 수정)'
-                  : 'Chi tiết 24 Dây chuyền (Nhấp từng Line để xem Biểu đồ ngày & cập nhật sản lượng)'}
+                  ? `${filteredLines.length}개 생산 라인 상세 (라인 클릭 시 일일 생산 차트 조회)`
+                  : `Chi tiết ${filteredLines.length} Dây chuyền (Nhấp từng Line để xem Biểu đồ ngày)`}
               </h3>
             </div>
+            {canApproveProd && (
+              <div className="flex flex-wrap items-center gap-2">
+                {showLineManage && (
+                  <button
+                    type="button"
+                    onClick={openAddLineModal}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#0B192C] text-white text-xs font-bold hover:bg-[#1E3A5F] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {isKo ? '신규 라인 추가' : 'Thêm Line mới'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLineManage((v) => !v);
+                    setConfirmDeleteLineId(null);
+                  }}
+                  aria-expanded={showLineManage}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 border border-[#D4CCB8] bg-white hover:border-[#0B192C] text-[11px] font-semibold text-[#14181F] cursor-pointer"
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span>
+                    {showLineManage
+                      ? isKo
+                        ? '관리 숨기기'
+                        : 'Ẩn thêm/sửa Line'
+                      : isKo
+                        ? '라인 추가·수정·삭제'
+                        : 'Thêm / Sửa / Xóa Line'}
+                  </span>
+                  {showLineManage ? (
+                    <ChevronUp className="w-3 h-3" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3" />
+                  )}
+                </button>
+              </div>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -1326,11 +1469,22 @@ export const ProductionPage: React.FC = () => {
                   <th className="py-2 px-3 text-right">OEE</th>
                   <th className="py-2 px-3 text-right">{isKo ? '비가동' : 'Downtime'}</th>
                   <th className="py-2 px-3 text-left">{isKo ? '상태' : 'Trạng thái'}</th>
-                  <th className="py-2 px-3 text-right">{isKo ? '상세' : 'Chi tiết'}</th>
+                  <th className="py-2 px-3 text-right">
+                    {showLineManage ? (isKo ? '관리' : 'Thao tác') : isKo ? '상세' : 'Chi tiết'}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E5DEC9]">
-                {filteredLines.map((line) => (
+                {filteredLines.map((line) => {
+                  const canManageRow = showLineManage && canApproveProd && canEditVendor(line.vendorId);
+                  const isConfirming = confirmDeleteLineId === line.id;
+                  const brokenEq = equipment.find(
+                    (eq) =>
+                      eq.vendorId === line.vendorId &&
+                      eq.lineCode === line.lineCode &&
+                      eq.status === 'Breakdown'
+                  );
+                  return (
                     <tr
                       key={line.id}
                       onClick={() => openLineDrill(line)}
@@ -1352,23 +1506,88 @@ export const ProductionPage: React.FC = () => {
                         {line.downtimeMinutes} {isKo ? '분' : 'phút'}
                       </td>
                       <td className="py-2.5 px-3">
-                        <span
-                          className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
-                            line.status === 'Running'
-                              ? 'bg-[#DCFCE7] text-[#15803D]'
-                              : line.status === 'Stopped'
-                                ? 'bg-[#FEE2E2] text-[#B91C1C]'
-                                : 'bg-[#FEF3C7] text-[#B45309]'
-                          }`}
-                        >
-                          {trLineStatus(line.status)}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              line.status === 'Running'
+                                ? 'bg-[#DCFCE7] text-[#15803D]'
+                                : line.status === 'Stopped'
+                                  ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                                  : 'bg-[#FEF3C7] text-[#B45309]'
+                            }`}
+                          >
+                            {trLineStatus(line.status)}
+                          </span>
+                          {(brokenEq || line.varianceNote?.startsWith('[EQM Auto]')) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!isVendorLocked) setSelectedVendorFilter(line.vendorId);
+                                setActivePage('eqm');
+                              }}
+                              className="text-[10px] font-mono-data font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                            >
+                              EQM: {brokenEq ? brokenEq.machineCode : 'Breakdown'} →
+                            </button>
+                          )}
+                        </div>
                       </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <ChevronRight className="w-4 h-4 inline text-[#475569]" />
+                      <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openLineDrill(line, canManageRow)}
+                            title={canManageRow ? (isKo ? '수정' : 'Sửa') : isKo ? '상세' : 'Chi tiết'}
+                            className="p-1 text-[#0B192C] hover:bg-[#E5DEC9] cursor-pointer"
+                          >
+                            {canManageRow ? (
+                              <Pencil className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4 text-[#475569]" />
+                            )}
+                          </button>
+                          {canManageRow &&
+                            (isConfirming ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    deleteProductionLine(line.id);
+                                    setConfirmDeleteLineId(null);
+                                    notify(
+                                      isKo
+                                        ? `${line.lineCode} 라인 삭제 완료`
+                                        : `Đã xóa Line ${line.lineCode} (${line.vendorId}).`
+                                    );
+                                  }}
+                                  className="px-1.5 py-0.5 bg-[#B91C1C] text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  {isKo ? '삭제확인' : 'Xóa'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteLineId(null)}
+                                  className="px-1.5 py-0.5 border border-[#D4CCB8] bg-white text-[10px] font-semibold cursor-pointer"
+                                >
+                                  {isKo ? '취소' : 'Hủy'}
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteLineId(line.id)}
+                                title={isKo ? '라인 삭제' : 'Xóa Line'}
+                                className="p-1 text-[#B91C1C] hover:bg-[#FEE2E2] cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            ))}
+                        </div>
                       </td>
                     </tr>
-                  ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1448,6 +1667,57 @@ export const ProductionPage: React.FC = () => {
                 </div>
               </div>
 
+              {(() => {
+                const drillBrokenEq = equipment.find(
+                  (eq) =>
+                    eq.vendorId === drillLine.vendorId &&
+                    eq.lineCode === drillLine.lineCode &&
+                    eq.status === 'Breakdown'
+                );
+                const drillHoldNcr = ncrs.find(
+                  (n) =>
+                    n.vendorId === drillLine.vendorId &&
+                    n.lineCode === drillLine.lineCode &&
+                    n.status !== 'Closed' &&
+                    n.defectType.startsWith('[Test Run Hold]')
+                );
+                if (!drillBrokenEq && !drillHoldNcr) return null;
+                return (
+                  <div className="bg-[#FEF2F2] border border-[#FCA5A5] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    {drillBrokenEq && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isVendorLocked) setSelectedVendorFilter(drillLine.vendorId);
+                          setDrillLineId(null);
+                          setActivePage('eqm');
+                        }}
+                        className="font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                      >
+                        {isKo
+                          ? `설비 고장 연동: ${drillBrokenEq.machineCode} (${drillBrokenEq.name}) → EQM 이동`
+                          : `Liên kết EQM: Máy ${drillBrokenEq.machineCode} đang Breakdown → Mở EQM`}
+                      </button>
+                    )}
+                    {drillHoldNcr && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isVendorLocked) setSelectedVendorFilter(drillLine.vendorId);
+                          setDrillLineId(null);
+                          setActivePage('quality');
+                        }}
+                        className="font-semibold text-[#B91C1C] hover:underline cursor-pointer"
+                      >
+                        {isKo
+                          ? `품질 Hold NCR 연동: ${drillHoldNcr.id} → Quality 이동`
+                          : `Liên kết Quality: Phiếu ${drillHoldNcr.id} (Test Run Hold) → Mở Quality`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Daily Chart inside Modal */}
               <div className="bg-white border border-[#D4CCB8] p-3">
                 <div className="font-bold uppercase text-[#475569] mb-2">
@@ -1495,26 +1765,125 @@ export const ProductionPage: React.FC = () => {
                 </table>
               </div>
 
-              {canEditVendor(drillLine.vendorId) && (
+              {canEditVendor(drillLine.vendorId) && !showEditInModal && (
+                <div className="flex items-center justify-between gap-2 border border-[#D4CCB8] bg-white px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowEditInModal(true)}
+                    aria-expanded={false}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B192C] hover:underline cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>
+                      {isKo
+                        ? '라인 정보 수정 / 생산량 업데이트 / 삭제'
+                        : 'Chỉnh sửa thông tin Line / Cập nhật sản lượng / Xóa'}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedVendorFilter(drillLine.vendorId);
+                      setDrillLineId(null);
+                      setActivePage('eqm');
+                    }}
+                    className="text-[11px] font-semibold text-[#0B192C] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Wrench className="w-3 h-3" />
+                    {isKo ? `${drillLine.vendorId} 설비 확인` : `Kiểm tra máy ${drillLine.vendorId}`}
+                  </button>
+                </div>
+              )}
+
+              {canEditVendor(drillLine.vendorId) && showEditInModal && (
                 <div className="bg-white border border-[#D4CCB8] p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-bold uppercase text-[#475569]">
-                      {isKo ? '생산량 및 라인 상태 업데이트' : 'Cập nhật Kế hoạch, Sản lượng & Trạng thái Line'}
+                      {isKo ? '라인 정보 및 생산량 수정' : 'Chỉnh sửa thông tin Line, Kế hoạch & Sản lượng'}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedVendorFilter(drillLine.vendorId);
-                        setDrillLineId(null);
-                        setActivePage('eqm');
-                      }}
-                      className="text-[11px] font-semibold text-[#0B192C] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Wrench className="w-3 h-3" />
-                      {isKo ? `${drillLine.vendorId} 설비 확인` : `Kiểm tra máy ${drillLine.vendorId}`}
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedVendorFilter(drillLine.vendorId);
+                          setDrillLineId(null);
+                          setActivePage('eqm');
+                        }}
+                        className="text-[11px] font-semibold text-[#0B192C] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Wrench className="w-3 h-3" />
+                        {isKo ? `${drillLine.vendorId} 설비 확인` : `Kiểm tra máy ${drillLine.vendorId}`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowEditInModal(false);
+                          setConfirmDeleteInModal(false);
+                        }}
+                        aria-expanded={true}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#D4CCB8] bg-[#FAF7F0] text-[11px] font-semibold cursor-pointer"
+                      >
+                        <span>{isKo ? '접기' : 'Ẩn'}</span>
+                        <ChevronUp className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+
+                  {canApproveProd && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      <div>
+                        <label className="block mb-1 font-semibold">
+                          {isKo ? '라인 코드 (Line Code)' : 'Mã Line'}
+                        </label>
+                        <input
+                          type="text"
+                          value={editLineCode}
+                          onChange={(e) => setEditLineCode(e.target.value)}
+                          className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block mb-1 font-semibold">Vendor</label>
+                        <select
+                          disabled={currentUser.vendorScope !== 'ALL'}
+                          value={editLineVendor}
+                          onChange={(e) => setEditLineVendor(e.target.value as VendorId)}
+                          className="w-full border border-[#D4CCB8] px-2 py-1 bg-white font-semibold disabled:bg-[#F2EDE1]"
+                        >
+                          {vendors.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.id}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block mb-1 font-semibold">
+                          {isKo ? '생산 모델 (Model)' : 'Model đang chạy'}
+                        </label>
+                        <input
+                          type="text"
+                          value={editModelName}
+                          onChange={(e) => setEditModelName(e.target.value)}
+                          className="w-full border border-[#D4CCB8] px-2 py-1"
+                        />
+                      </div>
+                      <div>
+                        <label className="block mb-1 font-semibold">
+                          {isKo ? '라인 반장 (Leader)' : 'Trưởng chuyền'}
+                        </label>
+                        <input
+                          type="text"
+                          value={editShiftLeader}
+                          onChange={(e) => setEditShiftLeader(e.target.value)}
+                          className="w-full border border-[#D4CCB8] px-2 py-1"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
                       <label className="block mb-1 font-semibold">
                         {isKo ? '계획 (Planned)' : 'Kế hoạch (Planned)'}
@@ -1530,13 +1899,25 @@ export const ProductionPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="block mb-1 font-semibold">
-                        {isKo ? '실제 생산량' : 'Sản lượng thực tế'}
+                        {isKo ? '실제 생산량' : 'Thực tế (Actual)'}
                       </label>
                       <input
                         type="number"
                         min={0}
                         value={editQty}
                         onChange={(e) => setEditQty(Number(e.target.value))}
+                        className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
+                      />
+                    </div>
+                    <div>
+                      <label className="block mb-1 font-semibold">
+                        {isKo ? '비가동 (분)' : 'Downtime (phút)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={editDowntimeMin}
+                        onChange={(e) => setEditDowntimeMin(Number(e.target.value))}
                         className="w-full border border-[#D4CCB8] px-2 py-1 font-mono-data"
                       />
                     </div>
@@ -1610,6 +1991,11 @@ export const ProductionPage: React.FC = () => {
                       </div>
                     </div>
                   )}
+                  {editLineError && (
+                    <div className="bg-[#FEE2E2] border border-[#FCA5A5] text-[#B91C1C] px-2.5 py-1.5 font-semibold">
+                      {editLineError}
+                    </div>
+                  )}
                   {!canApproveProd && drillLine.status !== 'Running' && (
                     <div className="text-[11px] text-[#B45309] flex items-center gap-1">
                       <Lock className="w-3 h-3" />
@@ -1618,27 +2004,87 @@ export const ProductionPage: React.FC = () => {
                         : 'Để chuyển Line đang Dừng/Test sang Running cần Vendor Manager hoặc Production Planner xác nhận.'}
                     </div>
                   )}
-                  <div className="flex justify-end pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {canApproveProd ? (
+                      confirmDeleteInModal ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const removedCode = drillLine.lineCode;
+                              deleteProductionLine(drillLine.id);
+                              setDrillLineId(null);
+                              setConfirmDeleteInModal(false);
+                              notify(
+                                isKo
+                                  ? `${removedCode} 라인이 삭제되었습니다.`
+                                  : `Đã xóa Line ${removedCode}.`
+                              );
+                            }}
+                            className="px-3 py-1.5 bg-[#B91C1C] text-white font-bold cursor-pointer"
+                          >
+                            {isKo ? '정말 삭제 확인' : 'Xác nhận xóa Line này'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteInModal(false)}
+                            className="px-2.5 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
+                          >
+                            {isKo ? '취소' : 'Hủy'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteInModal(true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-[#FCA5A5] text-[#B91C1C] bg-[#FEF2F2] font-semibold hover:bg-[#FEE2E2] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          {isKo ? '라인 삭제' : 'Xóa Line'}
+                        </button>
+                      )
+                    ) : (
+                      <span />
+                    )}
                     <button
                       type="button"
                       onClick={() => {
-                        updateLineOutput(
-                          drillLine.id,
-                          editQty,
-                          editStatus,
-                          canApproveProd ? editPlanned : undefined,
-                          {
-                            varianceNote: editVarianceNote,
-                            ...(editStatus === 'Test / Setup' || drillLine.testRunVerdict
-                              ? { testRunYieldPct: editYieldPct, testRunVerdict: editVerdict }
-                              : {}),
-                          }
-                        );
+                        setEditLineError(null);
+                        const res = updateProductionLine(drillLine.id, {
+                          ...(canApproveProd
+                            ? {
+                                vendorId: editLineVendor,
+                                lineCode: editLineCode,
+                                modelName: editModelName,
+                                shiftLeader: editShiftLeader,
+                                plannedQty: editPlanned,
+                              }
+                            : {}),
+                          actualQty: editQty,
+                          downtimeMinutes: editDowntimeMin,
+                          status: editStatus,
+                          varianceNote: editVarianceNote,
+                          ...(editStatus === 'Test / Setup' || drillLine.testRunVerdict
+                            ? { testRunYieldPct: editYieldPct, testRunVerdict: editVerdict }
+                            : {}),
+                        });
+                        if (!res.ok) {
+                          setEditLineError(res.error || 'Error updating line');
+                          return;
+                        }
+                        const becameHold =
+                          (editStatus === 'Test / Setup' || Boolean(drillLine.testRunVerdict)) &&
+                          editVerdict === 'Hold' &&
+                          drillLine.testRunVerdict !== 'Hold';
                         setDrillLineId(null);
                         notify(
-                          isKo
-                            ? `${drillLine.lineCode} 업데이트 완료`
-                            : `Đã lưu cập nhật Line ${drillLine.lineCode}.`
+                          becameHold
+                            ? isKo
+                              ? `${editLineCode.trim().toUpperCase() || drillLine.lineCode} Hold 저장 → 품질 NCR 자동 발행됨`
+                              : `Đã lưu ${editLineCode.trim().toUpperCase() || drillLine.lineCode} (Hold) — đã tự động lập NCR bên Quality.`
+                            : isKo
+                              ? `${editLineCode.trim().toUpperCase() || drillLine.lineCode} 업데이트 완료`
+                              : `Đã lưu cập nhật Line ${editLineCode.trim().toUpperCase() || drillLine.lineCode}.`
                         );
                       }}
                       className="px-4 py-1.5 bg-[#0B192C] text-white font-semibold cursor-pointer"
@@ -1650,6 +2096,205 @@ export const ProductionPage: React.FC = () => {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ADD PRODUCTION LINE MODAL */}
+      {showAddLine && canApproveProd && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setShowAddLine(false)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAddLineError(null);
+              const res = addProductionLine({
+                vendorId: newLineVendor,
+                lineCode: newLineCode,
+                modelName: newLineModel,
+                status: newLineStatus,
+                plannedQty: newLinePlanned,
+                actualQty: newLineActual,
+                downtimeMinutes: newLineDowntime,
+                shiftLeader: newLineLeader,
+                varianceNote: newLineNote,
+              });
+              if (!res.ok) {
+                setAddLineError(
+                  res.error ||
+                    (isKo ? '라인을 추가할 수 없습니다.' : 'Không thể thêm Line mới.')
+                );
+                return;
+              }
+              setShowAddLine(false);
+              notify(
+                isKo
+                  ? `신규 라인 ${newLineCode.trim().toUpperCase()} 추가 완료`
+                  : `Đã thêm Line ${newLineCode.trim().toUpperCase()} (${newLineVendor}).`
+              );
+            }}
+            className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-lg w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0B192C] text-white px-5 py-3 flex items-center justify-between">
+              <span className="text-sm font-bold">
+                {isKo ? '신규 생산 라인 추가' : 'Thêm Dây chuyền Sản xuất (Line mới)'}
+              </span>
+              <button type="button" onClick={() => setShowAddLine(false)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">Vendor *</label>
+                  <select
+                    disabled={currentUser.vendorScope !== 'ALL'}
+                    value={newLineVendor}
+                    onChange={(e) => {
+                      const nextV = e.target.value as VendorId;
+                      setNewLineVendor(nextV);
+                      const nextIdx = lines.filter((l) => l.vendorId === nextV).length + 1;
+                      setNewLineCode(`${nextV.slice(0, 3)}-L${String(nextIdx).padStart(2, '0')}`);
+                    }}
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-semibold disabled:bg-[#F2EDE1]"
+                  >
+                    {vendors.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.id}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '라인 코드 *' : 'Mã Line *'}
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={newLineCode}
+                    onChange={(e) => setNewLineCode(e.target.value)}
+                    placeholder="VD: KHV-L07"
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-mono-data font-bold uppercase"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '생산 모델명 *' : 'Tên Model sản xuất *'}
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={newLineModel}
+                    onChange={(e) => setNewLineModel(e.target.value)}
+                    placeholder="VD: SM-S950 Frame"
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '라인 반장' : 'Trưởng chuyền (Leader)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={newLineLeader}
+                    onChange={(e) => setNewLineLeader(e.target.value)}
+                    placeholder="VD: Nguyễn Văn A"
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '계획 (Planned)' : 'Kế hoạch'}
+                  </label>
+                  <input
+                    type="number"
+                    min={100}
+                    required
+                    value={newLinePlanned}
+                    onChange={(e) => setNewLinePlanned(Number(e.target.value))}
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-mono-data"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '실적 (Actual)' : 'Thực tế'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newLineActual}
+                    onChange={(e) => setNewLineActual(Number(e.target.value))}
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-mono-data"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '비가동 (분)' : 'Downtime (p)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newLineDowntime}
+                    onChange={(e) => setNewLineDowntime(Number(e.target.value))}
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5 font-mono-data"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">
+                    {isKo ? '초기 상태' : 'Trạng thái'}
+                  </label>
+                  <select
+                    value={newLineStatus}
+                    onChange={(e) => setNewLineStatus(e.target.value as ProductionLine['status'])}
+                    className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
+                  >
+                    <option value="Running">Running</option>
+                    <option value="Test / Setup">Test / Setup</option>
+                    <option value="Stopped">Stopped</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">
+                  {isKo ? '비고' : 'Ghi chú (tùy chọn)'}
+                </label>
+                <input
+                  type="text"
+                  value={newLineNote}
+                  onChange={(e) => setNewLineNote(e.target.value)}
+                  placeholder={isKo ? '예: 신규 SMT 증설 라인' : 'VD: Line mở rộng ca ngày...'}
+                  className="w-full border border-[#D4CCB8] bg-white px-2 py-1.5"
+                />
+              </div>
+              {addLineError && (
+                <div className="bg-[#FEE2E2] border border-[#FCA5A5] text-[#B91C1C] px-3 py-2 font-semibold">
+                  {addLineError}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#D4CCB8]">
+                <button
+                  type="button"
+                  onClick={() => setShowAddLine(false)}
+                  className="px-3 py-1.5 border border-[#D4CCB8] bg-white font-semibold cursor-pointer"
+                >
+                  {isKo ? '취소' : 'Hủy'}
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 bg-[#0B192C] text-white font-bold hover:bg-[#1E3A5F] cursor-pointer"
+                >
+                  {isKo ? '라인 등록' : 'Thêm Line'}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
     </div>

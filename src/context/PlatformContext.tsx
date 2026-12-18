@@ -347,6 +347,37 @@ interface PlatformContextValue extends PersistedState {
       varianceNote?: string;
     }
   ) => void;
+  addProductionLine: (line: {
+    vendorId: VendorId;
+    lineCode: string;
+    modelName: string;
+    status: ProductionLine['status'];
+    plannedQty: number;
+    actualQty: number;
+    downtimeMinutes?: number;
+    shiftLeader?: string;
+    varianceNote?: string;
+  }) => { ok: boolean; id?: string; error?: string };
+  updateProductionLine: (
+    lineId: string,
+    patch: Partial<
+      Pick<
+        ProductionLine,
+        | 'vendorId'
+        | 'lineCode'
+        | 'modelName'
+        | 'status'
+        | 'plannedQty'
+        | 'actualQty'
+        | 'downtimeMinutes'
+        | 'shiftLeader'
+        | 'testRunYieldPct'
+        | 'testRunVerdict'
+        | 'varianceNote'
+      >
+    >
+  ) => { ok: boolean; error?: string };
+  deleteProductionLine: (lineId: string) => void;
   updateManpowerDept: (
     vendorId: VendorId,
     actual: number,
@@ -1606,6 +1637,55 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const cascadeEquipmentToLines = (
+    prevLines: ProductionLine[],
+    nextEquipment: EquipmentItem[],
+    changedEq: EquipmentItem | undefined,
+    opts: { canApproveEqm: boolean; ticketId?: string }
+  ): ProductionLine[] => {
+    if (!changedEq || !changedEq.lineCode) return prevLines;
+    if (changedEq.status === 'Breakdown') {
+      return prevLines.map((l) => {
+        if (l.vendorId !== changedEq.vendorId || l.lineCode !== changedEq.lineCode) return l;
+        const nextOee = Math.max(40, Math.round((l.actualQty / Math.max(1, l.plannedQty)) * 80));
+        return {
+          ...l,
+          status: 'Stopped' as const,
+          oee: nextOee,
+          varianceNote: `[EQM Auto] Dừng Line do sự cố thiết bị ${changedEq.machineCode}${opts.ticketId ? ` (${opts.ticketId})` : ''}`,
+        };
+      });
+    }
+    if (changedEq.status === 'Running') {
+      const stillBroken = nextEquipment.some(
+        (eq) =>
+          eq.id !== changedEq.id &&
+          eq.vendorId === changedEq.vendorId &&
+          eq.lineCode === changedEq.lineCode &&
+          eq.status === 'Breakdown'
+      );
+      if (stillBroken) return prevLines;
+      return prevLines.map((l) => {
+        if (l.vendorId !== changedEq.vendorId || l.lineCode !== changedEq.lineCode) return l;
+        if (l.status !== 'Stopped' || !l.varianceNote?.startsWith('[EQM Auto]')) return l;
+        if (!opts.canApproveEqm) {
+          return {
+            ...l,
+            varianceNote: `[EQM Auto] Thiết bị ${changedEq.machineCode} đã sửa xong — chờ Manager mở lại Running`,
+          };
+        }
+        const nextOee = Math.min(99, Math.round((l.actualQty / Math.max(1, l.plannedQty)) * 100));
+        return {
+          ...l,
+          status: 'Running' as const,
+          oee: nextOee,
+          varianceNote: `[EQM Auto] ${changedEq.machineCode} đã khắc phục xong — Line chạy lại`,
+        };
+      });
+    }
+    return prevLines;
+  };
+
   const addMaintenanceEvent: PlatformContextValue['addMaintenanceEvent'] = (ev) => {
     if (!currentUser.canEdit) return;
     if (currentUser.vendorScope !== 'ALL' && ev.vendorId !== currentUser.vendorScope) return;
@@ -1645,21 +1725,32 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
           : null;
 
+      const nextEqm =
+        ev.type === 'CM'
+          ? prev.equipment.map((eq) =>
+              eq.id === ev.machineId ? { ...eq, status: 'Breakdown' as const } : eq
+            )
+          : ev.type === 'PM'
+            ? prev.equipment.map((eq) =>
+                eq.id === ev.machineId && eq.pmStatus !== 'Overdue'
+                  ? { ...eq, pmStatus: 'Upcoming' as const }
+                  : eq
+              )
+            : prev.equipment;
+      const changedEq = nextEqm.find((eq) => eq.id === ev.machineId);
+      const nextLines =
+        ev.type === 'CM'
+          ? cascadeEquipmentToLines(prev.lines, nextEqm, changedEq, {
+              canApproveEqm: currentUser.canCreate && currentUser.canEdit,
+              ticketId: id,
+            })
+          : prev.lines;
+
       return {
         ...prev,
         maintenanceEvents: [{ ...ev, id }, ...prev.maintenanceEvents],
-        equipment:
-          ev.type === 'CM'
-            ? prev.equipment.map((eq) =>
-                eq.id === ev.machineId ? { ...eq, status: 'Breakdown' } : eq
-              )
-            : ev.type === 'PM'
-              ? prev.equipment.map((eq) =>
-                  eq.id === ev.machineId && eq.pmStatus !== 'Overdue'
-                    ? { ...eq, pmStatus: 'Upcoming' }
-                    : eq
-                )
-              : prev.equipment,
+        equipment: nextEqm,
+        lines: nextLines,
         articles: autoArticle ? [autoArticle, ...prev.articles] : prev.articles,
         auditLogs: appendLog(prev, `Tạo phiếu ${id}`, `${ev.vendorId} · ${ev.machineCode}`),
       };
@@ -1697,6 +1788,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             return { ...eq, status: 'Running' as const };
           })
         : prev.equipment;
+      const changedEq = isCompleting ? nextEqm.find((eq) => eq.id === targetEv.machineId) : undefined;
+      const nextLines = cascadeEquipmentToLines(prev.lines, nextEqm, changedEq, { canApproveEqm });
 
       return {
         ...prev,
@@ -1704,6 +1797,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           m.id === id ? { ...m, ...safePatch } : m
         ),
         equipment: nextEqm,
+        lines: nextLines,
         auditLogs: appendLog(prev, `Cập nhật bảo trì ${id}`, safePatch.repairStatus || 'EQM'),
       };
     });
@@ -1722,9 +1816,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!canApproveEqm && (patch.pmStatus === 'Completed' || patch.status === 'Running')) {
         return prev;
       }
+      const nextEqm = prev.equipment.map((eq) => (eq.id === id ? { ...eq, ...patch } : eq));
+      const changedEq = nextEqm.find((eq) => eq.id === id);
+      const nextLines =
+        patch.status !== undefined
+          ? cascadeEquipmentToLines(prev.lines, nextEqm, changedEq, { canApproveEqm })
+          : prev.lines;
       return {
         ...prev,
-        equipment: prev.equipment.map((eq) => (eq.id === id ? { ...eq, ...patch } : eq)),
+        equipment: nextEqm,
+        lines: nextLines,
         auditLogs: appendLog(prev, `Cập nhật thiết bị ${id}`, patch.status || patch.pmStatus || 'EQM'),
       };
     });
@@ -1782,11 +1883,77 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateTransferStatus: PlatformContextValue['updateTransferStatus'] = (id, status) => {
     if (!canManageEqmTransfer()) return;
-    setState((prev) => ({
-      ...prev,
-      transfers: prev.transfers.map((tr) => (tr.id === id ? { ...tr, status } : tr)),
-      auditLogs: appendLog(prev, `Cập nhật điều chuyển ${id}`, status),
-    }));
+    setState((prev) => {
+      const targetTr = prev.transfers.find((tr) => tr.id === id);
+      if (!targetTr) return prev;
+      const isCompleting = status === 'Completed' && targetTr.status !== 'Completed';
+      let nextEquipment = prev.equipment;
+      let nextLines = prev.lines;
+      let logDetail: string = status;
+
+      if (isCompleting) {
+        const destLine =
+          prev.lines.find((l) => l.vendorId === targetTr.toVendor)?.lineCode ||
+          `${targetTr.toVendor.slice(0, 3)}-L01`;
+        const codeUpper = targetTr.machineCode.trim().toUpperCase();
+        const existingIdx = prev.equipment.findIndex(
+          (eq) => eq.machineCode.trim().toUpperCase() === codeUpper
+        );
+        if (existingIdx >= 0) {
+          const oldEq = prev.equipment[existingIdx];
+          nextEquipment = prev.equipment.map((eq, idx) =>
+            idx === existingIdx
+              ? {
+                  ...eq,
+                  vendorId: targetTr.toVendor,
+                  lineCode: destLine,
+                  status: 'Setup' as const,
+                  setupSteps: [true, false, false, false, false],
+                }
+              : eq
+          );
+          if (oldEq.status === 'Breakdown' && oldEq.lineCode) {
+            nextLines = cascadeEquipmentToLines(
+              prev.lines,
+              nextEquipment,
+              { ...oldEq, status: 'Running' },
+              { canApproveEqm: true }
+            );
+          }
+        } else {
+          const newEq: EquipmentItem = {
+            id: `eq-trf-${Date.now()}`,
+            machineCode: codeUpper,
+            name: targetTr.machineName,
+            category: codeUpper.includes('AOI')
+              ? 'AOI Inspection'
+              : codeUpper.includes('SMT')
+                ? 'SMT Placer'
+                : 'CNC Machining',
+            vendorId: targetTr.toVendor,
+            lineCode: destLine,
+            status: 'Setup',
+            availabilityPct: 92.0,
+            utilizationPct: 0,
+            lastPmDate: targetTr.transferDate || '2026-12-08',
+            nextPmDate: '2027-01-15',
+            pmStatus: 'Upcoming',
+            serialNumber: `TRF-${targetTr.id}`,
+            setupSteps: [true, false, false, false, false],
+          };
+          nextEquipment = [newEq, ...prev.equipment];
+        }
+        logDetail = `Completed · Đã chuyển ${codeUpper} sang sổ máy ${targetTr.toVendor} (${destLine})`;
+      }
+
+      return {
+        ...prev,
+        transfers: prev.transfers.map((tr) => (tr.id === id ? { ...tr, status } : tr)),
+        equipment: nextEquipment,
+        lines: nextLines,
+        auditLogs: appendLog(prev, `Cập nhật điều chuyển ${id}`, logDetail),
+      };
+    });
   };
 
   const addNcr: PlatformContextValue['addNcr'] = (ncr) => {
@@ -2088,6 +2255,50 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const buildHoldNcrIfNeeded = (
+    prevNcrs: NcrRecord[],
+    opts: {
+      vendorId: VendorId;
+      lineCode: string;
+      modelName: string;
+      shiftLeader: string;
+      actualQty: number;
+      yieldPct?: number;
+      varianceNote?: string;
+    }
+  ): NcrRecord | null => {
+    const alreadyOpen = prevNcrs.some(
+      (n) =>
+        n.vendorId === opts.vendorId &&
+        n.lineCode === opts.lineCode &&
+        n.status !== 'Closed' &&
+        n.defectType.startsWith('[Test Run Hold]')
+    );
+    if (alreadyOpen) return null;
+    const fpy = opts.yieldPct ?? 92;
+    const failRate = Math.max(1, 100 - fpy);
+    const estDefects = Math.max(
+      1,
+      Math.round((Math.max(100, opts.actualQty) * failRate) / 100)
+    );
+    return {
+      id: `NCR-${412 + prevNcrs.length}`,
+      vendorId: opts.vendorId,
+      lineCode: opts.lineCode,
+      defectType: `[Test Run Hold] ${opts.modelName}`,
+      defectQty: estDefects,
+      severity: fpy < 90 ? 'Cao' : 'Trung bình',
+      rootCause:
+        opts.varianceNote?.trim() ||
+        `Test Run FPY ${fpy}% chưa đạt chuẩn xuất chuyền (Auto-linked from Production)`,
+      correctiveAction:
+        'Cách ly lô Test Run (Hold), kiểm tra 100% thông số công đoạn và xác nhận lại trước khi chạy.',
+      owner: opts.shiftLeader || currentUser.name,
+      deadline: '2026-12-10',
+      status: 'Open',
+    };
+  };
+
   const updateLineOutput: PlatformContextValue['updateLineOutput'] = (
     lineId,
     actualQty,
@@ -2149,6 +2360,19 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             })
           : [{ date: '08 Dec', planned: nextPlanned, actual: nextActual, downtimeMin: target.downtimeMinutes }];
 
+      const autoHoldNcr =
+        safeVerdict === 'Hold' && target.testRunVerdict !== 'Hold'
+          ? buildHoldNcrIfNeeded(prev.ncrs, {
+              vendorId: target.vendorId,
+              lineCode: target.lineCode,
+              modelName: target.modelName,
+              shiftLeader: target.shiftLeader,
+              actualQty: nextActual,
+              yieldPct: nextYield,
+              varianceNote: nextVarianceNote,
+            })
+          : null;
+
       return {
         ...prev,
         lines: prev.lines.map((l) =>
@@ -2166,10 +2390,249 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               }
             : l
         ),
+        ncrs: autoHoldNcr ? [autoHoldNcr, ...prev.ncrs] : prev.ncrs,
         auditLogs: appendLog(
           prev,
           `Cập nhật Line ${target.lineCode}`,
-          `KH: ${nextPlanned.toLocaleString()} · TT: ${nextActual.toLocaleString()} · ${safeStatus}${safeVerdict ? ` (${safeVerdict})` : ''}`
+          `KH: ${nextPlanned.toLocaleString()} · TT: ${nextActual.toLocaleString()} · ${safeStatus}${safeVerdict ? ` (${safeVerdict})` : ''}${autoHoldNcr ? ` · Tự động tạo ${autoHoldNcr.id}` : ''}`
+        ),
+      };
+    });
+  };
+
+  const addProductionLine: PlatformContextValue['addProductionLine'] = (input) => {
+    if (!currentUser.canCreate || !currentUser.canEdit) {
+      return { ok: false, error: 'Missing create/edit permission' };
+    }
+    if (!canManualInputForModule('production')) {
+      return { ok: false, error: 'Production is locked to 100% API Auto mode' };
+    }
+    const targetVendor =
+      currentUser.vendorScope !== 'ALL' ? currentUser.vendorScope : input.vendorId;
+    const cleanCode = input.lineCode.trim().toUpperCase();
+    const cleanModel = input.modelName.trim();
+    if (!cleanCode || !cleanModel) {
+      return { ok: false, error: 'Line code and model name are required' };
+    }
+    const duplicate = state.lines.some(
+      (l) => l.lineCode.trim().toUpperCase() === cleanCode
+    );
+    if (duplicate) {
+      return { ok: false, error: `Line ${cleanCode} already exists` };
+    }
+
+    const safePlanned = Math.max(100, Math.round(Number(input.plannedQty) || 10000));
+    const safeActual = Math.max(0, Math.round(Number(input.actualQty) || 0));
+    const safeDowntime = Math.max(0, Math.round(Number(input.downtimeMinutes) || 0));
+    const calcOee =
+      input.status === 'Stopped'
+        ? Math.max(40, Math.round((safeActual / Math.max(1, safePlanned)) * 80))
+        : Math.min(99, Math.round((safeActual / Math.max(1, safePlanned)) * 100));
+    const newId = `line-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const newLine: ProductionLine = {
+      id: newId,
+      vendorId: targetVendor,
+      lineCode: cleanCode,
+      modelName: cleanModel,
+      status: input.status,
+      plannedQty: safePlanned,
+      actualQty: safeActual,
+      oee: calcOee,
+      downtimeMinutes: safeDowntime,
+      shiftLeader: input.shiftLeader?.trim() || 'Line Leader',
+      varianceNote: input.varianceNote?.trim() || undefined,
+      ...(input.status === 'Test / Setup'
+        ? { testRunYieldPct: 92, testRunVerdict: 'Pending' as const }
+        : {}),
+      dailyLogs: [
+        {
+          date: '08 Dec',
+          planned: safePlanned,
+          actual: safeActual,
+          downtimeMin: safeDowntime,
+        },
+      ],
+    };
+
+    setState((prev) => ({
+      ...prev,
+      lines: [newLine, ...prev.lines],
+      auditLogs: appendLog(
+        prev,
+        `Thêm Line ${cleanCode}`,
+        `${targetVendor} · ${cleanModel} · KH ${safePlanned.toLocaleString()}`
+      ),
+    }));
+    return { ok: true, id: newId };
+  };
+
+  const updateProductionLine: PlatformContextValue['updateProductionLine'] = (
+    lineId,
+    patch
+  ) => {
+    if (!currentUser.canEdit) {
+      return { ok: false, error: 'Missing edit permission' };
+    }
+    if (!canManualInputForModule('production')) {
+      return { ok: false, error: 'Production is locked to 100% API Auto mode' };
+    }
+    const target = state.lines.find((l) => l.id === lineId);
+    if (!target) return { ok: false, error: 'Line not found' };
+    if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+      return { ok: false, error: 'Vendor scope restriction' };
+    }
+
+    const canApproveProd = currentUser.canCreate && currentUser.canEdit;
+    const nextCode =
+      canApproveProd && patch.lineCode !== undefined
+        ? patch.lineCode.trim().toUpperCase() || target.lineCode
+        : target.lineCode;
+
+    if (
+      nextCode !== target.lineCode &&
+      state.lines.some((l) => l.id !== lineId && l.lineCode.trim().toUpperCase() === nextCode)
+    ) {
+      return { ok: false, error: `Line ${nextCode} already exists` };
+    }
+
+    const nextVendor: VendorId =
+      canApproveProd && currentUser.vendorScope === 'ALL' && patch.vendorId
+        ? patch.vendorId
+        : target.vendorId;
+    const nextModel =
+      canApproveProd && patch.modelName !== undefined
+        ? patch.modelName.trim() || target.modelName
+        : target.modelName;
+    const nextLeader =
+      canApproveProd && patch.shiftLeader !== undefined
+        ? patch.shiftLeader.trim() || target.shiftLeader
+        : target.shiftLeader;
+
+    const requestedStatus = patch.status ?? target.status;
+    const safeStatus: ProductionLine['status'] =
+      !canApproveProd && target.status !== 'Running' && requestedStatus === 'Running'
+        ? target.status
+        : requestedStatus;
+
+    const nextPlanned =
+      canApproveProd && patch.plannedQty !== undefined && !Number.isNaN(patch.plannedQty)
+        ? Math.max(100, Math.round(patch.plannedQty))
+        : target.plannedQty;
+    const nextActual =
+      patch.actualQty !== undefined && !Number.isNaN(patch.actualQty)
+        ? Math.max(0, Math.round(patch.actualQty))
+        : target.actualQty;
+    const nextDowntime =
+      patch.downtimeMinutes !== undefined && !Number.isNaN(patch.downtimeMinutes)
+        ? Math.max(0, Math.round(patch.downtimeMinutes))
+        : target.downtimeMinutes;
+
+    const nextOee =
+      safeStatus === 'Stopped'
+        ? Math.max(40, Math.round((nextActual / Math.max(1, nextPlanned)) * 80))
+        : Math.min(99, Math.round((nextActual / Math.max(1, nextPlanned)) * 100));
+
+    const nextYield =
+      patch.testRunYieldPct !== undefined && !Number.isNaN(patch.testRunYieldPct)
+        ? Math.max(0, Math.min(100, Math.round(patch.testRunYieldPct * 10) / 10))
+        : target.testRunYieldPct;
+
+    const safeVerdict: ProductionLine['testRunVerdict'] =
+      patch.testRunVerdict !== undefined
+        ? !canApproveProd && patch.testRunVerdict === 'Pass'
+          ? target.testRunVerdict ?? 'Pending'
+          : patch.testRunVerdict
+        : target.testRunVerdict;
+
+    const nextVarianceNote =
+      patch.varianceNote !== undefined ? patch.varianceNote.trim() : target.varianceNote;
+
+    const actualDelta = nextActual - target.actualQty;
+    const plannedDelta = nextPlanned - target.plannedQty;
+    const nextDailyLogs =
+      target.dailyLogs.length > 0
+        ? target.dailyLogs.map((log, idx) =>
+            idx !== target.dailyLogs.length - 1
+              ? log
+              : {
+                  ...log,
+                  planned: Math.max(0, log.planned + plannedDelta),
+                  actual: Math.max(0, log.actual + actualDelta),
+                  downtimeMin: nextDowntime,
+                }
+          )
+        : [
+            {
+              date: '08 Dec',
+              planned: nextPlanned,
+              actual: nextActual,
+              downtimeMin: nextDowntime,
+            },
+          ];
+
+    setState((prev) => {
+      const autoHoldNcr =
+        safeVerdict === 'Hold' && target.testRunVerdict !== 'Hold'
+          ? buildHoldNcrIfNeeded(prev.ncrs, {
+              vendorId: nextVendor,
+              lineCode: nextCode,
+              modelName: nextModel,
+              shiftLeader: nextLeader,
+              actualQty: nextActual,
+              yieldPct: nextYield,
+              varianceNote: nextVarianceNote,
+            })
+          : null;
+      return {
+        ...prev,
+        lines: prev.lines.map((l) =>
+          l.id === lineId
+            ? {
+                ...l,
+                vendorId: nextVendor,
+                lineCode: nextCode,
+                modelName: nextModel,
+                shiftLeader: nextLeader,
+                plannedQty: nextPlanned,
+                actualQty: nextActual,
+                downtimeMinutes: nextDowntime,
+                status: safeStatus,
+                oee: nextOee,
+                testRunYieldPct: nextYield,
+                testRunVerdict: safeVerdict,
+                varianceNote: nextVarianceNote,
+                dailyLogs: nextDailyLogs,
+              }
+            : l
+        ),
+        ncrs: autoHoldNcr ? [autoHoldNcr, ...prev.ncrs] : prev.ncrs,
+        auditLogs: appendLog(
+          prev,
+          `Chỉnh sửa Line ${nextCode}`,
+          `${nextVendor} · ${nextModel} · KH ${nextPlanned.toLocaleString()} · TT ${nextActual.toLocaleString()} · ${safeStatus}${autoHoldNcr ? ` · Tự động tạo ${autoHoldNcr.id}` : ''}`
+        ),
+      };
+    });
+    return { ok: true };
+  };
+
+  const deleteProductionLine: PlatformContextValue['deleteProductionLine'] = (lineId) => {
+    if (!currentUser.canCreate || !currentUser.canEdit) return;
+    if (!canManualInputForModule('production')) return;
+    setState((prev) => {
+      const target = prev.lines.find((l) => l.id === lineId);
+      if (!target) return prev;
+      if (currentUser.vendorScope !== 'ALL' && target.vendorId !== currentUser.vendorScope) {
+        return prev;
+      }
+      return {
+        ...prev,
+        lines: prev.lines.filter((l) => l.id !== lineId),
+        auditLogs: appendLog(
+          prev,
+          `Xóa Line ${target.lineCode}`,
+          `${target.vendorId} · ${target.modelName}`
         ),
       };
     });
@@ -3956,6 +4419,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addAuditChecksheet,
         updateAuditChecksheet,
         updateLineOutput,
+        addProductionLine,
+        updateProductionLine,
+        deleteProductionLine,
         updateManpowerDept,
         updateMaterial,
         addMaterial,

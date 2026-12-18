@@ -260,8 +260,8 @@ export const EqmPage: React.FC = () => {
     setShowNewCmModal(false);
     notify(
       isKo
-        ? `${machine.machineCode} CM 고장 신고 접수 완료`
-        : `Đã báo hỏng CM cho ${machine.machineCode} (${machine.vendorId}).`
+        ? `${machine.machineCode} CM 고장 신고 완료 (생산 라인 ${machine.lineCode} → 정지 연동)`
+        : `Đã báo hỏng CM ${machine.machineCode} — Line ${machine.lineCode} (${machine.vendorId}) tự động chuyển Stopped.`
     );
   };
 
@@ -1201,22 +1201,39 @@ export const EqmPage: React.FC = () => {
                       <td className="py-2.5 px-3 text-[#475569]">{tr.reason}</td>
                       <td className="py-2.5 px-3 font-mono-data">{tr.transferDate}</td>
                       <td className="py-2.5 px-3">
-                        {canManageTransfer ? (
-                          <select
-                            aria-label={`Transfer status for ${tr.id}`}
-                            value={tr.status}
-                            onChange={(e) =>
-                              updateTransferStatus(tr.id, e.target.value as EquipmentTransfer['status'])
-                            }
-                            className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-bold cursor-pointer"
-                          >
-                            <option value="Approved">Approved</option>
-                            <option value="In Transit">In Transit</option>
-                            <option value="Completed">Completed</option>
-                          </select>
-                        ) : (
-                          <span className="font-bold text-[#15803D]">{tr.status}</span>
-                        )}
+                        <div className="flex flex-col items-start gap-1">
+                          {canManageTransfer ? (
+                            <select
+                              aria-label={`Transfer status for ${tr.id}`}
+                              value={tr.status}
+                              onChange={(e) => {
+                                const nextSt = e.target.value as EquipmentTransfer['status'];
+                                updateTransferStatus(tr.id, nextSt);
+                                if (nextSt === 'Completed') {
+                                  notify(
+                                    isKo
+                                      ? `${tr.machineCode} 이관 완료 → ${tr.toVendor} 설비대장에 자동 반영됨 (Setup 상태)`
+                                      : `Hoàn tất ${tr.id}: Đã nhập ${tr.machineCode} vào Sổ thiết bị ${tr.toVendor} (Setup).`
+                                  );
+                                }
+                              }}
+                              className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-0.5 text-xs font-bold cursor-pointer"
+                            >
+                              <option value="Approved">Approved</option>
+                              <option value="In Transit">In Transit</option>
+                              <option value="Completed">Completed</option>
+                            </select>
+                          ) : (
+                            <span className="font-bold text-[#15803D]">{tr.status}</span>
+                          )}
+                          {tr.status === 'Completed' && (
+                            <span className="text-[10px] font-semibold text-[#15803D]">
+                              {isKo
+                                ? `→ ${tr.toVendor} 설비대장 반영됨`
+                                : `→ Đã nhập sổ máy ${tr.toVendor}`}
+                            </span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -1310,11 +1327,23 @@ export const EqmPage: React.FC = () => {
                     <select
                       aria-label="Machine Status"
                       value={selectedMachine.status}
-                      onChange={(e) =>
-                        updateEquipment(selectedMachine.id, {
-                          status: e.target.value as EquipmentItem['status'],
-                        })
-                      }
+                      onChange={(e) => {
+                        const nextStatus = e.target.value as EquipmentItem['status'];
+                        updateEquipment(selectedMachine.id, { status: nextStatus });
+                        if (nextStatus === 'Breakdown') {
+                          notify(
+                            isKo
+                              ? `${selectedMachine.machineCode} 고장 전환 → 생산 라인 ${selectedMachine.lineCode} 정지 연동`
+                              : `${selectedMachine.machineCode} chuyển Breakdown — Line ${selectedMachine.lineCode} tự động Stopped.`
+                          );
+                        } else if (nextStatus === 'Running' && selectedMachine.status === 'Breakdown') {
+                          notify(
+                            isKo
+                              ? `${selectedMachine.machineCode} 가동 복귀 → 라인 ${selectedMachine.lineCode} 상태 확인`
+                              : `${selectedMachine.machineCode} đã Running trở lại — đã đồng bộ Line ${selectedMachine.lineCode}.`
+                          );
+                        }
+                      }}
                       className="border border-[#D4CCB8] bg-[#FAF7F0] px-2 py-1 font-semibold cursor-pointer"
                     >
                       <option value="Running" disabled={!canApproveEqm}>
@@ -1860,6 +1889,35 @@ export const EqmPage: React.FC = () => {
               </button>
             </div>
             <div className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-bold mb-1">
+                  {isKo ? '설비대장에서 기존 설비 빠른 선택 (선택)' : 'Chọn nhanh máy có sẵn từ Sổ thiết bị (tùy chọn)'}
+                </label>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const picked = equipment.find((eq) => eq.id === e.target.value);
+                    if (!picked) return;
+                    setTrMachineCode(picked.machineCode);
+                    setTrMachineName(picked.name);
+                    setTrFromVendor(picked.vendorId);
+                    if (trToVendor === picked.vendorId) {
+                      const alt = vendors.find((v) => v.id !== picked.vendorId);
+                      if (alt) setTrToVendor(alt.id);
+                    }
+                  }}
+                  className="w-full border border-[#D4CCB8] bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">
+                    {isKo ? '— 직접 입력 또는 기존 설비 선택 —' : '— Tự nhập máy mới hoặc chọn từ danh sách —'}
+                  </option>
+                  {equipment.map((eq) => (
+                    <option key={eq.id} value={eq.id}>
+                      {eq.machineCode} · {eq.vendorId} ({eq.lineCode}) — {eq.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold mb-1">{isKo ? '설비 코드 *' : 'Mã thiết bị *'}</label>

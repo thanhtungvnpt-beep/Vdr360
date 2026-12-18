@@ -436,9 +436,13 @@ function checkVendorScopeViolation(
   }
 
   if (role.startsWith('Line/QA Clerk')) {
+    const prevLines = Array.isArray(prevPayload.lines) ? prevPayload.lines : [];
+    const nextLines = Array.isArray(nextPayload.lines) ? nextPayload.lines : [];
+    if (nextLines.length !== prevLines.length) {
+      return `Permission denied (${role}): adding or removing Production Lines requires Manager, Planner, or Admin.`;
+    }
     for (const createKey of [
       'issues',
-      'ncrs',
       'capas',
       'articles',
       'materials',
