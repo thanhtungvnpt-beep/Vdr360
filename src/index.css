@@ -13,21 +13,40 @@
     --crimson-alert: #B91C1C;
     --amber-warn: #B45309;
     --forest-ok: #15803D;
+
+    --font-display: 'Playfair Display', 'Noto Serif KR', Georgia, 'Times New Roman', serif;
+    --font-editorial: 'Playfair Display', 'Noto Serif KR', Georgia, 'Times New Roman', serif;
+    --font-sans-ui: 'Public Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono-num: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  :root[data-font-theme='broadsheet'] {
+    --font-display: 'Playfair Display', 'Noto Serif KR', Georgia, serif;
+    --font-editorial: 'Newsreader', 'Noto Serif KR', Georgia, serif;
+    --font-sans-ui: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono-num: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  :root[data-font-theme='vintage'] {
+    --font-display: 'Cormorant Garamond', 'Noto Serif KR', Georgia, serif;
+    --font-editorial: 'Lora', 'Noto Serif KR', Georgia, serif;
+    --font-sans-ui: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono-num: 'Courier Prime', ui-monospace, SFMono-Regular, monospace;
   }
 
   body {
-    font-family: 'Public Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: var(--font-sans-ui);
     background-color: #F4EFE4;
     color: var(--ink-primary);
   }
 }
 
 .font-serif-editorial {
-  font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  font-family: var(--font-editorial);
 }
 
 .font-mono-data {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -36,8 +55,44 @@
 }
 
 .editorial-headline {
-  font-family: 'Playfair Display', Georgia, serif;
+  font-family: var(--font-display);
   text-wrap: balance;
+}
+
+.font-sample-default {
+  font-family: 'Public Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.font-sample-default .sample-title {
+  font-family: 'Playfair Display', 'Noto Serif KR', Georgia, serif;
+}
+.font-sample-default .sample-mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-sample-broadsheet {
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.font-sample-broadsheet .sample-title {
+  font-family: 'Newsreader', 'Noto Serif KR', Georgia, serif;
+}
+.font-sample-broadsheet .sample-mono {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-sample-vintage {
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.font-sample-vintage .sample-title {
+  font-family: 'Cormorant Garamond', 'Noto Serif KR', Georgia, serif;
+}
+.font-sample-vintage .sample-body {
+  font-family: 'Lora', 'Noto Serif KR', Georgia, serif;
+}
+.font-sample-vintage .sample-mono {
+  font-family: 'Courier Prime', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .newspaper-rule-double {

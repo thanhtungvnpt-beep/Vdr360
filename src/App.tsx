@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { PlatformProvider, usePlatform } from './context/PlatformContext';
 import { GlobalNav } from './components/GlobalNav';
@@ -51,6 +51,17 @@ const WorkspaceShell: React.FC = () => {
   const [gatePassword, setGatePassword] = useState('');
   const [gateBusy, setGateBusy] = useState(false);
   const isKo = language === 'ko';
+
+  useEffect(() => {
+    try {
+      const savedTheme = window.localStorage.getItem('vendor360_font_theme_v1');
+      if (savedTheme === 'broadsheet' || savedTheme === 'vintage' || savedTheme === 'default') {
+        document.documentElement.dataset.fontTheme = savedTheme;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   if (authStatus.strictLoginGate && !isAuthenticatedSession) {
     const activeUsers = users.filter((u) => u.active !== false);

@@ -61,6 +61,8 @@ import {
   trNotification,
 } from '../i18n/translations';
 import { DataIngestionMode, IngestionModuleId, PageId, VendorId } from '../types/platform';
+import fontOptionOneImg from '../assets/images/font_option_one_1797559115574.jpg';
+import fontOptionTwoImg from '../assets/images/font_option_two_1797559117307.jpg';
 
 export const ArticleModal: React.FC = () => {
   const {
@@ -2351,6 +2353,26 @@ export const SettingsModal: React.FC<{
   const [confirmRemoveAiId, setConfirmRemoveAiId] = useState<string | null>(null);
   const [aiModelNotice, setAiModelNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [ingestionNotice, setIngestionNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [fontTheme, setFontTheme] = useState<'default' | 'broadsheet' | 'vintage'>(() => {
+    try {
+      const saved = window.localStorage.getItem('vendor360_font_theme_v1');
+      if (saved === 'broadsheet' || saved === 'vintage') return saved;
+    } catch {
+      // ignore
+    }
+    return 'default';
+  });
+  const [zoomedFontImg, setZoomedFontImg] = useState<{ src: string; title: string } | null>(null);
+
+  const applyFontTheme = (next: 'default' | 'broadsheet' | 'vintage') => {
+    setFontTheme(next);
+    document.documentElement.dataset.fontTheme = next;
+    try {
+      window.localStorage.setItem('vendor360_font_theme_v1', next);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     if (open) {
@@ -2507,6 +2529,198 @@ export const SettingsModal: React.FC<{
                 한국어
               </button>
             </div>
+          </div>
+
+          {/* Classic Typography Theme & Live Preview + Reference Mockup Gallery */}
+          <div className="bg-white border border-[#D4CCB8] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] pb-2">
+              <div>
+                <div className="font-bold uppercase tracking-wider text-[#0B192C]">
+                  {isKo ? '신문 서체 스타일 & 미리보기' : 'Kiểu chữ Báo Cổ điển & Xem trước trực tiếp'}
+                </div>
+                <div className="text-[11px] text-[#64748B]">
+                  {isKo
+                    ? '클릭 한 번으로 전체 화면의 서체를 즉시 전환할 수 있습니다.'
+                    : 'Chạm chọn từng mẫu để xem chữ Tiếng Việt thật & đổi font toàn hệ thống ngay lập tức.'}
+                </div>
+              </div>
+              <span className="px-2 py-0.5 bg-[#FAF7F0] border border-[#D4CCB8] font-mono-data text-[10px] font-bold text-[#0B192C]">
+                {fontTheme === 'broadsheet'
+                  ? isKo
+                    ? '선택: Mẫu 1 (Financial Broadsheet)'
+                    : 'Đang dùng: Mẫu 1 (Báo Tài Chính)'
+                  : fontTheme === 'vintage'
+                    ? isKo
+                      ? '선택: Mẫu 2 (Vintage Press)'
+                      : 'Đang dùng: Mẫu 2 (Báo In Xưa)'
+                    : isKo
+                      ? '선택: 기본 (Hiện tại)'
+                      : 'Đang dùng: Mặc định'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {/* Default */}
+              <button
+                type="button"
+                onClick={() => applyFontTheme('default')}
+                className={`text-left border p-3 transition-colors cursor-pointer font-sample-default ${
+                  fontTheme === 'default'
+                    ? 'border-2 border-[#0B192C] bg-[#FAF7F0]'
+                    : 'border-[#D4CCB8] bg-white hover:border-[#0B192C]'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#64748B] mb-1">
+                  <span className="font-bold">{isKo ? '기본값' : 'Mặc định'}</span>
+                  {fontTheme === 'default' && <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D]" />}
+                </div>
+                <div className="sample-title text-base font-bold text-[#14181F] leading-tight">
+                  VENDOR DAILY · Điều hành
+                </div>
+                <div className="text-[11px] text-[#475569] mt-1">
+                  Playfair Display + Public Sans
+                </div>
+                <div className="sample-mono text-[11px] font-bold text-[#0B192C] mt-1.5">
+                  KHV 94.2% · OEE 86.4%
+                </div>
+              </button>
+
+              {/* Option 1: Financial Broadsheet */}
+              <button
+                type="button"
+                onClick={() => applyFontTheme('broadsheet')}
+                className={`text-left border p-3 transition-colors cursor-pointer font-sample-broadsheet ${
+                  fontTheme === 'broadsheet'
+                    ? 'border-2 border-[#0B192C] bg-[#FAF7F0]'
+                    : 'border-[#D4CCB8] bg-white hover:border-[#0B192C]'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#B91C1C] mb-1">
+                  <span className="font-bold">{isKo ? '샘플 1 · 금융 신문' : 'Mẫu 1 · Báo Tài Chính'}</span>
+                  {fontTheme === 'broadsheet' && <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D]" />}
+                </div>
+                <div className="sample-title text-base font-bold text-[#14181F] leading-tight">
+                  VENDOR DAILY · Điều hành
+                </div>
+                <div className="text-[11px] text-[#475569] mt-1">
+                  Newsreader + IBM Plex
+                </div>
+                <div className="sample-mono text-[11px] font-bold text-[#0B192C] mt-1.5">
+                  KHV 94.2% · OEE 86.4%
+                </div>
+              </button>
+
+              {/* Option 2: Vintage Press */}
+              <button
+                type="button"
+                onClick={() => applyFontTheme('vintage')}
+                className={`text-left border p-3 transition-colors cursor-pointer font-sample-vintage ${
+                  fontTheme === 'vintage'
+                    ? 'border-2 border-[#0B192C] bg-[#FAF7F0]'
+                    : 'border-[#D4CCB8] bg-white hover:border-[#0B192C]'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#B45309] mb-1">
+                  <span className="font-bold">{isKo ? '샘플 2 · 클래식 인쇄' : 'Mẫu 2 · Báo In Xưa'}</span>
+                  {fontTheme === 'vintage' && <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D]" />}
+                </div>
+                <div className="sample-title text-lg font-bold text-[#14181F] leading-tight">
+                  VENDOR DAILY · Điều hành
+                </div>
+                <div className="sample-body text-[11px] text-[#475569] mt-1">
+                  Cormorant + Lora + Courier
+                </div>
+                <div className="sample-mono text-[11px] font-bold text-[#0B192C] mt-1.5">
+                  KHV 94.2% · OEE 86.4%
+                </div>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="border border-[#D4CCB8] bg-[#FAF7F0] p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[#0B192C]">
+                  <span>{isKo ? '샘플 1: 금융 신문 스타일 (FT/WSJ)' : 'Ảnh Mẫu 1: Báo Tài Chính Cổ Điển'}</span>
+                  <button
+                    type="button"
+                    onClick={() => applyFontTheme('broadsheet')}
+                    className="px-2 py-0.5 bg-[#0B192C] text-white text-[10px] font-semibold cursor-pointer"
+                  >
+                    {isKo ? '적용' : 'Áp dụng Mẫu 1'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoomedFontImg({
+                      src: fontOptionOneImg,
+                      title: isKo ? '샘플 1: 금융 신문 스타일' : 'Ảnh Mẫu 1: Báo Tài Chính Cổ Điển',
+                    })
+                  }
+                  className="block w-full cursor-pointer"
+                >
+                  <img
+                    src={fontOptionOneImg}
+                    alt="Font Option 1 Financial Broadsheet Preview"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-48 object-cover object-top border border-[#D4CCB8]"
+                  />
+                </button>
+              </div>
+              <div className="border border-[#D4CCB8] bg-[#FAF7F0] p-2 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[#0B192C]">
+                  <span>{isKo ? '샘플 2: 빈티지 활자 스타일' : 'Ảnh Mẫu 2: Báo In Xưa / Vintage'}</span>
+                  <button
+                    type="button"
+                    onClick={() => applyFontTheme('vintage')}
+                    className="px-2 py-0.5 bg-[#0B192C] text-white text-[10px] font-semibold cursor-pointer"
+                  >
+                    {isKo ? '적용' : 'Áp dụng Mẫu 2'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoomedFontImg({
+                      src: fontOptionTwoImg,
+                      title: isKo ? '샘플 2: 빈티지 활자 스타일' : 'Ảnh Mẫu 2: Báo In Xưa / Vintage',
+                    })
+                  }
+                  className="block w-full cursor-pointer"
+                >
+                  <img
+                    src={fontOptionTwoImg}
+                    alt="Font Option 2 Vintage Press Preview"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-48 object-cover object-top border border-[#D4CCB8]"
+                  />
+                </button>
+              </div>
+            </div>
+
+            {zoomedFontImg && (
+              <div
+                className="fixed inset-0 z-[60] bg-black/75 flex items-center justify-center p-4"
+                onClick={() => setZoomedFontImg(null)}
+              >
+                <div
+                  className="bg-[#FAF7F0] border-2 border-[#14181F] max-w-lg w-full p-3 space-y-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between text-xs font-bold text-[#0B192C]">
+                    <span>{zoomedFontImg.title}</span>
+                    <button type="button" onClick={() => setZoomedFontImg(null)} className="cursor-pointer">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <img
+                    src={zoomedFontImg.src}
+                    alt={zoomedFontImg.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full max-h-[75vh] object-contain border border-[#D4CCB8]"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Vendor / Factory Directory Manager (Central Group Admin) */}
