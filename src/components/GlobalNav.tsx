@@ -26,6 +26,7 @@ const NAV_IDS: PageId[] = [
   'reports',
   'ai-advisor',
   'workflow',
+  'nhip-cau',
 ];
 
 export const GlobalNav: React.FC<{
@@ -92,6 +93,7 @@ export const GlobalNav: React.FC<{
         >
           {NAV_IDS.map((id) => {
             const isActive = activePage === id;
+            const isNhipCau = id === 'nhip-cau';
             return (
               <button
                 key={id}
@@ -99,8 +101,12 @@ export const GlobalNav: React.FC<{
                 onClick={() => handleNav(id)}
                 className={`px-2 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-[#B91C1C] text-white'
-                    : 'text-[#CBD5E1] hover:text-white hover:bg-[#1E293B]'
+                    ? isNhipCau
+                      ? 'bg-[#D97706] text-white'
+                      : 'bg-[#B91C1C] text-white'
+                    : isNhipCau
+                      ? 'text-[#FDE68A] hover:text-white hover:bg-[#B45309]'
+                      : 'text-[#CBD5E1] hover:text-white hover:bg-[#1E293B]'
                 }`}
               >
                 {navLabels[id]}
@@ -223,6 +229,7 @@ export const GlobalNav: React.FC<{
         <div className="xl:hidden bg-[#0F233D] border-t border-[#1E293B] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           {NAV_IDS.map((id) => {
             const isActive = activePage === id;
+            const isNhipCau = id === 'nhip-cau';
             return (
               <button
                 key={id}
@@ -230,8 +237,12 @@ export const GlobalNav: React.FC<{
                 onClick={() => handleNav(id)}
                 className={`px-3 py-2 text-xs font-semibold text-left transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-[#B91C1C] text-white'
-                    : 'bg-[#162D4C] text-[#E2E8F0] hover:bg-[#1E3A5F]'
+                    ? isNhipCau
+                      ? 'bg-[#D97706] text-white'
+                      : 'bg-[#B91C1C] text-white'
+                    : isNhipCau
+                      ? 'bg-[#1E3A5F] text-[#FDE68A] hover:bg-[#B45309] hover:text-white'
+                      : 'bg-[#162D4C] text-[#E2E8F0] hover:bg-[#1E3A5F]'
                 }`}
               >
                 {navLabels[id]}

@@ -592,6 +592,43 @@ function checkVendorScopeViolation(
       return `Vendor scope restriction (${vendorScope}): cannot modify records outside your factory.`;
     }
   }
+
+  // NHỊP CẦU OUTSOURCING editorial RBAC for non-Admin roles
+  if (role !== 'Central Group Admin') {
+    if (Array.isArray(prevPayload.magazineRecognitions)) {
+      const prevRecs = JSON.stringify(prevPayload.magazineRecognitions);
+      const nextRecs = JSON.stringify(
+        Array.isArray(nextPayload.magazineRecognitions) ? nextPayload.magazineRecognitions : []
+      );
+      if (prevRecs !== nextRecs) {
+        return `Permission denied (${role}): updating Employee Recognition board requires Central Group Admin.`;
+      }
+    }
+
+    if (Array.isArray(prevPayload.magazineArticles)) {
+      const prevMag = prevPayload.magazineArticles as Record<string, unknown>[];
+      const nextMag = Array.isArray(nextPayload.magazineArticles)
+        ? (nextPayload.magazineArticles as Record<string, unknown>[])
+        : [];
+      const prevMagMap = new Map(prevMag.map((a) => [String(a.id || ''), a]));
+      const restrictedStatuses = new Set(['REVIEWING', 'APPROVED', 'PUBLISHED', 'REJECTED', 'ARCHIVED']);
+      for (const na of nextMag) {
+        const aid = String(na.id || '');
+        const pa = prevMagMap.get(aid);
+        const nextStatus = String(na.status || 'DRAFT');
+        if (!pa) {
+          if (restrictedStatuses.has(nextStatus)) {
+            return `Permission denied (${role}): new magazine articles must start as DRAFT or SUBMITTED.`;
+          }
+          if (vendorScope !== 'ALL' && na.vendorId && na.vendorId !== vendorScope) {
+            return `Vendor scope restriction (${vendorScope}): cannot submit articles for another vendor.`;
+          }
+        } else if (pa.status !== nextStatus && restrictedStatuses.has(nextStatus)) {
+          return `Permission denied (${role}): approving, publishing, rejecting, or archiving articles requires Central Group Admin.`;
+        }
+      }
+    }
+  }
   return null;
 }
 

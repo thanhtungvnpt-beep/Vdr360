@@ -26,6 +26,16 @@ import {
   INITIAL_VENDORS,
 } from '../data/demoData';
 import {
+  INITIAL_MAGAZINE_ARTICLES,
+  INITIAL_MAGAZINE_EVENTS,
+  INITIAL_MAGAZINE_GALLERY,
+  INITIAL_MAGAZINE_RECOGNITIONS,
+  migrateMagazineArticles,
+  migrateMagazineEvents,
+  migrateMagazineGallery,
+  migrateMagazineRecognitions,
+} from '../data/nhipCauData';
+import {
   AiInsight,
   AlertChannelSettings,
   AuditChecksheet,
@@ -44,6 +54,11 @@ import {
   KaizenProposal,
   KaizenReplication,
   Language,
+  MagazineArticle,
+  MagazineArticleStatus,
+  MagazineEvent,
+  MagazineGalleryItem,
+  MagazineRecognition,
   MaintenanceEvent,
   ManpowerDeptBreakdown,
   MaterialRecord,
@@ -232,6 +247,10 @@ interface PersistedState {
   shipments: CustomerOrderShipment[];
   shiftHandovers: ShiftHandoverRecord[];
   kaizens: KaizenProposal[];
+  magazineArticles: MagazineArticle[];
+  magazineEvents: MagazineEvent[];
+  magazineGallery: MagazineGalleryItem[];
+  magazineRecognitions: MagazineRecognition[];
   ingestionConfig: DataIngestionConfig;
   currentUserId: string;
 }
@@ -262,6 +281,10 @@ function getDefaultPersistedState(): PersistedState {
     shipments: INITIAL_SHIPMENTS,
     shiftHandovers: INITIAL_SHIFT_HANDOVERS,
     kaizens: INITIAL_KAIZENS,
+    magazineArticles: INITIAL_MAGAZINE_ARTICLES,
+    magazineEvents: INITIAL_MAGAZINE_EVENTS,
+    magazineGallery: INITIAL_MAGAZINE_GALLERY,
+    magazineRecognitions: INITIAL_MAGAZINE_RECOGNITIONS,
     ingestionConfig: DEFAULT_INGESTION_CONFIG,
     currentUserId: INITIAL_USERS[0].id,
   };
@@ -282,6 +305,10 @@ function loadInitialState(): PersistedState {
           shipments: parsed.shipments || defaults.shipments,
           shiftHandovers: parsed.shiftHandovers || defaults.shiftHandovers,
           kaizens: parsed.kaizens || defaults.kaizens,
+          magazineArticles: migrateMagazineArticles(parsed.magazineArticles),
+          magazineEvents: migrateMagazineEvents(parsed.magazineEvents),
+          magazineGallery: migrateMagazineGallery(parsed.magazineGallery),
+          magazineRecognitions: migrateMagazineRecognitions(parsed.magazineRecognitions),
           auditChecksheets: parsed.auditChecksheets || defaults.auditChecksheets,
           ingestionConfig: parsed.ingestionConfig || defaults.ingestionConfig,
         };
@@ -541,6 +568,54 @@ interface PlatformContextValue extends PersistedState {
     moduleId: IngestionModuleId,
     mode: DataIngestionMode | 'inherit'
   ) => { ok: boolean; error?: string };
+  // NHỊP CẦU OUTSOURCING Magazine Actions
+  createMagazineArticle: (
+    article: Omit<
+      MagazineArticle,
+      'id' | 'authorId' | 'authorName' | 'authorRole' | 'likes' | 'comments' | 'publishedDate'
+    >
+  ) => { ok: boolean; id?: string; error?: string };
+  updateMagazineArticle: (
+    id: string,
+    patch: Partial<
+      Pick<
+        MagazineArticle,
+        | 'title'
+        | 'summary'
+        | 'content'
+        | 'category'
+        | 'vendorId'
+        | 'coverImage'
+        | 'galleryImages'
+        | 'featured'
+        | 'scheduledDate'
+        | 'tags'
+        | 'reviewNote'
+      >
+    >
+  ) => { ok: boolean; error?: string };
+  transitionMagazineArticle: (
+    id: string,
+    nextStatus: MagazineArticleStatus,
+    options?: { reviewNote?: string; scheduledDate?: string }
+  ) => { ok: boolean; error?: string };
+  deleteMagazineArticle: (id: string) => { ok: boolean; error?: string };
+  toggleMagazineReaction: (articleId: string) => void;
+  addMagazineComment: (articleId: string, text: string) => void;
+  createMagazineEvent: (
+    event: Omit<MagazineEvent, 'id' | 'registeredUserIds' | 'registeredNames'>
+  ) => { ok: boolean; id?: string; error?: string };
+  updateMagazineEvent: (
+    id: string,
+    patch: Partial<Omit<MagazineEvent, 'id'>>
+  ) => { ok: boolean; error?: string };
+  toggleEventRegistration: (eventId: string) => { ok: boolean; registered?: boolean; error?: string };
+  addMagazineGalleryItem: (
+    item: Omit<MagazineGalleryItem, 'id' | 'uploadedBy' | 'uploadDate'>
+  ) => { ok: boolean; id?: string; error?: string };
+  addMagazineRecognition: (
+    rec: Omit<MagazineRecognition, 'id'>
+  ) => { ok: boolean; id?: string; error?: string };
   resetDemoData: () => void;
 }
 
@@ -765,15 +840,28 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (ev.data?.type === 'STATE_SYNC' && ev.data?.payload) {
           skipNextBroadcastRef.current = true;
           skipNextServerPushRef.current = true;
-          setState((prev) => ({
-            ...prev,
-            ...(ev.data.payload as PersistedState),
-            ingestionConfig:
-              (ev.data.payload as Partial<PersistedState>).ingestionConfig ||
-              prev.ingestionConfig ||
-              DEFAULT_INGESTION_CONFIG,
-            currentUserId: prev.currentUserId,
-          }));
+          setState((prev) => {
+            const incoming = ev.data.payload as Partial<PersistedState>;
+            return {
+              ...prev,
+              ...incoming,
+              magazineArticles: migrateMagazineArticles(
+                incoming.magazineArticles || prev.magazineArticles
+              ),
+              magazineEvents: migrateMagazineEvents(
+                incoming.magazineEvents || prev.magazineEvents
+              ),
+              magazineGallery: migrateMagazineGallery(
+                incoming.magazineGallery || prev.magazineGallery
+              ),
+              magazineRecognitions: migrateMagazineRecognitions(
+                incoming.magazineRecognitions || prev.magazineRecognitions
+              ),
+              ingestionConfig:
+                incoming.ingestionConfig || prev.ingestionConfig || DEFAULT_INGESTION_CONFIG,
+              currentUserId: prev.currentUserId,
+            };
+          });
         }
       };
     }
@@ -799,6 +887,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setState((prev) => ({
               ...prev,
               ...data.payload,
+              magazineArticles: migrateMagazineArticles(
+                data.payload?.magazineArticles || prev.magazineArticles
+              ),
+              magazineEvents: migrateMagazineEvents(
+                data.payload?.magazineEvents || prev.magazineEvents
+              ),
+              magazineGallery: migrateMagazineGallery(
+                data.payload?.magazineGallery || prev.magazineGallery
+              ),
+              magazineRecognitions: migrateMagazineRecognitions(
+                data.payload?.magazineRecognitions || prev.magazineRecognitions
+              ),
               ingestionConfig:
                 data.payload?.ingestionConfig || prev.ingestionConfig || DEFAULT_INGESTION_CONFIG,
               currentUserId: prev.currentUserId,
@@ -816,11 +916,24 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   if (srv?.exists && srv?.payload) {
                     skipNextBroadcastRef.current = true;
                     skipNextServerPushRef.current = true;
+                    const srvPayload = srv.payload as Partial<PersistedState>;
                     setState((prev) => ({
                       ...prev,
-                      ...(srv.payload as Partial<PersistedState>),
+                      ...srvPayload,
+                      magazineArticles: migrateMagazineArticles(
+                        srvPayload.magazineArticles || prev.magazineArticles
+                      ),
+                      magazineEvents: migrateMagazineEvents(
+                        srvPayload.magazineEvents || prev.magazineEvents
+                      ),
+                      magazineGallery: migrateMagazineGallery(
+                        srvPayload.magazineGallery || prev.magazineGallery
+                      ),
+                      magazineRecognitions: migrateMagazineRecognitions(
+                        srvPayload.magazineRecognitions || prev.magazineRecognitions
+                      ),
                       ingestionConfig:
-                        (srv.payload as Partial<PersistedState>).ingestionConfig ||
+                        srvPayload.ingestionConfig ||
                         prev.ingestionConfig ||
                         DEFAULT_INGESTION_CONFIG,
                       currentUserId: prev.currentUserId,
@@ -936,6 +1049,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...prev,
           ...incoming,
           auditChecksheets: incoming.auditChecksheets || prev.auditChecksheets,
+          magazineArticles: migrateMagazineArticles(
+            incoming.magazineArticles || prev.magazineArticles
+          ),
+          magazineEvents: migrateMagazineEvents(incoming.magazineEvents || prev.magazineEvents),
+          magazineGallery: migrateMagazineGallery(
+            incoming.magazineGallery || prev.magazineGallery
+          ),
+          magazineRecognitions: migrateMagazineRecognitions(
+            incoming.magazineRecognitions || prev.magazineRecognitions
+          ),
           ingestionConfig:
             incoming.ingestionConfig || prev.ingestionConfig || DEFAULT_INGESTION_CONFIG,
           currentUserId: prev.currentUserId,
@@ -4366,6 +4489,354 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { ok: true };
   };
 
+  // =========================================================================
+  // NHỊP CẦU OUTSOURCING — Community Magazine Actions (Shared RBAC & Data)
+  // =========================================================================
+  const isMagGroupAdmin = currentUser.role === 'Central Group Admin';
+  const isMagVendorAdmin =
+    currentUser.role.startsWith('Vendor Manager') ||
+    (currentUser.canCreate && currentUser.canEdit && !isMagGroupAdmin);
+
+  const formatTodayVn = () => {
+    const d = new Date();
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    return `${dd}/${mm}/${d.getFullYear()}`;
+  };
+
+  const formatNowVn = () => {
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${formatTodayVn()} ${hh}:${min}`;
+  };
+
+  const createMagazineArticle: PlatformContextValue['createMagazineArticle'] = (input) => {
+    if (!input.title.trim() || !input.summary.trim()) {
+      return { ok: false, error: 'Vui lòng nhập đầy đủ tiêu đề và tóm tắt bài viết.' };
+    }
+    const effectiveVendor: VendorId | 'ALL' =
+      currentUser.vendorScope === 'ALL' ? input.vendorId : currentUser.vendorScope;
+    const requestedStatus: MagazineArticleStatus = input.status || 'DRAFT';
+    const safeStatus: MagazineArticleStatus = isMagGroupAdmin
+      ? requestedStatus
+      : requestedStatus === 'PUBLISHED' ||
+          requestedStatus === 'APPROVED' ||
+          requestedStatus === 'REVIEWING' ||
+          requestedStatus === 'ARCHIVED'
+        ? 'SUBMITTED'
+        : requestedStatus;
+    const id = `mag-${Date.now()}`;
+    const newArticle: MagazineArticle = {
+      ...input,
+      id,
+      vendorId: effectiveVendor,
+      featured: isMagGroupAdmin ? Boolean(input.featured) : false,
+      status: safeStatus,
+      authorId: currentUser.id,
+      authorName: currentUser.name,
+      authorRole: currentUser.role,
+      publishedDate: formatTodayVn(),
+      likes: [],
+      comments: [],
+      isDemo: false,
+    };
+    setState((prev) => ({
+      ...prev,
+      magazineArticles: [newArticle, ...prev.magazineArticles],
+      notifications:
+        safeStatus === 'SUBMITTED'
+          ? [
+              {
+                id: `n-mag-${Date.now()}`,
+                title: `[Nhịp Cầu] Bài viết mới chờ duyệt: ${newArticle.title}`,
+                vendorId:
+                  effectiveVendor === 'ALL' ? prev.vendors[0]?.id || 'KHV' : effectiveVendor,
+                department: 'Production',
+                severity: 'Thấp',
+                timestamp: formatNowVn(),
+                read: false,
+                targetPage: 'nhip-cau',
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications,
+      auditLogs: appendLog(
+        prev,
+        `Nhịp Cầu · Tạo bài viết (${safeStatus})`,
+        `${newArticle.title} · ${effectiveVendor}`
+      ),
+    }));
+    return { ok: true, id };
+  };
+
+  const updateMagazineArticle: PlatformContextValue['updateMagazineArticle'] = (id, patch) => {
+    const target = state.magazineArticles.find((a) => a.id === id);
+    if (!target) return { ok: false, error: 'Không tìm thấy bài viết.' };
+    const isOwner = target.authorId === currentUser.id;
+    const sameVendor =
+      currentUser.vendorScope === 'ALL' || target.vendorId === currentUser.vendorScope;
+    if (!isMagGroupAdmin && !isOwner && !(isMagVendorAdmin && sameVendor)) {
+      return { ok: false, error: 'Bạn không có quyền chỉnh sửa bài viết này.' };
+    }
+    setState((prev) => ({
+      ...prev,
+      magazineArticles: prev.magazineArticles.map((a) => {
+        if (a.id !== id) return a;
+        const safeVendor: VendorId | 'ALL' =
+          currentUser.vendorScope === 'ALL'
+            ? (patch.vendorId ?? a.vendorId)
+            : currentUser.vendorScope;
+        return {
+          ...a,
+          ...patch,
+          vendorId: safeVendor,
+          featured: isMagGroupAdmin ? (patch.featured ?? a.featured) : a.featured,
+        };
+      }),
+      auditLogs: appendLog(prev, 'Nhịp Cầu · Cập nhật bài viết', target.title),
+    }));
+    return { ok: true };
+  };
+
+  const transitionMagazineArticle: PlatformContextValue['transitionMagazineArticle'] = (
+    id,
+    nextStatus,
+    options
+  ) => {
+    const target = state.magazineArticles.find((a) => a.id === id);
+    if (!target) return { ok: false, error: 'Không tìm thấy bài viết.' };
+    const isOwner = target.authorId === currentUser.id;
+    const sameVendor =
+      currentUser.vendorScope === 'ALL' || target.vendorId === currentUser.vendorScope;
+    const adminOnlyTargets: MagazineArticleStatus[] = [
+      'REVIEWING',
+      'APPROVED',
+      'PUBLISHED',
+      'REJECTED',
+      'ARCHIVED',
+    ];
+    if (adminOnlyTargets.includes(nextStatus) && !isMagGroupAdmin) {
+      return {
+        ok: false,
+        error: 'Chỉ Central Group Admin (Ban Biên Tập) mới có quyền duyệt, từ chối, xuất bản hoặc lưu trữ.',
+      };
+    }
+    if (
+      (nextStatus === 'DRAFT' || nextStatus === 'SUBMITTED') &&
+      !isMagGroupAdmin &&
+      !isOwner &&
+      !(isMagVendorAdmin && sameVendor)
+    ) {
+      return { ok: false, error: 'Bạn không có quyền gửi duyệt bài viết này.' };
+    }
+    setState((prev) => ({
+      ...prev,
+      magazineArticles: prev.magazineArticles.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              status: nextStatus,
+              publishedDate: nextStatus === 'PUBLISHED' ? formatTodayVn() : a.publishedDate,
+              scheduledDate: options?.scheduledDate ?? a.scheduledDate,
+              reviewNote: options?.reviewNote ?? a.reviewNote,
+              reviewedBy: adminOnlyTargets.includes(nextStatus)
+                ? currentUser.name
+                : a.reviewedBy,
+              reviewedAt: adminOnlyTargets.includes(nextStatus) ? formatNowVn() : a.reviewedAt,
+            }
+          : a
+      ),
+      auditLogs: appendLog(prev, `Nhịp Cầu · Chuyển trạng thái ${nextStatus}`, target.title),
+    }));
+    return { ok: true };
+  };
+
+  const deleteMagazineArticle: PlatformContextValue['deleteMagazineArticle'] = (id) => {
+    const target = state.magazineArticles.find((a) => a.id === id);
+    if (!target) return { ok: false, error: 'Không tìm thấy bài viết.' };
+    const canDeleteOwnDraft = target.authorId === currentUser.id && target.status === 'DRAFT';
+    if (!isMagGroupAdmin && !canDeleteOwnDraft) {
+      return { ok: false, error: 'Chỉ Group Admin hoặc tác giả (bản nháp) mới được xóa bài.' };
+    }
+    setState((prev) => ({
+      ...prev,
+      magazineArticles: prev.magazineArticles.filter((a) => a.id !== id),
+      auditLogs: appendLog(prev, 'Nhịp Cầu · Xóa bài viết', target.title),
+    }));
+    return { ok: true };
+  };
+
+  const toggleMagazineReaction: PlatformContextValue['toggleMagazineReaction'] = (articleId) => {
+    setState((prev) => ({
+      ...prev,
+      magazineArticles: prev.magazineArticles.map((a) => {
+        if (a.id !== articleId) return a;
+        const hasLiked = a.likes.includes(currentUser.id);
+        return {
+          ...a,
+          likes: hasLiked
+            ? a.likes.filter((uid) => uid !== currentUser.id)
+            : [...a.likes, currentUser.id],
+        };
+      }),
+    }));
+  };
+
+  const addMagazineComment: PlatformContextValue['addMagazineComment'] = (articleId, text) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setState((prev) => ({
+      ...prev,
+      magazineArticles: prev.magazineArticles.map((a) => {
+        if (a.id !== articleId) return a;
+        return {
+          ...a,
+          comments: [
+            ...a.comments,
+            {
+              id: `mc-${Date.now()}`,
+              authorId: currentUser.id,
+              authorName: currentUser.name,
+              authorRole: currentUser.role,
+              vendorScope: currentUser.vendorScope,
+              text: trimmed,
+              timestamp: formatNowVn(),
+            },
+          ],
+        };
+      }),
+    }));
+  };
+
+  const createMagazineEvent: PlatformContextValue['createMagazineEvent'] = (input) => {
+    if (!isMagGroupAdmin && !isMagVendorAdmin) {
+      return { ok: false, error: 'Chỉ Group Admin hoặc Vendor Admin mới có quyền tạo sự kiện.' };
+    }
+    if (!input.title.trim() || !input.location.trim()) {
+      return { ok: false, error: 'Vui lòng nhập tên sự kiện và địa điểm.' };
+    }
+    const id = `evt-${Date.now()}`;
+    const vendorsList: VendorId[] | 'ALL' =
+      currentUser.vendorScope === 'ALL'
+        ? input.participatingVendors
+        : [currentUser.vendorScope];
+    const newEvt: MagazineEvent = {
+      ...input,
+      id,
+      participatingVendors: vendorsList,
+      registeredUserIds: [],
+      registeredNames: [],
+      participantLimit: Math.max(10, Math.round(input.participantLimit || 100)),
+      isDemo: false,
+    };
+    setState((prev) => ({
+      ...prev,
+      magazineEvents: [newEvt, ...prev.magazineEvents],
+      auditLogs: appendLog(prev, 'Nhịp Cầu · Tạo sự kiện', `${newEvt.title} (${newEvt.date})`),
+    }));
+    return { ok: true, id };
+  };
+
+  const updateMagazineEvent: PlatformContextValue['updateMagazineEvent'] = (id, patch) => {
+    if (!isMagGroupAdmin && !isMagVendorAdmin) {
+      return { ok: false, error: 'Không có quyền cập nhật sự kiện.' };
+    }
+    setState((prev) => ({
+      ...prev,
+      magazineEvents: prev.magazineEvents.map((ev) => (ev.id === id ? { ...ev, ...patch } : ev)),
+      auditLogs: appendLog(prev, 'Nhịp Cầu · Cập nhật sự kiện', id),
+    }));
+    return { ok: true };
+  };
+
+  const toggleEventRegistration: PlatformContextValue['toggleEventRegistration'] = (eventId) => {
+    const target = state.magazineEvents.find((ev) => ev.id === eventId);
+    if (!target) return { ok: false, error: 'Không tìm thấy sự kiện.' };
+    const already = target.registeredUserIds.includes(currentUser.id);
+    if (!already && target.status === 'Completed') {
+      return { ok: false, error: 'Sự kiện đã kết thúc.' };
+    }
+    if (!already && target.registeredUserIds.length >= target.participantLimit) {
+      return { ok: false, error: 'Sự kiện đã đủ số lượng đăng ký.' };
+    }
+    setState((prev) => ({
+      ...prev,
+      magazineEvents: prev.magazineEvents.map((ev) => {
+        if (ev.id !== eventId) return ev;
+        const isReg = ev.registeredUserIds.includes(currentUser.id);
+        const nextIds = isReg
+          ? ev.registeredUserIds.filter((uid) => uid !== currentUser.id)
+          : [...ev.registeredUserIds, currentUser.id];
+        const nextNames = isReg
+          ? ev.registeredNames.filter((nm) => nm !== currentUser.name)
+          : [...ev.registeredNames, currentUser.name];
+        const nextStatus: MagazineEvent['status'] =
+          nextIds.length >= ev.participantLimit
+            ? 'Full'
+            : ev.status === 'Full'
+              ? 'Open'
+              : ev.status;
+        return {
+          ...ev,
+          registeredUserIds: nextIds,
+          registeredNames: nextNames,
+          status: nextStatus,
+        };
+      }),
+      auditLogs: appendLog(
+        prev,
+        already ? 'Nhịp Cầu · Hủy đăng ký sự kiện' : 'Nhịp Cầu · Đăng ký sự kiện',
+        target.title
+      ),
+    }));
+    return { ok: true, registered: !already };
+  };
+
+  const addMagazineGalleryItem: PlatformContextValue['addMagazineGalleryItem'] = (item) => {
+    if (!item.imageUrl.trim() || !item.caption.trim()) {
+      return { ok: false, error: 'Vui lòng chọn ảnh và nhập chú thích.' };
+    }
+    const id = `gal-${Date.now()}`;
+    const effectiveVendor: VendorId | 'ALL' =
+      currentUser.vendorScope === 'ALL' ? item.vendorId : currentUser.vendorScope;
+    const newItem: MagazineGalleryItem = {
+      ...item,
+      id,
+      vendorId: effectiveVendor,
+      uploadedBy: currentUser.name,
+      uploadDate: formatTodayVn(),
+      isDemo: false,
+    };
+    setState((prev) => ({
+      ...prev,
+      magazineGallery: [newItem, ...prev.magazineGallery],
+      auditLogs: appendLog(prev, 'Nhịp Cầu · Tải ảnh Gallery', `${newItem.albumName} · ${effectiveVendor}`),
+    }));
+    return { ok: true, id };
+  };
+
+  const addMagazineRecognition: PlatformContextValue['addMagazineRecognition'] = (rec) => {
+    if (!isMagGroupAdmin) {
+      return { ok: false, error: 'Chỉ Central Group Admin mới có quyền cập nhật Bảng Vinh Danh.' };
+    }
+    if (!rec.honoreeName.trim() || !rec.achievement.trim()) {
+      return { ok: false, error: 'Vui lòng nhập tên cá nhân/tập thể và thành tích.' };
+    }
+    const id = `rec-${Date.now()}`;
+    setState((prev) => ({
+      ...prev,
+      magazineRecognitions: [
+        { ...rec, id, isDemo: false },
+        ...(rec.isSpotlight
+          ? prev.magazineRecognitions.map((r) => ({ ...r, isSpotlight: false }))
+          : prev.magazineRecognitions),
+      ],
+      auditLogs: appendLog(prev, 'Nhịp Cầu · Vinh danh mới', `${rec.honoreeName} (${rec.vendorId})`),
+    }));
+    return { ok: true, id };
+  };
+
   const resetDemoData = () => {
     if (currentUser.role !== 'Central Group Admin') return;
     if (typeof window !== 'undefined') {
@@ -4494,6 +4965,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         canManualInputForModule,
         updateGlobalIngestionMode,
         setModuleIngestionMode,
+        createMagazineArticle,
+        updateMagazineArticle,
+        transitionMagazineArticle,
+        deleteMagazineArticle,
+        toggleMagazineReaction,
+        addMagazineComment,
+        createMagazineEvent,
+        updateMagazineEvent,
+        toggleEventRegistration,
+        addMagazineGalleryItem,
+        addMagazineRecognition,
         resetDemoData,
       }}
     >

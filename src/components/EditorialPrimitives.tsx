@@ -295,6 +295,7 @@ export const PAGE_LABELS: Record<PageId, string> = {
   reports: 'Reports',
   'ai-advisor': 'AI Advisor',
   workflow: 'Workflow',
+  'nhip-cau': 'Nhịp Cầu',
 };
 
 const MODULE_LABELS: Record<IngestionModuleId, { vi: string; ko: string }> = {

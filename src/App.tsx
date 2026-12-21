@@ -28,6 +28,7 @@ import { IssueCenterPage } from './pages/IssueCenterPage';
 import { AiAdvisorPage } from './pages/AiAdvisorPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { WorkflowPage } from './pages/WorkflowPage';
+import { NhipCauPage } from './pages/NhipCauPage';
 
 const WorkspaceShell: React.FC = () => {
   const {
@@ -203,6 +204,8 @@ const WorkspaceShell: React.FC = () => {
             onOpenProfile={() => setProfileOpen(true)}
           />
         );
+      case 'nhip-cau':
+        return <NhipCauPage />;
       default:
         return <VendorDailyPage />;
     }

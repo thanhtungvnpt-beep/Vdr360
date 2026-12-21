@@ -23,7 +23,8 @@ export type PageId =
   | 'kaizen'
   | 'reports'
   | 'ai-advisor'
-  | 'workflow';
+  | 'workflow'
+  | 'nhip-cau';
 
 export type DepartmentId =
   | 'Production'
@@ -539,3 +540,120 @@ export interface KaizenProposal {
   koMetricName?: string;
 }
 
+export type MagazineCategory =
+  | 'hoat-dong-ket-noi'
+  | 'guong-mat'
+  | 'sinh-nhat'
+  | 'vi-cong-dong'
+  | 'van-hoa-an-toan'
+  | 'khoanh-khac-dep'
+  | 'chia-se-hoc-hoi'
+  | 'su-kien-sap-toi';
+
+export type MagazineTabId = 'trang-chu' | MagazineCategory;
+
+export type MagazineArticleStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'REVIEWING'
+  | 'APPROVED'
+  | 'PUBLISHED'
+  | 'REJECTED'
+  | 'ARCHIVED';
+
+export interface MagazineComment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: string;
+  vendorScope: VendorId | 'ALL';
+  text: string;
+  timestamp: string;
+}
+
+export interface MagazineArticle {
+  id: string;
+  title: string;
+  summary: string;
+  content: string[];
+  category: MagazineCategory;
+  vendorId: VendorId | 'ALL';
+  authorId: string;
+  authorName: string;
+  authorRole: string;
+  coverImage: string;
+  galleryImages?: string[];
+  publishedDate: string;
+  scheduledDate?: string;
+  status: MagazineArticleStatus;
+  featured?: boolean;
+  readTimeMin?: number;
+  likes: string[];
+  comments: MagazineComment[];
+  reviewNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  tags?: string[];
+  isDemo?: boolean;
+  koTitle?: string;
+  koSummary?: string;
+}
+
+export type MagazineEventCategory =
+  | 'Thể thao'
+  | 'Thiện nguyện'
+  | 'Lễ hội & Gala'
+  | 'Team Building'
+  | 'Sinh nhật'
+  | 'Văn hóa & Đào tạo';
+
+export interface MagazineEvent {
+  id: string;
+  title: string;
+  category: MagazineEventCategory;
+  organizer: string;
+  participatingVendors: VendorId[] | 'ALL';
+  date: string;
+  timeRange: string;
+  location: string;
+  description: string;
+  coverImage: string;
+  registrationDeadline: string;
+  participantLimit: number;
+  registeredUserIds: string[];
+  registeredNames: string[];
+  status: 'Open' | 'Closing Soon' | 'Full' | 'Completed';
+  isDemo?: boolean;
+}
+
+export interface MagazineGalleryItem {
+  id: string;
+  albumName: string;
+  eventId?: string;
+  vendorId: VendorId | 'ALL';
+  imageUrl: string;
+  caption: string;
+  uploadedBy: string;
+  uploadDate: string;
+  isDemo?: boolean;
+}
+
+export type RecognitionCategory =
+  | 'Gương mặt tiêu biểu'
+  | 'Nhân viên xuất sắc'
+  | 'Tập thể xuất sắc'
+  | 'Sáng kiến cải tiến'
+  | 'Thành tích nổi bật';
+
+export interface MagazineRecognition {
+  id: string;
+  category: RecognitionCategory;
+  honoreeName: string;
+  roleOrDept: string;
+  vendorId: VendorId;
+  period: string;
+  achievement: string;
+  photoUrl?: string;
+  isSpotlight?: boolean;
+  isDemo?: boolean;
+}
